@@ -384,7 +384,7 @@
         <profile>
             <id>focus-stack-gpu</id>
             <properties>
-                <tornadovm.version>8.1.0-jdk22plus</tornadovm.version>
+                <tornadovm.version>8.2.0-jdk22plus</tornadovm.version>
                 <focus.stack.heap>1536m</focus.stack.heap>
             </properties>
             <dependencies>
