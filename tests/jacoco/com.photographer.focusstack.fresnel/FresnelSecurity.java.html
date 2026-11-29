@@ -2,32 +2,61 @@
 
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.web.util.WebUtils;
 
 @Configuration
 @ConditionalOnProperty(name = &quot;focusstack.fresnel.enabled&quot;, havingValue = &quot;true&quot;)
-<span class="fc" id="L17">class FresnelSecurity {</span>
+<span class="fc" id="L23">class FresnelSecurity {</span>
     @Bean @Order(3)
     SecurityFilterChain fresnelServiceFilterChain(HttpSecurity http, FresnelPairings pairings, MeterRegistry metrics,
             @Value(&quot;${focusstack.fresnel.trust-private-network:false}&quot;) boolean trustNetwork) throws Exception {
-<span class="fc" id="L21">        Gauge.builder(&quot;photographer.fresnel.pairings.active&quot;, pairings,</span>
-<span class="pc bnc" id="L22" title="All 2 branches missed.">                store -&gt; store.list().stream().filter(p -&gt; !p.state().equals(&quot;REVOKED&quot;)).count()).register(metrics);</span>
-<span class="fc" id="L23">        Gauge.builder(&quot;photographer.fresnel.pairings.connected&quot;, pairings,</span>
-<span class="pc" id="L24">                store -&gt; store.list().stream().filter(p -&gt; p.state().equals(&quot;CONNECTED&quot;)).count()).register(metrics);</span>
-<span class="fc" id="L25">        return http.securityMatcher(FresnelIngress.ROOT + &quot;/**&quot;)</span>
-<span class="fc" id="L26">                .sessionManagement(session -&gt; session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
-<span class="fc" id="L27">                .csrf(csrf -&gt; csrf.disable())</span>
-<span class="fc" id="L28">                .addFilterBefore(new FresnelIngress(pairings, trustNetwork, metrics), AuthorizationFilter.class)</span>
-<span class="fc" id="L29">                .authorizeHttpRequests(auth -&gt; auth.anyRequest().permitAll())</span>
-<span class="fc" id="L30">                .build();</span>
+<span class="fc" id="L27">        Gauge.builder(&quot;photographer.fresnel.pairings.active&quot;, pairings,</span>
+<span class="pc bnc" id="L28" title="All 2 branches missed.">                store -&gt; store.list().stream().filter(p -&gt; !p.state().equals(&quot;REVOKED&quot;)).count()).register(metrics);</span>
+<span class="fc" id="L29">        Gauge.builder(&quot;photographer.fresnel.pairings.connected&quot;, pairings,</span>
+<span class="pc" id="L30">                store -&gt; store.list().stream().filter(p -&gt; p.state().equals(&quot;CONNECTED&quot;)).count()).register(metrics);</span>
+<span class="fc" id="L31">        var csrfTokens = new CookieCsrfTokenRepository();</span>
+<span class="fc" id="L32">        csrfTokens.setCookieName(&quot;FRESNEL-CSRF&quot;);</span>
+<span class="fc" id="L33">        return http.securityMatcher(FresnelIngress.ROOT + &quot;/**&quot;)</span>
+<span class="fc" id="L34">                .sessionManagement(session -&gt; session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
+                // Service clients supply a pairing code or bearer token explicitly, without browser session credentials.
+<span class="fc" id="L36">                .csrf(csrf -&gt; csrf.csrfTokenRepository(csrfTokens)</span>
+<span class="fc" id="L37">                        .ignoringRequestMatchers(FresnelSecurity::isDirectOrSameOrigin))</span>
+<span class="fc" id="L38">                .exceptionHandling(exceptions -&gt; exceptions.accessDeniedHandler((request, response, failure) -&gt; {</span>
+                    // Write the private API error directly, outside the browser login chain's error dispatch.
+<span class="fc" id="L40">                    var problem = new FresnelProblem(403, &quot;REQUEST_FORBIDDEN&quot;);</span>
+<span class="fc" id="L41">                    response.setStatus(problem.status());</span>
+<span class="fc" id="L42">                    response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;private, no-store&quot;);</span>
+<span class="fc" id="L43">                    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);</span>
+<span class="fc" id="L44">                    FresnelPlan.JSON.writeValue(response.getOutputStream(), problem.body());</span>
+<span class="fc" id="L45">                }))</span>
+<span class="fc" id="L46">                .addFilterBefore(new FresnelIngress(pairings, trustNetwork, metrics), AuthorizationFilter.class)</span>
+<span class="fc" id="L47">                .authorizeHttpRequests(auth -&gt; auth.anyRequest().permitAll())</span>
+<span class="fc" id="L48">                .build();</span>
+    }
+
+    private static boolean isDirectOrSameOrigin(HttpServletRequest request) {
+<span class="fc" id="L52">        String fetchSite = request.getHeader(&quot;Sec-Fetch-Site&quot;);</span>
+<span class="pc bpc" id="L53" title="1 of 4 branches missed.">        if (&quot;cross-site&quot;.equals(fetchSite) || &quot;same-site&quot;.equals(fetchSite)) return false;</span>
+        try {
+            // Older browsers may only send Origin. Service clients can omit both headers.
+<span class="fc" id="L56">            return WebUtils.isSameOrigin(new ServletServerHttpRequest(request));</span>
+<span class="nc" id="L57">        } catch (IllegalArgumentException invalidOrigin) {</span>
+<span class="nc" id="L58">            return false;</span>
+        }
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
