@@ -2,7 +2,7 @@
 <pmd-cpd xmlns="https://pmd-code.org/schema/cpd-report"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          pmdVersion="7.17.0"
-         timestamp="2026-11-22T02:22:26.734362813Z"
+         timestamp="2026-11-29T02:23:40.066447453Z"
          version="1.0.0"
          xsi:schemaLocation="https://pmd-code.org/schema/cpd-report https://pmd.github.io/schema/cpd-report_1_0_0.xsd">
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/ProviderConfig.java"
@@ -272,7 +272,7 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/service/ExposureValidator.java"
          totalNumberOfTokens="676"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/service/FrameDataStore.java"
-         totalNumberOfTokens="1213"/>
+         totalNumberOfTokens="1509"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/service/NativeFrameFileIngestor.java"
          totalNumberOfTokens="452"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/service/RawImagePreviewService.java"
@@ -330,13 +330,13 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/fresnel/FresnelPairController.java"
          totalNumberOfTokens="250"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/fresnel/FresnelPairings.java"
-         totalNumberOfTokens="1998"/>
+         totalNumberOfTokens="2062"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/fresnel/FresnelPlan.java"
          totalNumberOfTokens="1113"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/fresnel/FresnelProblem.java"
          totalNumberOfTokens="174"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/fresnel/FresnelSecurity.java"
-         totalNumberOfTokens="211"/>
+         totalNumberOfTokens="369"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/generic/backend/CcapiCameraBackend.java"
          totalNumberOfTokens="1377"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/generic/backend/UsbCameraBackend.java"
@@ -469,10 +469,14 @@
          totalNumberOfTokens="376"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java"
          totalNumberOfTokens="917"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxAdaptiveLossyDecoder.java"
+         totalNumberOfTokens="1317"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxAdaptiveQuantization.java"
+         totalNumberOfTokens="956"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxEntropyState.java"
-         totalNumberOfTokens="457"/>
+         totalNumberOfTokens="450"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxHeader.java"
-         totalNumberOfTokens="1269"/>
+         totalNumberOfTokens="1328"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLosslessEncoder.java"
          totalNumberOfTokens="1659"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLosslessPlaneDecoder.java"
@@ -480,7 +484,7 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLosslessRawDecoder.java"
          totalNumberOfTokens="1945"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLossyDecoder.java"
-         totalNumberOfTokens="1294"/>
+         totalNumberOfTokens="1435"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxMedPredictor.java"
          totalNumberOfTokens="243"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxNativeLosslessImage.java"
@@ -504,13 +508,13 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java"
          totalNumberOfTokens="605"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletTile.java"
-         totalNumberOfTokens="1684"/>
+         totalNumberOfTokens="2056"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/InverseWaveletTransform.java"
          totalNumberOfTokens="851"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/RiceGolombDecoder.java"
          totalNumberOfTokens="144"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/SubbandExtractor.java"
-         totalNumberOfTokens="917"/>
+         totalNumberOfTokens="956"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/package-info.java"
          totalNumberOfTokens="0"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/research/SubbandStatistics.java"
@@ -560,11 +564,11 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-container/src/main/java/com/photographer/focusstack/cr3/preview/Cr3PreviewExtractor.java"
          totalNumberOfTokens="1172"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3DecodeOptions.java"
-         totalNumberOfTokens="662"/>
+         totalNumberOfTokens="866"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java"
-         totalNumberOfTokens="5348"/>
+         totalNumberOfTokens="7899"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3MemoryPolicy.java"
-         totalNumberOfTokens="1011"/>
+         totalNumberOfTokens="1164"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3PreparedRaw.java"
          totalNumberOfTokens="36"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/package-info.java"
@@ -578,9 +582,9 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/encode/Cr3Writer.java"
          totalNumberOfTokens="1255"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-imageio/src/main/java/com/photographer/focusstack/cr3/imageio/CanonCr3ImageReadParam.java"
-         totalNumberOfTokens="167"/>
+         totalNumberOfTokens="172"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-imageio/src/main/java/com/photographer/focusstack/cr3/imageio/CanonCr3ImageReader.java"
-         totalNumberOfTokens="3726"/>
+         totalNumberOfTokens="3992"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-imageio/src/main/java/com/photographer/focusstack/cr3/imageio/CanonCr3ImageReaderSpi.java"
          totalNumberOfTokens="194"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-imageio/src/main/java/com/photographer/focusstack/cr3/imageio/CanonCr3ImageWriteParam.java"
@@ -622,41 +626,51 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/Cr3ColorData.java"
          totalNumberOfTokens="525"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/Cr3Metadata.java"
-         totalNumberOfTokens="900"/>
+         totalNumberOfTokens="983"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/Cr3MetadataReader.java"
-         totalNumberOfTokens="1842"/>
+         totalNumberOfTokens="2122"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/CtmdParser.java"
          totalNumberOfTokens="576"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/CtmdRecord.java"
          totalNumberOfTokens="215"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-metadata/src/main/java/com/photographer/focusstack/cr3/metadata/TiffIfdParser.java"
-         totalNumberOfTokens="1763"/>
+         totalNumberOfTokens="1924"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BayerDemosaicer.java"
-         totalNumberOfTokens="2706"/>
+         totalNumberOfTokens="3459"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BayerSamples.java"
          totalNumberOfTokens="158"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BlackLevel.java"
-         totalNumberOfTokens="865"/>
+         totalNumberOfTokens="1067"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BlackLevelProcessor.java"
          totalNumberOfTokens="312"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/CameraColorMatrixRegistry.java"
          totalNumberOfTokens="827"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/CameraToneCurve.java"
+         totalNumberOfTokens="1189"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/ColorMatrixProcessor.java"
          totalNumberOfTokens="547"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/CompactRgb16Transpose.java"
+         totalNumberOfTokens="791"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/DualIlluminantColorMatrix.java"
          totalNumberOfTokens="698"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/ExifOrientationTransformer.java"
-         totalNumberOfTokens="2056"/>
+         totalNumberOfTokens="1837"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/LensProfiles.java"
+         totalNumberOfTokens="1160"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/ObBlackLevelEstimator.java"
          totalNumberOfTokens="509"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"
+         totalNumberOfTokens="3213"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Pixels.java"
-         totalNumberOfTokens="552"/>
+         totalNumberOfTokens="921"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Rgb16Developer.java"
-         totalNumberOfTokens="1667"/>
+         totalNumberOfTokens="2764"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Srgb16Encoder.java"
-         totalNumberOfTokens="564"/>
+         totalNumberOfTokens="612"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/SrgbConverter.java"
          totalNumberOfTokens="273"/>
+   <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/TransposedRgb16Rows.java"
+         totalNumberOfTokens="531"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/WhiteBalanceProcessor.java"
          totalNumberOfTokens="861"/>
    <file path="/home/runner/work/Photographer/Photographer/capture-core/src/main/java/com/photographer/focusstack/capture/BracketCaptureService.java"
@@ -1102,6 +1116,58 @@
         double ncc = sumAB / denom;
         return Math.max(0.0, Math.min(1.0, ncc));
     }
+]]></codefragment>
+   </duplication>
+   <duplication lines="13" tokens="128">
+      <file begintoken="239583"
+            column="21"
+            endcolumn="14"
+            endline="346"
+            endtoken="239710"
+            line="334"
+            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
+      <file begintoken="239939"
+            column="17"
+            endcolumn="10"
+            endline="374"
+            endtoken="240066"
+            line="362"
+            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
+      <codefragment><![CDATA[                    double upper = tl + fx * (tr - tl);
+                    double value = upper + fy * (bl + fx * (br - bl) - upper);
+                    int code;
+                    if (decode == null) {
+                        code = (int) Math.round(Math.clamp(value, 0, max));
+                    } else {
+                        int encoded = Srgb16Encoder.encode(value / max) & 0xffff;
+                        code = high == null ? (encoded + 128) / 257 : encoded;
+                    }
+                    if (high == null) low[y * width + x] = (byte) code;
+                    else high[y * width + x] = (short) code;
+                }
+            }
+]]></codefragment>
+   </duplication>
+   <duplication lines="5" tokens="100">
+      <file begintoken="239155"
+            column="54"
+            endcolumn="99"
+            endline="300"
+            endtoken="239254"
+            line="296"
+            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
+      <file begintoken="239767"
+            column="45"
+            endcolumn="95"
+            endline="356"
+            endtoken="239866"
+            line="352"
+            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
+      <codefragment><![CDATA[                for (int x = firstX; x < endX; x++, i++) {
+                    double scale = colorScale * lookup(geometry, xSquare[x] + ySquare[y]);
+                    double sx = Math.clamp(cx + (x - cx) * scale, 0, width - 1);
+                    double sy = Math.clamp(cy + (y - cy) * scale, 0, height - 1);
+                    int left = Math.min((int) sx, width - 2), top = Math.min((int) sy, height - 2);
 ]]></codefragment>
    </duplication>
 </pmd-cpd>
