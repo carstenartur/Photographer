@@ -97,7 +97,7 @@
         <hibernate.version>7.4.0.Final</hibernate.version>
         <testcontainers.version>1.21.4</testcontainers.version>
         <commons-compress.version>1.28.0</commons-compress.version>
-        <springdoc.version>3.2.0</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <imagej.version>1.54j</imagej.version>
         <picocli.version>4.7.7</picocli.version>
         <jacoco.version>0.8.16</jacoco.version>
