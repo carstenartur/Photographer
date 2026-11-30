@@ -138,32 +138,37 @@ def wait_for_main_ci(repo, source):
 
 
 def release_record(repo, tag):
-    """Distinguish an absent release from an authentication or API failure."""
-    path = f'repos/{repo}/releases/tags/{tag}'
-    response = subprocess.run(['gh', 'api', '--include', path], text=True, capture_output=True)
-    header, body = re.split(r'\r?\n\r?\n', response.stdout, maxsplit=1)
-    status = int(header.split()[1])
-    data = json.loads(body)
-    if status == 404 and data.get('message') == 'Not Found':
+    """List with the publishing token, since the by-tag endpoint serves published releases."""
+    pages = json.loads(gh('api', f'repos/{repo}/releases?per_page=100', '--paginate', '--slurp'))
+    require(isinstance(pages, list) and pages and all(isinstance(page, list) for page in pages),
+            'Incomplete GitHub release inventory')
+    matches = [record for page in pages for record in page if record['tag_name'] == tag]
+    if not matches:
         return None
-    response.check_returncode()
-    require(status == 200 and data['tag_name'] == tag and not data['draft'] and not data['prerelease'],
-            'Unexpected GitHub release state')
-    return data
+    require(len(matches) == 1 and not matches[0]['prerelease'], 'Unexpected GitHub release state for ' + tag)
+    return matches[0]
+
+
+def verify_app(assets, name, digest):
+    matches = [asset for asset in assets if asset['name'] == name]
+    require(len(matches) == 1 and matches[0]['state'] == 'uploaded'
+            and matches[0].get('digest') == 'sha256:' + digest, 'Existing application asset differs from the verified build')
 
 
 def publish_app(repo, tag, jar, digest):
     release = release_record(repo, tag)
     if release is None:
-        gh('release', 'create', tag, '--verify-tag', '--title', f'Release {tag[1:]}',
+        gh('release', 'create', tag, '--draft', '--verify-tag', '--title', f'Release {tag[1:]}',
            '--generate-notes', '--repo', repo)
         release = release_record(repo, tag)
-    assets = [a for a in release['assets'] if a['name'] == jar.name]
-    if not assets:
+        require(release is not None, 'Created GitHub draft could not be found')
+    if not any(asset['name'] == jar.name for asset in release['assets']):
+        require(release['draft'], 'Cannot add a missing application asset to a published release')
         gh('release', 'upload', tag, str(jar), '--repo', repo)
-        assets = [a for a in release_record(repo, tag)['assets'] if a['name'] == jar.name]
-    require(len(assets) == 1 and assets[0]['state'] == 'uploaded'
-            and assets[0].get('digest') == 'sha256:' + digest, 'Existing application asset differs from the verified build')
+        release = release_record(repo, tag)
+        require(release is not None, 'GitHub release disappeared during application upload')
+    verify_app(release['assets'], jar.name, digest)
+    return release
 
 
 def existing_snapshot_pr(repo, branch):
@@ -246,7 +251,8 @@ def run(root, source, release_override, development_override, dry_run):
         maven(checkout, '-Dproject.build.outputTimestamp=' + timestamp, 'clean', 'verify')
         jar = checkout / 'app/target/focusstack.jar'
         digest = artifact_hash(jar)
-        result = dict(stable_sha=stable, release_tag=tag, development_version=development, snapshot_branch=branch)
+        result = dict(stable_sha=stable, release_tag=tag, development_version=development, snapshot_branch=branch,
+                      app_sha256=digest)
         if dry_run:
             return result
         repo = os.environ['GITHUB_REPOSITORY']
@@ -274,7 +280,9 @@ def run(root, source, release_override, development_override, dry_run):
         guard()
         cr3_repository.publish(root, stage, release, guard)
         guard()
-        publish_app(repo, tag, jar, digest)
+        record = publish_app(repo, tag, jar, digest)
+        names = {asset['name'] for asset in record['assets'] if asset['state'] == 'uploaded'}
+        result['reuse_fiji'] = str({'cr3-fiji-install.zip', 'cr3-fiji-update-site.zip'} <= names).lower()
         return result
 
 

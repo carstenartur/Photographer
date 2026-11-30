@@ -19,6 +19,20 @@ python3 scripts/test_validate_documentation.py
 python3 scripts/validate_documentation.py .
 ```
 
+Run the repository-owned CI and release helper tests through Maven. This profile
+runs Python's unittest discovery without building the Java reactor.
+
+```bash
+mvn -B --no-transfer-progress -N -P repository-checks verify
+```
+
+The frontend's tests, lint checks and production build also have a Maven entry
+point. The existing npm commands remain available for focused frontend work.
+
+```bash
+mvn -B --no-transfer-progress -pl frontend-web -P frontend-checks verify
+```
+
 Use the [testing guide](testing.md) for the frontend and packaged-browser smoke commands.
 
 To verify the installed CR3 artifacts against the isolated Maven consumer, stage the six Maven libraries with JDK 25, then run the smoke module with JDK 21.
@@ -50,8 +64,23 @@ bash scripts/verify-cr3-research.sh --full
 | [CR3 Clean-room Evidence](../../.github/workflows/cleanroom-evidence.yml) | Validates the source register and retained reports, then builds a deterministic evidence archive on relevant changes | Same checks on relevant pushes to main or manual runs. |
 | [CR3 Fiji distribution](../../.github/workflows/cr3-fiji-distribution.yml) | Tests the importer and installation archives when the Fiji module or distribution inputs change | A live release attaches the verified ZIPs and updates the hosted site. Manual dispatch can verify a build or republish the archive of an existing stable tag. |
 | [Release Workflow](../../.github/workflows/deploy-release.yml) | Merging a same-repository PR labelled `release: publish` into `main` starts a release. The next development version returns to `main` through a PR. | Maintainers can also start a release manually on `main` or preview it with `dry_run`. |
+| [Dependency review](../../.github/workflows/dependency-review.yml) | Rejects newly introduced vulnerable dependencies at the configured severity threshold. | Dependabot alerts and update PRs maintain the existing dependency baseline. |
+| [CodeQL](../../.github/workflows/codeql.yml) | Analyzes Java/Kotlin, JavaScript/TypeScript, Python, C/C++ and workflow code, including fork PRs. | Repeats analysis on pushes to `main` and a weekly schedule. |
 
 For Markdown-only changes under `docs/` and to the root `README.md`, CI validates documentation links and ownership in the path classification job. It skips the Maven, frontend and Docker smoke jobs. The CR3 reference manifest is a build input. The other workflows apply their own path filters.
+
+The stable `Required checks` job always evaluates path classification, Maven
+verification, frontend validation and packaged browser smoke. It accepts the
+three product-job skips only after successful documentation-only classification.
+A failed or cancelled prerequisite makes this final check fail. Scheduled and
+manual runs require the product jobs even though they do not use path
+classification. Keep this check required in the `main` ruleset.
+
+CodeQL excludes only the three archived copies of `Cr3ImportProbe.java` under
+`docs/cr3`; the canonical source and module tests remain in the scan. Workflow
+and dependency checks use read-only repository access on pull requests. Report
+and benchmark generation also run without repository write permission; separate
+publication jobs accept trusted `main` runs.
 
 Product CI owns the production unit and integration suite. The packaged-consumer workflow checks the Git-backed Maven repository and the signed Central bundle at the candidate version derived from the root Maven `revision`. It then stages the runtime artifacts with `-DskipTests` and tests their use in an independent Maven project on Java 21.
 
@@ -75,7 +104,14 @@ gh workflow run deploy-release.yml --ref main
 
 Both version fields can be left blank. For example, starting at `0.1.6-SNAPSHOT` produces tag `v0.1.6` and next development version `0.1.7-SNAPSHOT`. On manual runs, set `release_version` to override the stable version or `development_version` to override the next snapshot. Select `dry_run` to build and verify the candidate locally on the runner.
 
-The Maven Release Plugin's `release:prepare` goal versions the reactor, including the benchmark modules. Its `release:perform` goal checks out the stable tag and stages the six CR3 libraries. A live run publishes the application JAR and Fiji ZIPs to GitHub Releases, the image to GHCR, the Fiji update site to Pages and the libraries to the Git-backed Maven repository and Maven Central. [Maven publication and verification](../cr3-maven-central.md) · [Fiji release verification](../cr3/fiji-update-site.md)
+The Maven Release Plugin's `release:prepare` goal versions the reactor, including the benchmark modules. Its `release:perform` goal checks out the stable tag and stages the six CR3 libraries. A live run stages the application JAR in a draft GitHub release. The trusted Fiji publication job verifies the JAR and both installation archives before publishing that draft once. A published release is only verified on retries; its assets are not replaced or added. The workflow also publishes the image to GHCR, the Fiji update site to Pages and the libraries to the Git-backed Maven repository and Maven Central. [Maven publication and verification](../cr3-maven-central.md) · [Fiji release verification](../cr3/fiji-update-site.md)
+
+Publishing jobs use the `release` environment, restricted to `main` and `v*`
+tags. There is no additional manual environment approval. Protected `main`
+continues to receive version changes through pull requests; the release process
+does not need a branch-protection bypass. Release tags must permit creation but
+reject updates and deletion. Enable immutable GitHub releases only with this
+draft-first publication flow installed.
 
 The workflow opens one PR to bring the next development snapshot back to `main`. If repository settings block automatic PR creation, open the comparison link in the snapshot job and create the PR from the prepared branch. Select **Approve workflows to run** if prompted, and merge after the required checks and reviews pass. You can rerun failed jobs from the original release run. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests)
 

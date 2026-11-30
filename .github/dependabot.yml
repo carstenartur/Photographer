@@ -5,6 +5,18 @@ updates:
     schedule:
       interval: weekly
 
+  - package-ecosystem: npm
+    directory: /frontend-web
+    schedule:
+      interval: weekly
+    groups:
+      frontend-runtime:
+        dependency-type: production
+        update-types: [minor, patch]
+      frontend-development:
+        dependency-type: development
+        update-types: [minor, patch]
+
   - package-ecosystem: github-actions
     directory: /
     schedule:

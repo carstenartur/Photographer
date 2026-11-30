@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise a Maven version transaction in a local Git repository."""
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -114,7 +115,7 @@ class PublicationTests(unittest.TestCase):
     jar = Path('focusstack.jar')
 
     def asset(self, digest):
-        return {'assets': [{'name': self.jar.name, 'state': 'uploaded', 'digest': 'sha256:' + digest}]}
+        return {'id': 42, 'draft': False, 'assets': [{'name': self.jar.name, 'state': 'uploaded', 'digest': 'sha256:' + digest}]}
 
     def test_retry_reuses_matching_app_asset(self):
         with patch.object(release, 'release_record', return_value=self.asset(self.digest)), patch.object(release, 'gh') as gh:
@@ -128,11 +129,43 @@ class PublicationTests(unittest.TestCase):
             gh.assert_not_called()
 
     def test_retry_completes_an_interrupted_app_upload(self):
-        records = [{'assets': []}, self.asset(self.digest)]
+        records = [{'id': 42, 'draft': True, 'assets': []}, {**self.asset(self.digest), 'draft': True}]
         with patch.object(release, 'release_record', side_effect=records), patch.object(release, 'gh') as gh:
             release.publish_app('owner/repo', self.tag, self.jar, self.digest)
             self.assertEqual(gh.call_count, 1)
             self.assertEqual(gh.call_args.args[:2], ('release', 'upload'))
+
+    def test_first_upload_stays_in_draft(self):
+        records = [None, {'id': 42, 'draft': True, 'assets': []}, {**self.asset(self.digest), 'draft': True}]
+        with patch.object(release, 'release_record', side_effect=records), patch.object(release, 'gh') as gh:
+            release.publish_app('owner/repo', self.tag, self.jar, self.digest)
+            create, upload = [call.args for call in gh.call_args_list]
+            self.assertEqual(create[:3], ('release', 'create', self.tag))
+            self.assertIn('--draft', create)
+            self.assertEqual(upload[:3], ('release', 'upload', self.tag))
+
+    def test_missing_jar_on_published_release_never_triggers_upload(self):
+        with patch.object(release, 'release_record', return_value={'id': 42, 'draft': False, 'assets': []}), patch.object(release, 'gh') as gh:
+            with self.assertRaisesRegex(ValueError, 'published'):
+                release.publish_app('owner/repo', self.tag, self.jar, self.digest)
+            gh.assert_not_called()
+
+    def test_release_lookup_finds_a_draft_on_a_later_page_and_rejects_an_ambiguous_tag(self):
+        record = {'tag_name': self.tag, 'id': 42, 'draft': True, 'prerelease': False, 'assets': []}
+        old = {**record, 'tag_name': 'v0.1.5', 'draft': False}
+        def lookup(*args):
+            self.assertIn('--paginate', args)
+            self.assertIn('--slurp', args)
+            return json.dumps(pages)
+
+        with patch.object(release, 'gh', side_effect=lookup):
+            pages = [[old], [record]]
+            self.assertEqual(release.release_record('owner/repo', self.tag), record)
+            pages = [[old]]
+            self.assertIsNone(release.release_record('owner/repo', self.tag))
+            pages = [[record], [{**record, 'id': 43}]]
+            with self.assertRaises(ValueError):
+                release.release_record('owner/repo', self.tag)
 
     def test_existing_snapshot_pr_is_reused(self):
         data = '[{"url":"https://example.test/pull/12","state":"OPEN","headRepositoryOwner":{"login":"owner"},"headRepository":{"name":"repo"}}]'

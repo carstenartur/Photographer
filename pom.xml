@@ -339,6 +339,38 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>repository-checks</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.7.0</version>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>test-repository-scripts</id>
+                                <phase>test</phase>
+                                <goals><goal>exec</goal></goals>
+                                <configuration>
+                                    <executable>python3</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>-m</argument>
+                                        <argument>unittest</argument>
+                                        <argument>discover</argument>
+                                        <argument>-s</argument>
+                                        <argument>scripts</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
         <!-- Source-only reports can run without compiling or testing the reactor. -->
         <profile>
             <id>reports</id>

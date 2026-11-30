@@ -6,6 +6,9 @@ on:
       release_tag:
         type: string
         required: true
+      app_sha256:
+        type: string
+        required: true
       merged_sha:
         type: string
         required: true
@@ -28,6 +31,7 @@ on:
       - 'pom.xml'
       - 'scripts/build_cr3_fiji_site.py'
       - 'scripts/publish_cr3_fiji_site.py'
+      - 'scripts/release_handoff.py'
       - 'scripts/test_publish_cr3_fiji_site.py'
       - 'scripts/run_maven_with_retry.py'
       - 'scripts/test_run_maven_with_retry.py'
@@ -45,7 +49,7 @@ jobs:
       sha: ${{ steps.resolve.outputs.sha }}
       tag: ${{ steps.resolve.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -55,6 +59,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag || inputs.publish_existing_tag }}
           EXPECTED_SHA: ${{ inputs.merged_sha }}
+          APP_SHA256: ${{ inputs.app_sha256 }}
         run: |
           set -euo pipefail
           sha="$GITHUB_SHA"
@@ -62,16 +67,16 @@ jobs:
             [[ "$GITHUB_REF" == refs/heads/main && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
             case "$GITHUB_WORKFLOW_REF" in
               "$GITHUB_REPOSITORY/.github/workflows/deploy-release.yml@refs/heads/main")
-                [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] ;;
+                [[ "$EXPECTED_SHA" =~ ^[0-9a-f]{40}$ && "$APP_SHA256" =~ ^[0-9a-f]{64}$ ]] ;;
               "$GITHUB_REPOSITORY/.github/workflows/cr3-fiji-distribution.yml@refs/heads/main")
-                [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$EXPECTED_SHA" ]] ;;
+                [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && -z "$EXPECTED_SHA$APP_SHA256" ]]
+                gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName |
+                  jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)' ;;
               *) exit 1 ;;
             esac
             sha=$(python3 scripts/publish_cr3_fiji_site.py tagged-source "$RELEASE_TAG")
             [[ -z "$EXPECTED_SHA" || "$sha" == "$EXPECTED_SHA" ]]
             [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" == "$sha" ]]
-            gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName |
-              jq -e --arg tag "$RELEASE_TAG" '.tagName == $tag and (.isDraft or .isPrerelease | not)'
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
@@ -88,13 +93,13 @@ jobs:
     outputs:
       artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.source.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
 
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '25'
@@ -123,24 +128,29 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.source.outputs.tag }}
           RELEASE_SHA: ${{ needs.source.outputs.sha }}
+          APP_SHA256: ${{ inputs.app_sha256 }}
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF" == refs/heads/main && "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$(git rev-parse HEAD)" == "$RELEASE_SHA" && "$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")" == "$RELEASE_SHA" ]]
           archives=target/cr3-fiji-site
           mkdir -p "$archives"
-          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 ]]; then
-            artifact=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --paginate | jq -sr '[.[] | .artifacts[] | select((.name // "" | startswith("cr3-fiji-distribution-")) and .expired == false)] | max_by(.id) | .id // empty')
+          if [[ "$GITHUB_RUN_ATTEMPT" -gt 1 || -n "$APP_SHA256" ]]; then
+            # Prefer the original verified build over a pair recovered from a release.
+            artifact=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" --paginate | jq -sr '[.[] | .artifacts[] | select((.name // "" | test("^cr3-fiji-distribution-(recovered-)?[0-9]+$")) and .expired == false)] | max_by((.name | contains("-recovered-") | not), .id) | .id // empty')
             if [[ -n "$artifact" ]]; then
               gh api "repos/$GH_REPO/actions/artifacts/$artifact/zip" > "$RUNNER_TEMP/fiji-retry.zip"
               unzip -q "$RUNNER_TEMP/fiji-retry.zip" cr3-fiji-install.zip cr3-fiji-update-site.zip -d "$archives"
             fi
           fi
-          if [[ ! -f "$archives/cr3-fiji-update-site.zip" ]]; then
+          if [[ ! -f "$archives/cr3-fiji-update-site.zip" && -z "$APP_SHA256" ]]; then
             assets=$(gh release view "$RELEASE_TAG" --repo "$GH_REPO" --json assets --jq '.assets[].name')
-            if grep -Fxq cr3-fiji-install.zip <<< "$assets" && grep -Fxq cr3-fiji-update-site.zip <<< "$assets"; then
-              gh release download "$RELEASE_TAG" --repo "$GH_REPO" --pattern 'cr3-fiji-*.zip' --dir "$archives"
+            if ! grep -Fxq cr3-fiji-install.zip <<< "$assets" || ! grep -Fxq cr3-fiji-update-site.zip <<< "$assets"; then
+              echo "Published release $RELEASE_TAG is missing its Fiji archive pair" >&2
+              exit 1
             fi
+            gh release download "$RELEASE_TAG" --repo "$GH_REPO" \
+              --pattern cr3-fiji-install.zip --pattern cr3-fiji-update-site.zip --dir "$archives"
           fi
           if [[ -f "$archives/cr3-fiji-update-site.zip" && -f "$archives/cr3-fiji-install.zip" ]]; then
             echo 'reused=true' >> "$GITHUB_OUTPUT"
@@ -150,7 +160,7 @@ jobs:
 
       - name: Read the hosted update site at a specific Pages revision
         if: needs.source.outputs.tag != '' && steps.previous.outputs.reused != 'true'
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: gh-pages
           path: previous-pages
@@ -199,7 +209,7 @@ jobs:
           -Dfiji.directory="$RUNNER_TEMP/Fiji" -Djava.awt.headless=true
 
       - name: Run the installed plugin on Fiji's Java 21 runtime
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
           java-version: '21'
@@ -218,7 +228,7 @@ jobs:
 
       - name: Save installation and update-site archives
         id: archive
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: cr3-fiji-distribution-${{ github.run_attempt }}
           path: target/cr3-fiji-site/*.zip
@@ -226,25 +236,30 @@ jobs:
           retention-days: 7
 
   attach:
-    if: ${{ needs.source.outputs.tag != '' }}
+    if: github.ref == 'refs/heads/main' && needs.source.outputs.tag != ''
+    environment: release
+    concurrency:
+      group: fiji-release-assets-${{ needs.source.outputs.tag }}
+      cancel-in-progress: false
     needs: [source, bundle]
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           artifact-ids: ${{ needs.bundle.outputs.artifact_id }}
           path: archives
           merge-multiple: true
 
-      - name: Attach Fiji archives to the verified release
+      - name: Verify the assets and publish the completed draft
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_SHA256: ${{ inputs.app_sha256 }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ needs.source.outputs.tag }}
           MERGED_SHA: ${{ needs.source.outputs.sha }}
@@ -252,12 +267,13 @@ jobs:
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$MERGED_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$(gh api "repos/$GH_REPO/commits/$RELEASE_TAG" --jq .sha)" == "$MERGED_SHA" ]]
-          python3 scripts/publish_cr3_fiji_site.py attach "$GH_REPO" "$RELEASE_TAG" archives
+          python3 scripts/publish_cr3_fiji_site.py attach "$GH_REPO" "$RELEASE_TAG" archives --app-sha256 "$APP_SHA256"
 
   publish-site:
     name: Publish the released Fiji update site
     needs: [source, attach]
-    if: needs.source.outputs.tag != ''
+    if: github.ref == 'refs/heads/main' && needs.source.outputs.tag != ''
+    environment: release
     permissions:
       contents: write
       pages: write
@@ -268,7 +284,7 @@ jobs:
       EXPECTED_SHA: ${{ needs.source.outputs.sha }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           fetch-depth: 0
@@ -292,7 +308,7 @@ jobs:
           jq -e '.source.branch == "gh-pages" and .source.path == "/" and .build_type == "legacy" and .public == true' "$RUNNER_TEMP/pages.json"
           gh release download "$RELEASE_TAG" --pattern cr3-fiji-update-site.zip --dir "$RUNNER_TEMP"
 
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: gh-pages
           path: hosted

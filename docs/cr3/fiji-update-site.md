@@ -75,14 +75,16 @@ For the next release, reuse that output directory to extend its history. From a 
 
 ## Release publication
 
-The regular release workflow builds and tests the seven Fiji JARs on the verified stable tag. The distribution job attaches the two ZIPs to the GitHub release and publishes that release's update-site archive under `fiji/cr3/` on the existing `gh-pages` branch. It checks the Maven coordinates inside the current JARs, keeps timestamped payloads from previous releases and compares the anonymous downloads of the version file, update database and all seven current JARs against the local release bytes after requesting a Pages build. The site uses the existing public Pages source at the root of `gh-pages`.
+The regular release workflow verifies the executable `focusstack.jar` at the stable Maven tag and adds it to a GitHub release draft. The Fiji build tests the installed plugin and saves both ZIPs as an Actions artifact. The publication job compares the installer's seven JARs with their counterparts in the tagged update site. It checks the application SHA-256 and compares both uploaded ZIPs byte-for-byte before publishing the draft.
 
-If an attachment step stops after uploading one ZIP, rerun the failed jobs in the original Actions run while its verified artifact is retained. The attach job downloads that pair, checks every already uploaded ZIP byte-for-byte and fills only missing assets. Rebuilding can change Fiji timestamps and JAR bytes; a mismatching upload is reported before any missing file is added.
+After publication, the workflow installs the released update-site ZIP under `fiji/cr3/` on the existing `gh-pages` branch. It preserves timestamped payloads from previous releases, requests a Pages build and checks anonymous downloads of the version file, database and all seven current JARs against the release bytes.
 
-To complete the Fiji distribution for a published stable release, run **CR3 Fiji distribution** on **main** and set `publish_existing_tag` to its exact tag. For example, run:
+If an upload stops partway through, rerun the failed jobs in the original Actions run while its verified artifact is retained (seven days). The job compares existing draft assets and uploads the missing ZIPs. A complete pair already in the draft can also be recovered on a new run for the same release source. A conflicting asset stops publication. If the original pair has expired and rebuilding changes the bytes, use the retained original build output or issue a new release version.
+
+To restore or verify the hosted Fiji site for a published stable release, run **CR3 Fiji distribution** on **main** and set `publish_existing_tag` to its exact tag. For example, run:
 
 ```sh
 gh workflow run cr3-fiji-distribution.yml --ref main -f publish_existing_tag=v0.1.6
 ```
 
-The workflow resolves the existing tag to its source commit. If both ZIPs are present it reuses them. Otherwise it builds from the tagged sources and checks existing assets before filling missing downloads. It tests the installed plugin on Java 21, publishes the update site and verifies the anonymous downloads. An empty input runs only the verification build.
+The workflow resolves the tag to its source commit, downloads both published ZIPs and tests the installed plugin on Java 21. It then verifies the pair, publishes the update site when it can extend the existing history and checks the anonymous downloads. A published release with missing or conflicting assets stops recovery. An empty input runs only the verification build.
