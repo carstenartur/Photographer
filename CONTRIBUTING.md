@@ -33,7 +33,8 @@ confirm that its terms permit inclusion and redistribution in Photographer, and
 preserve the required copyright and license notices. The existing CR3 clean-room
 and source-provenance requirements also apply.
 
-Contributors retain ownership of their work. No separate contributor license
-agreement (CLA) or Developer Certificate of Origin (DCO) sign-off is required.
+Copyright remains with the existing holder(s); contributions grant license rights
+only. No separate contributor license agreement (CLA) or Developer Certificate of
+Origin (DCO) sign-off is required.
 
 Please also follow the [Code of Conduct](CODE_OF_CONDUCT.md).
