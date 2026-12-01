@@ -30,10 +30,11 @@ import static org.mockito.Mockito.when;
 class CameraBackendFactoryLifecycleTest {
 
     @Test void staleSnapshotCannotDisplaceTheCurrentCachedTransport() {
-        var old = profile("camera","http://old.local");
-        var current = profile("camera","http://current.local");
+        // A persisted profile can have the same ID that profile-less Astro historically synthesized.
+        var old = profile("astro-default","http://old.local");
+        var current = profile("astro-default","http://current.local");
         var repository = mock(com.photographer.focusstack.camera.repository.CameraProfileRepository.class);
-        when(repository.currentSnapshot("camera")).thenReturn(Optional.of(current));
+        when(repository.currentSnapshot(current.id())).thenReturn(Optional.of(current));
         var transportFactory = mock(CcapiRestTemplateFactory.class);
         var fingerprint = fingerprint("http://current.local:80", false, 1, 0);
         when(transportFactory.fingerprint(any(),any())).thenReturn(fingerprint);
@@ -42,6 +43,7 @@ class CameraBackendFactoryLifecycleTest {
         var factory = new CameraBackendFactory(0,0,0,0,0,emptyRegistry(),transportFactory,
                 new com.photographer.focusstack.camera.service.CameraProfileService(repository));
         var currentBackend = factory.getBackend(current);
+        factory.createMockBackend();
         assertThrows(com.photographer.focusstack.camera.exception.CameraProfileChangedException.class,
                 () -> factory.getBackend(old));
         verify(transportFactory,never()).fingerprint(org.mockito.ArgumentMatchers.eq(old),any());

@@ -3,6 +3,10 @@ package com.photographer.focusstack.astro.service;
 import com.photographer.focusstack.astro.entity.AstroSessionEntity;
 import com.photographer.focusstack.astro.repository.AstroSessionRepository;
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.backend.CameraBackendRegistry;
+import com.photographer.focusstack.camera.backend.CcapiRestTemplateFactory;
+import com.photographer.focusstack.camera.repository.CameraProfileRepository;
+import com.photographer.focusstack.camera.service.CameraProfileService;
 import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.model.AstroCaptureConfig;
@@ -31,6 +35,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class AstroModeServiceLeaseLifecycleTest {
@@ -174,24 +179,24 @@ class AstroModeServiceLeaseLifecycleTest {
     }
 
     @Test
-    void missingCameraProfilePreservesUnmanagedMockPath() {
-        CameraBackend mockBackend = mock(CameraBackend.class);
-        CameraBackendFactory factory = mock(CameraBackendFactory.class);
+    void sessionsWithoutAProfileUseIndependentMockCameras() {
+        CameraProfileRepository profiles = mock(CameraProfileRepository.class);
+        CcapiRestTemplateFactory transport = mock(CcapiRestTemplateFactory.class);
+        CameraBackendFactory factory = new CameraBackendFactory(0, 0, 1, 0, 0,
+                mock(CameraBackendRegistry.class), transport, new CameraProfileService(profiles));
         AstroSessionRepository repository = mock(AstroSessionRepository.class);
         AtomicReference<AstroSessionEntity> stored = wireRepository(repository);
-        when(factory.getBackend(any())).thenReturn(mockBackend);
         CameraBackendProvider provider = mock(CameraBackendProvider.class);
         AstroModeService service = new AstroModeService(
                 repository, factory, provider, tempDir.toString());
-        AstroSession created = service.createSession(
-                settings(null, 1), AstroFocusConfig.manualFixed());
-        AstroModeService.PreparedExecution execution = service.prepareExecution(created.id());
-
-        execution.reject(new IllegalStateException("test rejection"));
-
-        verify(provider, never()).openSession(any(), any(), any());
-        verify(factory).getBackend(any());
-        assertThat(stored.get().getStatus()).isEqualTo(AstroSessionStatus.FAILED);
+        // Each simulator disconnects after one capture. Both sessions must complete.
+        for (int session = 0; session < 2; session++) {
+            AstroSession created = service.createSession(
+                    settings(null, 1), AstroFocusConfig.manualFixed());
+            service.executeSession(created.id());
+            assertThat(stored.get().getStatus()).isEqualTo(AstroSessionStatus.COMPLETED);
+        }
+        verifyNoInteractions(provider, profiles, transport);
     }
 
     private Fixture fixture(CameraBackendProvider provider) {

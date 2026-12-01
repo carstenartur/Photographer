@@ -88,6 +88,12 @@ public class CameraBackendFactory {
         return profiles.whileCurrent(profile, () -> resolveCurrent(profile));
     }
 
+    /** Creates an independent simulator with the configured mock delay and failure modes. */
+    public MockCameraBackend createMockBackend() {
+        return new MockCameraBackend(mockDelayMs, simulateTimeoutAfterFrames,
+                simulateDisconnectAfterFrames, simulateEmptyFrameAt, simulateMovementAt);
+    }
+
     private CameraBackend resolveCurrent(CameraProfile profile) {
         if ("canon-usb".equals(CameraBackendTypes.canonical(profile.backendType()))) {
             synchronized (usbProfiles) {
@@ -178,11 +184,7 @@ public class CameraBackendFactory {
         String type = CameraBackendTypes.canonical(profile.backendType());
         if ("mock".equals(type)) {
             log.info("Creating MockCameraBackend for profile '{}' ({})", profile.name(), profile.id());
-            return CachedBackend.unmanaged(
-                    new MockCameraBackend(mockDelayMs, simulateTimeoutAfterFrames,
-                            simulateDisconnectAfterFrames, simulateEmptyFrameAt,
-                            simulateMovementAt),
-                    plannedFingerprint);
+            return CachedBackend.unmanaged(createMockBackend(), plannedFingerprint);
         }
         if ("folder".equals(type)) {
             Path folderPath = normalizedFolder(profile);

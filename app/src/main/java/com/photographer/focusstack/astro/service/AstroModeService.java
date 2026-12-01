@@ -238,12 +238,7 @@ public class AstroModeService {
                     entity.getId());
         }
 
-        com.photographer.focusstack.common.model.CameraProfile mockProfile =
-                new com.photographer.focusstack.common.model.CameraProfile(
-                        "astro-default", "Astro Camera", "mock", "localhost",
-                        1, 1000, 0.0);
-        return CameraBackendSession.unmanaged(
-                cameraBackendFactory.getBackend(mockProfile));
+        return CameraBackendSession.unmanaged(cameraBackendFactory.createMockBackend());
     }
 
     public void requestCameraShutdown() {

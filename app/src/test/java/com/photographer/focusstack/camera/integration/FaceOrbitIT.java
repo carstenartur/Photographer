@@ -16,6 +16,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
+import java.util.UUID;
+
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
@@ -37,11 +39,12 @@ class FaceOrbitIT extends AbstractPostgresIntegrationTest {
         // the camera backend via CameraBackendFactory (cameraProfileId must be set
         // in FaceOrbitSettings whenever captureNextStep / executeAutoMode is called).
         CameraProfile mockProfile = new CameraProfile(
-                "face-orbit-it-mock", "Face Orbit IT Mock Camera",
+                "face-orbit-it-" + UUID.randomUUID(), "Face Orbit IT Mock Camera",
                 "mock", "localhost", 5, 20, 0.1);
-        restTemplate.postForEntity("/api/cameras", new HttpEntity<>(mockProfile, jsonHeaders()),
-                CameraProfile.class);
-        mockCameraProfileId = "face-orbit-it-mock";
+        ResponseEntity<String> response = restTemplate.postForEntity(
+                "/api/cameras", new HttpEntity<>(mockProfile, jsonHeaders()), String.class);
+        assertEquals(HttpStatus.CREATED, response.getStatusCode(), response::getBody);
+        mockCameraProfileId = mockProfile.id();
     }
 
     @Test
