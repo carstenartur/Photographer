@@ -1,9 +1,10 @@
-"""Exercise the packaged web UI in an isolated H2/mock-camera container."""
+"""Exercise the packaged web UI in an isolated Docker or local Java runtime."""
 
 import argparse
 import base64
 import json
 from contextlib import contextmanager
+from hashlib import sha256
 from io import BytesIO
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ import urllib.request
 import zipfile
 
 from playwright.sync_api import expect, sync_playwright
+from local_independence import LocalOnlyBrowser, local_app, check_recipes, check_original_import, check_after_restart
+from preview import check_preview
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -60,13 +63,17 @@ def check_packaged_cr3_guide(container):
     with TemporaryDirectory() as directory:
         app_jar = Path(directory) / 'app.jar'
         subprocess.run(['docker', 'cp', f'{container}:/app/app.jar', str(app_jar)], check=True)
-        with zipfile.ZipFile(app_jar) as application:
-            (imageio_jar,) = (name for name in application.namelist()
-                              if re.fullmatch(r'BOOT-INF/lib/cr3-imageio-.+\.jar', name))
-            with zipfile.ZipFile(BytesIO(application.read(imageio_jar))) as imageio:
-                guide = imageio.read('META-INF/cr3/imageio.md').decode('utf-8')
-                assert 'This product includes DNG technology under license by Adobe.' in guide
-                assert imageio.read('META-INF/cr3/import.md')
+        check_jar_contents(app_jar)
+
+
+def check_jar_contents(app_jar):
+    with zipfile.ZipFile(app_jar) as application:
+        (imageio_jar,) = (name for name in application.namelist()
+                          if re.fullmatch(r'BOOT-INF/lib/cr3-imageio-.+\.jar', name))
+        with zipfile.ZipFile(BytesIO(application.read(imageio_jar))) as imageio:
+            guide = imageio.read('META-INF/cr3/imageio.md').decode('utf-8')
+            assert 'This product includes DNG technology under license by Adobe.' in guide
+            assert imageio.read('META-INF/cr3/import.md')
 
 
 def login(page, password):
@@ -255,7 +262,7 @@ def revoke_open_socket(page, url, password):
     assert page.request.get(url + '/ws/plain', headers=socket_headers(url), max_redirects=0).status == 401
 
 
-def exercise(page, url, password, captures):
+def exercise(browser, page, url, password, captures, keep_camera=False):
     assert page.request.get(url + '/ws/plain', headers=socket_headers(url), max_redirects=0).status == 401
     page.goto(url)
     login(page, 'invalid')
@@ -319,6 +326,11 @@ def exercise(page, url, password, captures):
     expect(page.get_by_role('heading', name='Brackets (1)', exact=True)).to_be_visible()
     expect(page.get_by_role('button', name='Generate Timelapse Video')).to_have_count(0)
 
+    profile_id = next(camera['id'] for camera in authenticated_json(page, url, password, '/cameras')
+                      if camera['name'] == 'Mock studio camera')
+    check_preview(browser, page, url, password, profile_id, captures)
+    recipes = check_recipes(page, url, password, profile_id, captures)
+
     check_fresnel_pairing(page, url, captures)
     check_bird_observer(page, url, password, captures)
 
@@ -326,26 +338,61 @@ def exercise(page, url, password, captures):
     page.get_by_role('link', name='Cameras', exact=True).click()
     expect(camera.get_by_role('img')).to_be_visible()
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
-    page.once('dialog', lambda dialog: dialog.accept())
-    camera.get_by_role('button', name='Delete').click()
-    expect(camera).to_have_count(0)
+    if not keep_camera:
+        page.once('dialog', lambda dialog: dialog.accept())
+        camera.get_by_role('button', name='Delete').click()
+        expect(camera).to_have_count(0)
 
     page.goto(url + '/jobs/missing-browser-test')
     login(page, password)
     expect(page.get_by_text(re.compile(r'400 Camera Error.*Job not found: missing-browser-test'))).to_be_visible()
     revoke_open_socket(page, url, password)
+    return recipes
 
 
-def run(image, captures, artifacts):
-    with isolated_app(image, artifacts) as (url, password), sync_playwright() as browser_tools:
-        browser = browser_tools.chromium.launch()
+def run(image, captures, artifacts, *, jar=None, java='java', chromium=None):
+    if jar:
+        check_jar_contents(jar)
+    runtime = local_app(jar, java, artifacts) if jar else isolated_app(image, artifacts)
+    with runtime as application, sync_playwright() as browser_tools:
+        url, password = (application.url, application.password) if jar else application
+        # No external network is needed by any acceptance scenario. The closed
+        # loopback proxy also denies Chromium background services outside page routes.
+        launched = browser_tools.chromium.launch(executable_path=chromium,
+            proxy={'server': 'http://127.0.0.1:9', 'bypass': '127.0.0.1,localhost'},
+            args=['--disable-background-networking', '--disable-component-update', '--disable-sync',
+                  '--no-first-run', '--disable-domain-reliability', '--metrics-recording-only',
+                  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'])
+        browser = LocalOnlyBrowser(launched, url)
         context = browser.new_context(viewport={'width': 1152, 'height': 810}, locale='en-US')
         page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda failure: errors.append(str(failure)))
         # Start tracing after creating the page. The generated password belongs only to
         # this container. Teardown destroys the database and credentials after each run.
         context.tracing.start(screenshots=True, snapshots=True)
         try:
-            exercise(page, url, password, captures)
+            state = exercise(browser, page, url, password, captures, keep_camera=bool(jar))
+            if jar:
+                imported = check_original_import(page, url, password,
+                    ROOT / 'canon-cr3-container/src/test/resources/raw-frames/control.cr3', captures)
+                page.goto('about:blank')
+                application.restart()
+                check_after_restart(page, application, state, imported, captures)
+            assert not errors, errors
+            assert not browser.denied_origins, sorted(browser.denied_origins)
+            artifacts.mkdir(parents=True, exist_ok=True)
+            report = {'status': 'passed', 'runtime': 'jar' if jar else 'container',
+                      'recipe_originals': len(state['frames']), 'javascript_errors': errors,
+                      'original_import_and_restart': bool(jar), 'browser_network': 'application-origin-only'}
+            if jar:
+                digest = sha256()
+                with jar.open('rb') as stream:
+                    for chunk in iter(lambda: stream.read(1024 * 1024), b''):
+                        digest.update(chunk)
+                report['jar_sha256'] = digest.hexdigest()
+            (artifacts / 'acceptance.json').write_text(json.dumps(report, indent=2) + '\n')
+            print('Packaged browser acceptance passed', flush=True)
         except BaseException:
             artifacts.mkdir(parents=True, exist_ok=True)
             page.screenshot(path=artifacts / 'failure.png')
@@ -360,17 +407,21 @@ def run(image, captures, artifacts):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--image', help='reuse a locally built Photographer runtime image')
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument('--image', help='reuse a locally built Photographer runtime image')
+    source.add_argument('--jar', type=Path, help='run a packaged JAR with persistent local-profile restart checks')
+    parser.add_argument('--java', default='java', help='Java 25 executable for --jar')
+    parser.add_argument('--chromium', help='optional installed Chromium executable')
     parser.add_argument('--captures', type=Path, help='also save intentional documentation screenshots')
     parser.add_argument('--artifacts', type=Path, default=ROOT / 'target/browser-smoke')
     args = parser.parse_args()
     # Use the same Dockerfile and Maven build as the packaged product.
     image = args.image
-    if not image:
+    if not image and not args.jar:
         image = 'photographer-browser-' + secrets.token_hex(6)
         subprocess.run(['docker', 'build', '-t', image, str(ROOT)], check=True)
     try:
-        run(image, args.captures, args.artifacts)
+        run(image, args.captures, args.artifacts, jar=args.jar, java=args.java, chromium=args.chromium)
     finally:
-        if not args.image:
+        if not args.image and not args.jar:
             subprocess.run(['docker', 'image', 'rm', image], check=True)
