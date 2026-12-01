@@ -11,6 +11,8 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Supplier;
 
 /**
  * Background event polling loop for PTP cameras.
@@ -33,8 +35,9 @@ public class EventLoop {
     private volatile PtpEventListener listener;
     private volatile boolean running;
     private volatile boolean canonMode;
-    private volatile boolean suspended;
-    private Thread eventThread;
+    // Foreground operations can nest (e.g. live view startup writes two properties).
+    private final ReentrantLock cameraIo = new ReentrantLock(true);
+    private volatile Thread eventThread;
 
     public EventLoop(PtpSession session) {
         this.session = session;
@@ -51,7 +54,7 @@ public class EventLoop {
     }
 
     /** Starts the event polling loop in a background thread. */
-    public void start() {
+    public synchronized void start() {
         if (running) return;
         running = true;
         eventThread = new Thread(this::pollEvents, "ptp-event-loop");
@@ -61,12 +64,15 @@ public class EventLoop {
     }
 
     /** Stops the event polling loop. */
-    public void stop() {
+    public synchronized void stop() {
         running = false;
         if (eventThread != null) {
             eventThread.interrupt();
             eventThread = null;
         }
+        // Drain a native read that did not respond to interruption before session teardown.
+        cameraIo.lock();
+        cameraIo.unlock();
         log.info("Event loop stopped");
     }
 
@@ -82,20 +88,20 @@ public class EventLoop {
      * Temporarily suspends event polling.
      * Use this before performing a capture or other PTP operation to avoid
      * competing GetEvent calls on the WPD transport.
-     * Waits briefly for the current poll iteration to finish.
+     * Returns only after the current event read finishes. Matching suspend/resume calls
+     * run on the same thread, and the outermost resume permits polling again.
      */
     public void suspend() {
-        suspended = true;
-        // Give the event loop thread time to finish its current poll cycle
-        try { Thread.sleep(50); } catch (InterruptedException e) {
+        try {
+            cameraIo.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
+            throw new PtpException("Camera operation interrupted before transport access", interrupted);
         }
     }
 
-    /** Resumes event polling after a {@link #suspend()} call. */
-    public void resume() {
-        suspended = false;
-    }
+    /** Releases one foreground ownership level. */
+    public void resume() { cameraIo.unlock(); }
 
     /**
      * Returns the last known value for a Canon property code, or 0 if unknown.
@@ -114,15 +120,8 @@ public class EventLoop {
     }
 
     private void pollEvents() {
-        while (running && transport.isOpen()) {
-            if (suspended) {
-                try {
-                    Thread.sleep(50);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                continue;
-            }
+        while (running && Thread.currentThread() == eventThread && !Thread.currentThread().isInterrupted()
+                && transport.isOpen()) {
             if (canonMode) {
                 pollCanonEvents();
             } else {
@@ -131,9 +130,19 @@ public class EventLoop {
         }
     }
 
+    /** Listener callbacks and the polling interval run outside the hardware critical section. */
+    private <T> T readEventData(Supplier<T> read) {
+        suspend();
+        try {
+            return running && Thread.currentThread() == eventThread ? read.get() : null;
+        } finally {
+            resume();
+        }
+    }
+
     private void pollStandardEvents() {
         try {
-            PtpContainer event = transport.readEvent(STANDARD_READ_EVENT_TIMEOUT_MS);
+            PtpContainer event = readEventData(() -> transport.readEvent(STANDARD_READ_EVENT_TIMEOUT_MS));
             if (event != null && listener != null) {
                 listener.onEvent(event);
             }
@@ -150,7 +159,8 @@ public class EventLoop {
 
     private void pollCanonEvents() {
         try {
-            PtpTransport.DataResponse dr = session.executeReceiveData(CanonConstants.OC_EOS_GET_EVENT);
+            PtpTransport.DataResponse dr = readEventData(() -> session.executeReceiveData(CanonConstants.OC_EOS_GET_EVENT));
+            if (dr == null) return;
             if (dr.response().code() != com.photographer.ptp.core.PtpConstants.RC_OK) {
                 if (running) {
                     log.debug("Canon GetEvent returned non-OK response: 0x{}",

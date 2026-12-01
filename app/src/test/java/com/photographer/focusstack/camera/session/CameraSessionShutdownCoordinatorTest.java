@@ -92,6 +92,8 @@ class CameraSessionShutdownCoordinatorTest {
     @Test
     void shutdownRequestsObserverStopAndWaitsForItsExecutionEvenWithoutALease() {
         LocalBirdObserverService observer = mock(LocalBirdObserverService.class);
+        CameraShutdownParticipant preview = mock(CameraShutdownParticipant.class);
+        when(preview.activeCameraExecutions()).thenReturn(1);
         when(observer.activeCameraExecutions()).thenReturn(1);
 
         new ApplicationContextRunner()
@@ -106,13 +108,15 @@ class CameraSessionShutdownCoordinatorTest {
                 .withBean(FaceOrbitService.class, () -> mock(FaceOrbitService.class))
                 .withBean(AstroModeService.class, () -> mock(AstroModeService.class))
                 .withBean(LocalBirdObserverService.class, () -> observer)
+                .withBean(CameraShutdownParticipant.class, () -> preview)
                 .withUserConfiguration(CameraSessionShutdownCoordinator.class)
                 .run(context -> {
                     CameraSessionShutdownCoordinator coordinator =
                             context.getBean(CameraSessionShutdownCoordinator.class);
                     assertThatThrownBy(coordinator::shutdown)
                             .isInstanceOf(IllegalStateException.class)
-                            .hasMessageContaining("1 active workflow(s) and 0 active lease(s)");
+                            .hasMessageContaining("2 active workflow(s) and 0 active lease(s)");
+                    org.mockito.Mockito.verify(preview).requestCameraShutdown();
                     var order = inOrder(observer);
                     order.verify(observer).requestCameraShutdown();
                 });

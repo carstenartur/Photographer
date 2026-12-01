@@ -3,6 +3,13 @@ package com.photographer.ptp.session;
 import com.photographer.focusstack.common.camera.*;
 import com.photographer.ptp.backend.PtpCameraBackend;
 import com.photographer.ptp.mock.MockPtpTransport;
+import com.photographer.ptp.canon.CanonConstants;
+import com.photographer.ptp.core.PtpContainer;
+import com.photographer.ptp.core.PtpException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -25,6 +32,30 @@ class PtpCameraBackendTest {
     void tearDown() {
         if (camera != null) {
             camera.close();
+        }
+    }
+
+    @Test
+    void partialLiveViewStartTurnsEvfModeBackOffBeforeReturningFailure() {
+        var modes = new ArrayList<Integer>();
+        var failing = new MockPtpTransport() {
+            @Override public PtpContainer executeWithData(PtpContainer request, byte[] data) {
+                if (request.code() == CanonConstants.OC_EOS_SET_DEVICE_PROP) {
+                    var value = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN);
+                    int property = value.getInt(4);
+                    if (property == CanonConstants.DPC_EOS_EVF_MODE) modes.add(value.getInt(8));
+                    if (property == CanonConstants.DPC_EOS_EVF_OUTPUT
+                            && value.getInt(8) == CanonConstants.EVF_OUTPUT_PC) throw new PtpException("Unavailable");
+                }
+                return super.executeWithData(request,data);
+            }
+        };
+        try (var device = PtpCamera.open(failing, PtpCamera.Config.zeroDelays())) {
+            var adapter = new PtpCameraBackend(device);
+            assertThrows(PtpException.class, adapter::getLiveView);
+            assertEquals(List.of(1,0),modes);
+            adapter.stopLiveView();
+            assertEquals(List.of(1,0),modes);
         }
     }
 

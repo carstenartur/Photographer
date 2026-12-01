@@ -92,6 +92,43 @@ class CameraPreviewServiceTest {
         assertThat(result.frame()).isNull();
     }
 
+    @Test void anUninterruptibleReadKeepsTheLeaseUntilTransportCleanupCompletes() throws Exception {
+        ready();
+        var entered = new CountDownLatch(1);
+        var unblock = new CountDownLatch(1);
+        when(backend.getLiveView()).thenAnswer(invocation -> {
+            entered.countDown();
+            while (unblock.getCount() > 0) {
+                try { unblock.await(); } catch (InterruptedException ignored) { /* native operation still in progress */ }
+            }
+            return null;
+        });
+        previews.poll("one", "viewer", "");
+        assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+        try {
+            previews.detach("one", "viewer");
+            assertThat(previews.poll("one","replacement","").state()).isEqualTo("busy");
+            assertThat(leases.metrics().activeLeases()).isOne();
+            verify(backend,never()).stopLiveView();
+        } finally {
+            unblock.countDown();
+        }
+        awaitReleased();
+        verify(backend).stopLiveView();
+    }
+
+    @Test void overviewSnapshotBorrowsBytesWithoutExtendingDemand() throws Exception {
+        ready();
+        var frame = awaitFrame("one","viewer");
+        assertThat(previews.cachedSnapshot(usb).data()).containsExactly(frame.frame().data());
+        now.addAndGet(Duration.ofSeconds(4).toNanos());
+        previews.cachedSnapshot(usb);
+        now.addAndGet(Duration.ofSeconds(2).toNanos());
+        previews.expire();
+        awaitReleased();
+        assertThat(previews.cachedSnapshot(usb)).isNull();
+    }
+
     @Test void fourIndependentCamerasRunAndTheFifthWaits() throws Exception {
         ready();
         for (int i = 0; i < 4; i++) {

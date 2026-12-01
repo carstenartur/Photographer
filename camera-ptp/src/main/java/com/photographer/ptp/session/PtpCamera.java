@@ -609,7 +609,20 @@ public class PtpCamera implements AutoCloseable {
         try {
             // Canon EOS requires enabling EVF mode first, then routing output to PC
             setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 1);
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_PC);
+            try {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_PC);
+            } catch (RuntimeException failure) {
+                // Mode changed before the second property failed. Restore both settings under the same ownership.
+                boolean interrupted = Thread.interrupted();
+                try {
+                    stopLiveView();
+                } catch (RuntimeException cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
+                throw failure;
+            }
         } finally {
             eventLoop.resume();
         }
@@ -637,8 +650,11 @@ public class PtpCamera implements AutoCloseable {
         if (!isCanon) return;
         eventLoop.suspend();
         try {
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_TFT);
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 0);
+            try {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_TFT);
+            } finally {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 0);
+            }
         } finally {
             eventLoop.resume();
         }
