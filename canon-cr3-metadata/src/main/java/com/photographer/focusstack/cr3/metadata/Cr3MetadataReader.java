@@ -2,6 +2,7 @@ package com.photographer.focusstack.cr3.metadata;
 
 import com.photographer.focusstack.cr3.bmff.IsoBox;
 import com.photographer.focusstack.cr3.container.Cr3Container;
+import com.photographer.focusstack.cr3.container.Cr3Track;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,6 +34,14 @@ public final class Cr3MetadataReader {
 
         // Set sensor dimensions and bit depth from RAW track if available
         var track = container.primaryRawTrack();
+        if (track == null) {
+            // Metadata-only callers can supply a sensor description without encoded samples.
+            // This does not make that description an addressable image or resolve ambiguous roles.
+            var descriptions = container.tracks().stream().filter(candidate ->
+                    candidate.type() == Cr3Track.TrackType.CRX_RAW
+                            || candidate.type() == Cr3Track.TrackType.CRX_BIG).toList();
+            if (descriptions.size() == 1) track = descriptions.getFirst();
+        }
         if (track != null) {
             metadata.setSensorWidth(track.width());
             metadata.setSensorHeight(track.height());

@@ -60,6 +60,17 @@ class Cr3ActiveAreaMetadataTest {
         assertThat(metadata.activeAreaBottom()).isZero();
     }
 
+    @Test
+    void metadataFallbackDoesNotChooseAnAmbiguousSensorDescription() throws Exception {
+        var first = new Cr3Track(0, Cr3Track.TrackType.CRX_RAW, 0, 0, 8, 6, "CRAW");
+        var second = new Cr3Track(1, Cr3Track.TrackType.CRX_RAW, 0, 0, 16, 12, "CRAW");
+        var container = new Cr3Container(null, null, null, List.of(), List.of(first, second));
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(new byte[0]))) {
+            assertThat(Cr3MetadataReader.read(input, container).sensorWidth()).isZero();
+        }
+        assertThat(container.primaryRawTrack()).isNull();
+    }
+
     private static Iad1Box activeArea(int left, int top, int right, int bottom) {
         return new Iad1Box(8, 6, true, 0, 0, 0, 0,
                 0, 0, 0, 0, 0, 0, 0, 0, left, top, right, bottom);
