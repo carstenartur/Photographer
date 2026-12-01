@@ -3,7 +3,7 @@ package com.photographer.focusstack.camera.session;
 import com.photographer.focusstack.common.model.CameraProfile;
 import org.springframework.stereotype.Component;
 
-import java.util.Locale;
+import com.photographer.focusstack.camera.backend.CameraBackendTypes;
 import java.util.Optional;
 
 /** Maps CCAPI origins, Canon USB discovery, and independent local mock profiles. */
@@ -19,7 +19,7 @@ public final class DefaultCameraLeaseIdentityProvider implements CameraLeaseIden
         if (profile == null || profile.backendType() == null) {
             return Optional.empty();
         }
-        String type = profile.backendType().trim().toLowerCase(Locale.ROOT);
+        String type = CameraBackendTypes.canonical(profile.backendType());
         if ("canon-usb".equals(type)) {
             // The backend scans for the first Canon device. Profiles have no USB device selector.
             return Optional.of(CameraLeaseKey.FIRST_CANON_USB_CAMERA);

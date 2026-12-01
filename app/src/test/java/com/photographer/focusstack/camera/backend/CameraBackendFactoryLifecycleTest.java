@@ -29,6 +29,14 @@ import static org.mockito.Mockito.when;
 
 class CameraBackendFactoryLifecycleTest {
 
+    @Test void unregisteredTypeNeverResolvesACcapiTransport() {
+        var transport = mock(CcapiRestTemplateFactory.class);
+        var factory = factory(emptyRegistry(),transport);
+        var unknown = new CameraProfile("alias","Alias","other","camera.local",1,3,0);
+        assertThrows(IllegalArgumentException.class, () -> factory.getBackend(unknown));
+        org.mockito.Mockito.verifyNoInteractions(transport);
+    }
+
     @Test
     void usbProfilesReuseTheFirstDeviceUntilEvictionOrShutdown() {
         var factory = factory(emptyRegistry(), mock(CcapiRestTemplateFactory.class));

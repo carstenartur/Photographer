@@ -9,6 +9,13 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 class CameraLeaseKeyTest {
 
+    @Test void historicalCcapiBackendAliasResolvesToTheSamePhysicalLease() {
+        var identities = new DefaultCameraLeaseIdentityProvider();
+        var alias = new CameraProfile("legacy","Legacy"," CCAPI ","camera.local",1,3,0);
+        assertThat(identities.resolve(alias)).contains(CameraLeaseKey.fromCcapiLocation("camera.local"));
+        assertThat(CameraLeaseKey.fromCcapiProfile(alias)).isEqualTo(CameraLeaseKey.fromCcapiLocation("camera.local"));
+    }
+
     @Test
     void normalizesImplicitCcapiLocationToApplicationDefaultPort() {
         CameraLeaseKey key = CameraLeaseKey.fromCcapiLocation(" Camera.Example ");

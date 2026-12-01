@@ -5,5 +5,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 @Repository
-public interface CameraProfileRepository extends JpaRepository<CameraProfileEntity, String> {
+public interface CameraProfileRepository extends JpaRepository<CameraProfileEntity, String>, CameraProfileInsert {
 }

@@ -5,6 +5,8 @@ import com.photographer.focusstack.camera.repository.CameraProfileRepository;
 import com.photographer.focusstack.common.model.CameraProfile;
 import com.photographer.focusstack.camera.exception.CameraNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
+import com.photographer.focusstack.camera.exception.CameraProfileAlreadyExistsException;
 
 import java.util.List;
 
@@ -19,7 +21,12 @@ public class CameraProfileService {
 
     public CameraProfile createProfile(CameraProfile profile) {
         CameraProfileEntity entity = CameraProfileEntity.fromRecord(profile);
-        return repository.save(entity).toRecord();
+        try {
+            return repository.insert(entity).toRecord();
+        } catch (DataIntegrityViolationException collision) {
+            if (repository.existsById(profile.id())) throw new CameraProfileAlreadyExistsException();
+            throw collision;
+        }
     }
 
     public CameraProfile getProfile(String id) {

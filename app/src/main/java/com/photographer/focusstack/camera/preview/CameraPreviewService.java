@@ -1,6 +1,7 @@
 package com.photographer.focusstack.camera.preview;
 
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.backend.CameraBackendTypes;
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.camera.service.CameraProfileService;
 import com.photographer.focusstack.camera.session.*;
@@ -81,8 +82,8 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
     public Result poll(String id, String viewer, String after) {
         CameraProfile profile = profiles.getProfile(id);
         var identity = identities.resolve(profile);
-        if (identity.isEmpty() && !("mock".equalsIgnoreCase(profile.backendType())
-                || "folder".equalsIgnoreCase(profile.backendType()))) {
+        if (identity.isEmpty() && !("mock".equals(CameraBackendTypes.canonical(profile.backendType()))
+                || "folder".equals(CameraBackendTypes.canonical(profile.backendType())))) {
             return Result.state("unsupported");
         }
         Object key = identity.<Object>map(k -> k).orElse(id);
@@ -114,8 +115,8 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
     }
 
     private boolean compatible(CameraProfile active, CameraProfile requested) {
-        return active.equals(requested) || ("canon-usb".equalsIgnoreCase(active.backendType())
-                && "canon-usb".equalsIgnoreCase(requested.backendType()))
+        return active.equals(requested) || ("canon-usb".equals(CameraBackendTypes.canonical(active.backendType()))
+                && "canon-usb".equals(CameraBackendTypes.canonical(requested.backendType())))
                 || factory.shareUnauthenticatedCcapiTransport(active, requested);
     }
 
@@ -221,7 +222,7 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
             } finally {
                 try {
                     // A disconnected USB handle must be closed before discovery can reopen the camera.
-                    if ("disconnected".equals(failure) && "canon-usb".equalsIgnoreCase(feed.profile.backendType())) {
+                    if ("disconnected".equals(failure) && "canon-usb".equals(CameraBackendTypes.canonical(feed.profile.backendType()))) {
                         factory.evict(feed.profile.id());
                     }
                 } finally {
