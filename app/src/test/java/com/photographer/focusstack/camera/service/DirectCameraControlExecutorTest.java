@@ -154,7 +154,7 @@ class DirectCameraControlExecutorTest {
     }
 
     @Test
-    void unmanagedBackendRunsWithoutNetworkLease() {
+    void mockBackendRunsUnderItsProfileLease() {
         CameraProfile profile = new CameraProfile(
                 "mock", "Mock", "mock", null, 10, 30, 0.1);
         CameraProfileService profileService = mock(CameraProfileService.class);
@@ -166,7 +166,10 @@ class DirectCameraControlExecutorTest {
         DirectCameraControlExecutor executor = executor(
                 profileService, backendFactory, manager);
 
-        executor.withBackend("mock", camera -> null);
+        executor.withBackend("mock", camera -> {
+            assertThat(manager.metrics().activeLeases()).isOne();
+            return null;
+        });
 
         assertThat(manager.metrics().activeLeases()).isZero();
         verify(backendFactory).getBackend(profile);

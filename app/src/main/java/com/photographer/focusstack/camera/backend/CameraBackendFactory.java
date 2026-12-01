@@ -5,6 +5,7 @@ import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.model.CameraProfile;
 import com.photographer.focusstack.plugin.CameraBackendPlugin;
 import com.photographer.ptp.backend.PtpCameraBackendFactory;
+import com.photographer.ptp.backend.PtpCameraBackend;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,6 +53,10 @@ public class CameraBackendFactory {
     /** Cache backends together with their transport identity and owned cleanup action. */
     private final Map<String, CachedBackend> cache = new ConcurrentHashMap<>();
 
+    // Current USB discovery always opens the first physical Canon device.
+    private final java.util.Set<String> usbProfiles = new java.util.HashSet<>();
+    private PtpCameraBackend usb;
+
     public CameraBackendFactory(
             @Value("${camera.mock.delay-ms:50}") long mockDelayMs,
             @Value("${camera.mock.simulate-timeout-after-frames:0}") int simulateTimeoutAfterFrames,
@@ -78,6 +83,13 @@ public class CameraBackendFactory {
      */
     public CameraBackend getBackend(CameraProfile profile) {
         Objects.requireNonNull(profile, "profile");
+        if ("canon-usb".equals(normalizedType(profile.backendType()))) {
+            synchronized (usbProfiles) {
+                if (usb == null) usb = PtpCameraBackendFactory.createUsbBackend();
+                usbProfiles.add(profile.id());
+                return usb;
+            }
+        }
         BackendFingerprint desiredFingerprint = fingerprint(profile);
         AtomicReference<CachedBackend> retired = new AtomicReference<>();
 
@@ -99,8 +111,20 @@ public class CameraBackendFactory {
         return selected.backend();
     }
 
+    /** Distinct profiles can share a CCAPI feed only for the same unauthenticated transport. */
+    public boolean shareUnauthenticatedCcapiTransport(CameraProfile left, CameraProfile right) {
+        if (!"canon-ccapi".equalsIgnoreCase(left.backendType())
+                || !"canon-ccapi".equalsIgnoreCase(right.backendType())) return false;
+        BackendFingerprint first = fingerprint(left);
+        return first.credentialState() != null && !first.credentialState().credentialsConfigured()
+                && first.equals(fingerprint(right));
+    }
+
     /** Removes and closes a cached backend so later access creates a fresh transport. */
     public void evict(String profileId) {
+        synchronized (usbProfiles) {
+            if (usbProfiles.contains(profileId)) closeUsb();
+        }
         CachedBackend removed = cache.remove(profileId);
         if (removed != null) {
             closeSafely(profileId, removed);
@@ -110,8 +134,20 @@ public class CameraBackendFactory {
     /** Releases all per-profile HTTP clients and credential copies during shutdown. */
     @PreDestroy
     public void close() {
+        synchronized (usbProfiles) { closeUsb(); }
         cache.forEach(this::closeSafely);
         cache.clear();
+    }
+
+    /** Caller holds the USB monitor. An alias eviction releases the physical session for rediscovery. */
+    private void closeUsb() {
+        if (usb == null) return;
+        try {
+            usb.getCamera().close();
+        } finally {
+            usb = null;
+            usbProfiles.clear();
+        }
     }
 
     private BackendFingerprint fingerprint(CameraProfile profile) {
@@ -153,12 +189,6 @@ public class CameraBackendFactory {
                     profile.name(), profile.id(), folderPath);
             return CachedBackend.unmanaged(
                     new FolderCameraBackend(folderPath), plannedFingerprint);
-        }
-
-        if ("canon-usb".equals(type)) {
-            log.info("Creating PtpCameraBackend (USB) for profile '{}' ({})", profile.name(), profile.id());
-            return CachedBackend.unmanaged(
-                    PtpCameraBackendFactory.createUsbBackend(), plannedFingerprint);
         }
 
         Optional<CameraBackendPlugin> pluginBackend = cameraBackendRegistry.findByType(type);

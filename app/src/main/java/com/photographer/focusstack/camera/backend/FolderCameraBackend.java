@@ -62,8 +62,15 @@ public class FolderCameraBackend implements CameraBackend {
             return new LiveViewFrame(new byte[0], 0, 0, Instant.now(), "image/jpeg");
         }
         int i = index.get() % imageFiles.size();
-        byte[] data = readFile(imageFiles.get(i));
-        return new LiveViewFrame(data, 0, 0, Instant.now(), "image/jpeg");
+        Path path = imageFiles.get(i);
+        String filename = path.getFileName().toString().toLowerCase(java.util.Locale.ROOT);
+        if (filename.endsWith(".raw")) throw new UnsupportedOperationException("No display preview for raw file");
+        try (var input = Files.newInputStream(path)) {
+            byte[] data = LiveViewPayload.read(input, Files.size(path));
+            return new LiveViewFrame(data, 0, 0, Instant.now(), filename.endsWith(".png") ? "image/png" : "image/jpeg");
+        } catch (IOException failure) {
+            throw new UncheckedIOException("Failed to read preview", failure);
+        }
     }
 
     @Override

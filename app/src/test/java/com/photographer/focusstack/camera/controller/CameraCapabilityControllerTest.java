@@ -52,6 +52,9 @@ class CameraCapabilityControllerTest {
     private CameraBackendFactory backendFactory;
 
     @MockitoBean
+    private com.photographer.focusstack.camera.preview.CameraPreviewService previews;
+
+    @MockitoBean
     private SearchService searchService;
 
     @MockitoBean

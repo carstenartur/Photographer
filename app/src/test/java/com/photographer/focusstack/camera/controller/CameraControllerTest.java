@@ -77,6 +77,9 @@ class CameraControllerTest {
     @MockitoBean
     private UserRepository userRepository;
 
+    @MockitoBean
+    private com.photographer.focusstack.camera.preview.CameraPreviewService previews;
+
     private CameraBackend cameraBackend;
 
     private static final CameraProfile PROFILE =

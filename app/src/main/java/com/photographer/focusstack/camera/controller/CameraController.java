@@ -2,6 +2,7 @@ package com.photographer.focusstack.camera.controller;
 
 import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.preview.CameraPreviewService;
 import com.photographer.focusstack.camera.entity.CameraProfileEntity;
 import com.photographer.focusstack.camera.search.SearchService;
 import com.photographer.focusstack.camera.service.CameraProfileService;
@@ -42,11 +43,14 @@ public class CameraController {
     private final SearchService searchService;
     private final DirectCameraControlExecutor directControl;
 
+    private final CameraPreviewService previews;
+
     public CameraController(
             CameraProfileService profileService,
             CameraBackendFactory backendFactory,
             SearchService searchService,
-            DirectCameraControlExecutor directControl) {
+            DirectCameraControlExecutor directControl, CameraPreviewService previews) {
+        this.previews = previews;
         this.profileService = profileService;
         this.backendFactory = backendFactory;
         this.searchService = searchService;
@@ -132,7 +136,15 @@ public class CameraController {
     @GetMapping("/{id}/liveview")
     @Operation(summary = "Get latest live view frame")
     public ResponseEntity<LiveViewFrame> getLiveView(@PathVariable String id) {
-        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getLiveView));
+        LiveViewFrame cached = previews.cachedSnapshot(profileService.getProfile(id));
+        if (cached != null) return ResponseEntity.ok(cached);
+        return ResponseEntity.ok(directControl.withBackend(id, backend -> {
+            try {
+                return backend.getLiveView();
+            } finally {
+                backend.stopLiveView();
+            }
+        }));
     }
 
     @PostMapping("/{id}/capture")

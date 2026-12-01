@@ -409,8 +409,11 @@ final class CcapiLiveViewClient {
         return List.copyOf(result);
     }
 
+    static final org.springframework.web.client.ResponseExtractor<byte[]> FRAME_BODY = response ->
+            LiveViewPayload.read(response.getBody(), response.getHeaders().getContentLength());
+
     private LiveViewFrame readFrame(Endpoint endpoint) {
-        byte[] data = restTemplate.getForObject(endpoint.url(), byte[].class);
+        byte[] data = restTemplate.execute(endpoint.url(), HttpMethod.GET, null, FRAME_BODY);
         return new LiveViewFrame(
                 data == null ? new byte[0] : data,
                 960,

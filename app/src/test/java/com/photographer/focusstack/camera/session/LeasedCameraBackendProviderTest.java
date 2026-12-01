@@ -112,7 +112,7 @@ class LeasedCameraBackendProviderTest {
     }
 
     @Test
-    void unmanagedBackendDoesNotCreateNetworkLease() {
+    void mockBackendHoldsItsOwnProfileLease() {
         CameraBackendFactory backendFactory = mock(CameraBackendFactory.class);
         CameraProfileService profileService = mock(CameraProfileService.class);
         CameraBackend backend = mock(CameraBackend.class);
@@ -127,7 +127,7 @@ class LeasedCameraBackendProviderTest {
         try (CameraBackendSession session = provider.openSession(
                 "mock", CameraSessionPurpose.HDR_TIMELAPSE, "hdr-mock")) {
             assertThat(session.backend()).isSameAs(backend);
-            assertThat(manager.metrics().activeLeases()).isZero();
+            assertThat(manager.metrics().activeLeases()).isOne();
         }
     }
 

@@ -30,6 +30,26 @@ import static org.mockito.Mockito.when;
 class CameraBackendFactoryLifecycleTest {
 
     @Test
+    void usbProfilesReuseTheFirstDeviceUntilEvictionOrShutdown() {
+        var factory = factory(emptyRegistry(), mock(CcapiRestTemplateFactory.class));
+        var camera = mock(com.photographer.ptp.session.PtpCamera.class);
+        var backend = new com.photographer.ptp.backend.PtpCameraBackend(camera);
+        var first = new CameraProfile("a","A","canon-usb",null,1,1,0.1);
+        var alias = new CameraProfile("b","B","canon-usb",null,1,1,0.1);
+        try (var scanner = org.mockito.Mockito.mockStatic(com.photographer.ptp.backend.PtpCameraBackendFactory.class)) {
+            scanner.when(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend).thenReturn(backend);
+            assertSame(factory.getBackend(first), factory.getBackend(alias));
+            scanner.verify(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend, times(1));
+            factory.evict("b");
+            verify(camera).close();
+            factory.getBackend(first);
+            scanner.verify(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend, times(2));
+            factory.close();
+            verify(camera,times(2)).close();
+        }
+    }
+
+    @Test
     void evictionClosesTheProfileTransportAndClearsItsPasswordCopy() throws Exception {
         CameraBackendRegistry registry = emptyRegistry();
         CcapiRestTemplateFactory transportFactory = mock(CcapiRestTemplateFactory.class);
