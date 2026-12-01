@@ -38,6 +38,16 @@ public interface SessionStorage {
      */
     byte[] readFile(String sessionId, String fileName) throws IOException;
 
+    /** Returns the stored size without materializing its contents. */
+    default long fileSize(String sessionId, String fileName) throws IOException {
+        throw new UnsupportedOperationException("Storage does not support bounded file reads");
+    }
+
+    /** Reads at most maxBytes; implementations must check the limit before allocating. */
+    default byte[] readFile(String sessionId, String fileName, int maxBytes) throws IOException {
+        throw new UnsupportedOperationException("Storage does not support bounded file reads");
+    }
+
     /**
      * Checks if a session directory exists.
      *

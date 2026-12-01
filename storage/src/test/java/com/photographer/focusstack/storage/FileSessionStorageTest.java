@@ -97,4 +97,30 @@ class FileSessionStorageTest {
     void sessionExists_returnsFalseForTraversalSessionId() {
         assertFalse(storage.sessionExists("../escape"));
     }
+
+    @Test
+    void boundedReadAcceptsAnExactLimitAndRejectsAnOversizedFile() throws IOException {
+        storage.storeFile("bounded", "frames/original.cr3", new byte[]{1, 2, 3});
+        assertEquals(3, storage.fileSize("bounded", "frames/original.cr3"));
+        assertArrayEquals(new byte[]{1, 2, 3}, storage.readFile("bounded", "frames/original.cr3", 3));
+        assertThrows(IOException.class, () -> storage.readFile("bounded", "frames/original.cr3", 2));
+    }
+
+    @Test
+    void boundedReadRejectsLargeSparseOriginalBeforeMaterializingIt() throws IOException {
+        Path directory = storage.createSessionDirectory("large");
+        Path original = directory.resolve("frames/large.cr3");
+        try (var file = new java.io.RandomAccessFile(original.toFile(), "rw")) {
+            file.setLength(300L * 1024 * 1024);
+        }
+        assertEquals(300L * 1024 * 1024, storage.fileSize("large", "frames/large.cr3"));
+        assertThrows(IOException.class, () -> storage.readFile("large", "frames/large.cr3", 1024));
+    }
+
+    @Test
+    void boundedStorageOperationsKeepPathTraversalProtection() {
+        assertThrows(IllegalArgumentException.class, () -> storage.fileSize("safe", "../../escape"));
+        assertThrows(IllegalArgumentException.class, () -> storage.readFile("safe", "../../escape", 10));
+        assertThrows(IllegalArgumentException.class, () -> storage.readFile("safe", "frame.cr3", -1));
+    }
 }

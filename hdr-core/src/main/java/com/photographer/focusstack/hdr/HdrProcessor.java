@@ -9,6 +9,9 @@ import java.util.List;
  */
 public interface HdrProcessor {
 
+    /** Whether this implementation performs an actual HDR merge rather than a placeholder. */
+    default boolean supportsMerging() { return false; }
+
     /**
      * Merges multiple bracketed exposures into a single HDR image.
      *
