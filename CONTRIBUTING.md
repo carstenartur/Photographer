@@ -23,6 +23,18 @@ For changes to CR3/CRX behavior, describe the technical references and tests in 
 
 ## Licensing
 
-There is no formal contributor licence agreement. By submitting a contribution, you agree that it may be distributed under the repository's [MIT License](LICENSE).
+By submitting a contribution for inclusion in Photographer, you license your work
+in the contribution under the repository's [MIT License](LICENSE) and confirm that
+you have the right to do so. If your employer or another party holds rights to
+your work, obtain their permission before submitting it.
+
+For any third-party material, identify its source and license in the pull request,
+confirm that its terms permit inclusion and redistribution in Photographer, and
+preserve the required copyright and license notices. The existing CR3 clean-room
+and source-provenance requirements also apply.
+
+Copyright remains with the existing holder(s); contributions grant license rights
+only. No separate contributor license agreement (CLA) or Developer Certificate of
+Origin (DCO) sign-off is required.
 
 Please also follow the [Code of Conduct](CODE_OF_CONDUCT.md).

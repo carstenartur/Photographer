@@ -131,7 +131,7 @@ Record the deployment ID Maven prints. If a run is interrupted after upload, che
 
 The **Release Workflow** publishes to Central from its stable `vX.Y.Z` tag. To finish Central publication for an existing release with the current workflow, run **CR3 Maven Central** on `main`, set `existing_tag` to the published GitHub tag (for example `v0.1.7`), and choose `publish`. Running the workflow directly on a stable tag uses the workflow definition at that tag. It verifies the checkout and deploys the signed bundle without changing Git refs or opening a snapshot PR. Select `validate` to upload for approval or `publish` to publish automatically. For a previously validated upload, open the existing deployment in the Portal, check the six coordinates and publish it there.
 
-Central operations use repository secrets `CENTRAL_USERNAME`, `CENTRAL_PASSWORD`, `MAVEN_GPG_KEY` and, for an encrypted key, `MAVEN_GPG_PASSPHRASE`. The optional `MAVEN_GPG_FINGERPRINT` maps to the GPG plugin’s fingerprint variable.
+Central publication runs in the GitHub Actions `release` environment. The caller passes the existing repository secrets by name. A same-named environment secret takes precedence. The credential names are `CENTRAL_USERNAME`, `CENTRAL_PASSWORD`, `MAVEN_GPG_KEY` and, for an encrypted key, `MAVEN_GPG_PASSPHRASE`. The optional `MAVEN_GPG_FINGERPRINT` maps to the GPG plugin’s fingerprint variable.
 
 The release profile and credential names follow the project’s [jgit-storage-hibernate release procedure](https://github.com/carstenartur/jgit-storage-hibernate/blob/540b847706f9d03ac286a21fefd432787e122671/docs/maven-central.md). See also the [Sonatype plugin documentation](https://central.sonatype.org/publish/publish-portal-maven/).
 

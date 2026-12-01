@@ -16,6 +16,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 import build_cr3_fiji_site as builder
+import publish_cr3_fiji_site as publisher
 from publish_cr3_fiji_site import tagged_source
 from publish_cr3_fiji_site import ARTIFACTS, attach_archives, install, previous_archive, verify_served
 
@@ -61,7 +62,8 @@ class WorkflowRecoveryTest(unittest.TestCase):
             gh.write_text('#!/bin/sh\ncase " $* " in *" --jq "*|*" --template "*|*" --slurp "*) exit 2;; esac\n'
                           'case " $* " in *" --paginate "*) cat;; *) exit 2;; esac\n')
             gh.chmod(0o755)
-            for example, expected in [(pages, '22'), ([{'artifacts': []}], '')]:
+            recovered = {'artifacts': [{'name': 'cr3-fiji-distribution-recovered-3', 'id': 90, 'expired': False}]}
+            for example, expected in [(pages + [recovered], '22'), ([recovered], '90'), ([{'artifacts': []}], '')]:
                 result = subprocess.run(['bash', '-euo', 'pipefail', '-c', command], text=True, capture_output=True,
                                         input='\n'.join(map(json.dumps, example)),
                                         env={**os.environ, 'GH_REPO': 'owner/project', 'GITHUB_RUN_ID': '12',
@@ -295,55 +297,132 @@ class PublicationTest(unittest.TestCase):
                     server.shutdown()
                     thread.join()
 
-    def test_partial_release_reuses_original_artifact_and_never_replaces_existing_zips(self):
-        with tempfile.TemporaryDirectory() as temp:
-            local = Path(temp)
-            names = ['cr3-fiji-install.zip', 'cr3-fiji-update-site.zip']
-            for name in names:
-                (local / name).write_bytes(name.encode())
-            # The previous job successfully uploaded only the installation archive.
-            assets = {names[0]: (3, names[0].encode())}
-            uploads = []
 
-            def gh(args, *, check, stdout=None, **kwargs):
-                if 'releases/tags/' in args[2]:
-                    data = json.dumps({'id': 42, 'tag_name': 'v0.1.5', 'draft': False, 'prerelease': False})
-                elif args[1] == 'api' and args[2].endswith('/releases/42/assets'):
-                    data = json.dumps([[{'name': n, 'id': i, 'state': 'uploaded'} for n, (i, _) in assets.items()]])
-                elif args[1] == 'api':
-                    asset_id = int(args[2].split('/')[-1])
-                    stdout.write(next(b for i, b in assets.values() if i == asset_id))
-                    stdout.flush()
-                    data = ''
-                else:
-                    self.assertEqual(['release', 'upload', 'v0.1.5'], args[1:4])
-                    path = Path(args[4])
-                    self.assertNotIn(path.name, assets)
-                    self.assertNotIn('--clobber', args)
-                    assets[path.name] = (4, path.read_bytes())
-                    uploads.append(path.name)
-                    data = ''
-                return subprocess.CompletedProcess(args, 0, data.encode())
 
-            with patch('publish_cr3_fiji_site.subprocess.run', side_effect=gh):
-                attach_archives('owner/repo', 'v0.1.5', local)
-                attach_archives('owner/repo', 'v0.1.5', local)
-                self.assertEqual([names[1]], uploads)
-                # A different existing archive prevents any new upload, in either order.
-                del assets[names[0]]
-                assets[names[1]] = (4, b'other verified build')
-                with self.assertRaisesRegex(ValueError, 'byte'):
-                    attach_archives('owner/repo', 'v0.1.5', local)
-                self.assertEqual([names[1]], uploads)
+class ReleaseAssetsTest(unittest.TestCase):
+    tag = 'v0.1.5'
+    app_digest = 'a' * 64
+    names = ('cr3-fiji-install.zip', 'cr3-fiji-update-site.zip')
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.local = Path(temporary.name)
+        stamp = '20260101000000'
+        archive(self.local, '0.1.5', stamp).rename(self.local / self.names[1])
+        with ZipFile(self.local / self.names[1]) as site, ZipFile(self.local / self.names[0], 'w') as installer:
+            for name in ARTIFACTS:
+                installer.writestr(name, site.read(name + '-' + stamp))
+        self.draft = True
+        self.assets = {'focusstack.jar': (1, b'jar')}
+        self.events = []
+        self.damage_upload = False
+        mock = patch('subprocess.run', side_effect=self.github)
+        mock.start()
+        self.addCleanup(mock.stop)
+
+    def github(self, args, *, stdout=None, **kwargs):
+        def record():
+            return {'id': 42, 'tag_name': self.tag, 'draft': self.draft,
+                    'prerelease': False, 'immutable': not self.draft, 'assets': entries}
+
+        entries = [{'name': name, 'id': identifier, 'state': 'uploaded',
+                    'digest': 'sha256:' + self.app_digest if name == 'focusstack.jar' else None}
+                   for name, (identifier, _) in self.assets.items()]
+        path = args[2]
+        if args[1] == 'api' and '/tags/' in path:
+            data = record()
+        elif args[1] == 'api' and path.startswith('repos/owner/repo/releases?'):
+            data = [[record()]]
+        elif args[1] == 'api' and path.endswith('/releases/42/assets'):
+            data = [entries]
+        elif args[1] == 'api' and '/assets/' in path:
+            asset_id = int(path.split('/')[-1])
+            name, content = next((name, content) for name, (i, content) in self.assets.items() if i == asset_id)
+            stdout.write(content)
+            stdout.flush()
+            self.events.append(('verified bytes', name))
+            data = None
+        elif args[1:3] == ['release', 'upload']:
+            name = Path(args[4]).name
+            self.assertNotIn('--clobber', args)
+            self.assertNotIn(name, self.assets)
+            self.assets[name] = (len(self.assets) + 10, b'corrupt' if self.damage_upload else Path(args[4]).read_bytes())
+            self.events.append(('upload', name))
+            data = None
+        elif args[1] == 'api' and 'PATCH' in args and 'draft=false' in args:
+            self.assertIn('repos/owner/repo/releases/42', args)
+            self.events.append(('publish', self.tag))
+            self.draft = False
+            data = record()
+        else:
+            self.fail(f'Unexpected GitHub command {args!r}')
+        return subprocess.CompletedProcess(args, 0, json.dumps(data).encode())
+
+    def attach(self):
+        attach_archives('owner/repo', self.tag, self.local, self.app_digest)
+
+    def test_partial_draft_publishes_only_after_both_verified_then_retries_read_only(self):
+        self.assets[self.names[0]] = (5, (self.local / self.names[0]).read_bytes())
+        self.attach()
+        self.assertIn(('upload', self.names[1]), self.events)
+        self.assertLess(self.events.index(('verified bytes', self.names[1])), self.events.index(('publish', self.tag)))
+        self.events.clear()
+        self.attach()
+        self.assertEqual(self.events, [('verified bytes', name) for name in self.names])
+
+    def test_wrong_jar_prevents_publication(self):
+        self.app_digest = 'b' * 64
+        with self.assertRaises(ValueError):
+            attach_archives('owner/repo', self.tag, self.local, 'a' * 64)
+        self.assertEqual([], self.events)
+        self.assertTrue(self.draft)
+
+    def test_mismatching_existing_zip_blocks_the_missing_first_upload(self):
+        self.assets[self.names[1]] = (5, b'other build')
+        with self.assertRaisesRegex(ValueError, 'byte'):
+            self.attach()
+        self.assertNotIn(self.names[0], self.assets)
+        self.assertTrue(self.draft)
+
+    def test_newly_uploaded_corrupted_bytes_leave_release_in_draft(self):
+        self.damage_upload = True
+        with self.assertRaises(ValueError):
+            self.attach()
+        self.assertTrue(self.draft)
+
+    def test_published_release_never_accepts_a_missing_zip(self):
+        self.draft = False
+        with self.assertRaisesRegex(ValueError, 'published'):
+            attach_archives('owner/repo', self.tag, self.local)
+        self.assertEqual([], self.events)
+
+    def test_manual_fiji_recovery_cannot_publish_a_draft(self):
+        with self.assertRaises(ValueError):
+            attach_archives('owner/repo', self.tag, self.local)
+        self.assertEqual([], self.events)
+        self.assertTrue(self.draft)
+
+    def test_recovered_installation_and_update_site_must_contain_the_same_seven_jars(self):
+        with ZipFile(self.local / self.names[0]) as installer:
+            payloads = {name: installer.read(name) for name in installer.namelist()}
+        for change in ({}, {'jars/cr3-core.jar': b'different version'}, {'unexpected': b'extra file'}):
+            with ZipFile(self.local / self.names[0], 'w') as installer:
+                for name, payload in (payloads | change).items():
+                    installer.writestr(name, payload)
+            if change:
+                with self.assertRaises(ValueError):
+                    publisher.verify_pair(self.local, self.tag)
+            else:
+                publisher.verify_pair(self.local, self.tag)
 
     def test_release_asset_inventory_error_does_not_trigger_upload(self):
-        calls = []
-        def gh(args, **kwargs):
-            calls.append(args)
-            if 'releases/tags/' in args[2]:
-                return subprocess.CompletedProcess(args, 0, b'{"id": 42, "tag_name": "v0.1.5", "draft": false, "prerelease": false}')
-            raise subprocess.CalledProcessError(1, args)
-        with patch('publish_cr3_fiji_site.subprocess.run', side_effect=gh):
+        def fail_inventory(args, **kwargs):
+            if args[1] == 'api' and args[2].endswith('/releases/42/assets'):
+                raise subprocess.CalledProcessError(1, args)
+            return self.github(args, **kwargs)
+        self.draft = False
+        with patch('subprocess.run', side_effect=fail_inventory):
             with self.assertRaises(subprocess.CalledProcessError):
-                attach_archives('owner/repo', 'v0.1.5', Path('.'))
-            self.assertTrue(all(args[1] == 'api' for args in calls))
+                attach_archives('owner/repo', self.tag, self.local)
+        self.assertEqual([], self.events)

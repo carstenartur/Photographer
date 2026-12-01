@@ -1,0 +1,7 @@
+name: Photographer source configuration
+
+paths-ignore:
+  # Archived measurement snapshots of the probe that lives in canon-cr3-benchmark.
+  - docs/cr3/memory-2026-11-19/sources/memory/Cr3ImportProbe.java
+  - docs/cr3/memory-2026-11-19/sources/normal/Cr3ImportProbe.java
+  - docs/cr3/performance-2026-11-19/measurement-sources/Cr3ImportProbe.java

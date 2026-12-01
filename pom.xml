@@ -339,6 +339,79 @@
     </build>
 
     <profiles>
+        <profile>
+            <id>codeql</id>
+            <properties>
+                <codeql.languages>java-kotlin,javascript-typescript,python,c-cpp,actions</codeql.languages>
+                <codeql.threads>2</codeql.threads>
+                <codeql.ram>4096</codeql.ram>
+                <codeql.cacheDirectory>${user.home}/.cache/photographer/codeql</codeql.cacheDirectory>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.7.0</version>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>analyze-codeql</id>
+                                <phase>verify</phase>
+                                <goals><goal>exec</goal></goals>
+                                <configuration>
+                                    <executable>python3</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>-u</argument>
+                                        <argument>${project.basedir}/scripts/run_codeql.py</argument>
+                                        <argument>--source-root=${project.basedir}</argument>
+                                        <argument>--output-dir=${project.build.directory}/codeql</argument>
+                                        <argument>--cache-dir=${codeql.cacheDirectory}</argument>
+                                        <argument>--languages=${codeql.languages}</argument>
+                                        <argument>--threads=${codeql.threads}</argument>
+                                        <argument>--ram=${codeql.ram}</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
+        <profile>
+            <id>repository-checks</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.7.0</version>
+                        <inherited>false</inherited>
+                        <executions>
+                            <execution>
+                                <id>test-repository-scripts</id>
+                                <phase>test</phase>
+                                <goals><goal>exec</goal></goals>
+                                <configuration>
+                                    <executable>python3</executable>
+                                    <workingDirectory>${project.basedir}</workingDirectory>
+                                    <arguments>
+                                        <argument>-m</argument>
+                                        <argument>unittest</argument>
+                                        <argument>discover</argument>
+                                        <argument>-s</argument>
+                                        <argument>scripts</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+
         <!-- Source-only reports can run without compiling or testing the reactor. -->
         <profile>
             <id>reports</id>

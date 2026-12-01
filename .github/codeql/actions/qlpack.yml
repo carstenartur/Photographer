@@ -1,0 +1,6 @@
+name: photographer/actions-queries
+version: 0.0.1
+extractor: actions
+dependencies:
+  codeql/actions-all: 0.7.3
+  codeql/actions-queries: 0.6.41

@@ -147,28 +147,41 @@ def install(archive, tag, checkout):
         marker.write_text(version + '\n')
 
 
-def attach_archives(repo, tag, archives):
-    """Reconcile the two ZIPs from the same verified Actions artifact without replacing assets."""
+def verify_pair(archives, tag):
+    """Check that the offline installer ships the same seven JARs as the tagged site."""
+    with tempfile.TemporaryDirectory() as temp:
+        checkout = Path(temp)
+        install(archives / SITE_ARCHIVE, tag, checkout)
+        payloads = current_payloads(checkout / 'fiji/cr3', ARTIFACTS)
+        with ZipFile(archives / INSTALL_ARCHIVE) as installer:
+            if sorted(installer.namelist()) != sorted(payloads):
+                raise ValueError('Fiji installer must contain exactly the seven update-site JARs')
+            for name, payload in payloads.items():
+                if installer.read(name) != payload.read_bytes():
+                    raise ValueError(f'Fiji installer differs from the tagged update site: {name}')
+
+
+def missing_archives(repo, release, archives, app_sha256):
+    from release_handoff import gh, verify_app
+
     release_path = f'repos/{repo}/releases'
-    release = json.loads(subprocess.run(['gh', 'api', f'{release_path}/tags/{tag}'],
-                                        stdout=subprocess.PIPE, check=True).stdout)
-    if release['tag_name'] != tag or release['draft'] or release['prerelease']:
-        raise ValueError(f'Expected published stable release {tag}')
     names = (INSTALL_ARCHIVE, SITE_ARCHIVE)
-    listing = subprocess.run(['gh', 'api', f"{release_path}/{release['id']}/assets", '--paginate', '--slurp'],
-                             stdout=subprocess.PIPE, check=True)
-    pages = json.loads(listing.stdout)
+    pages = json.loads(gh('api', f"{release_path}/{release['id']}/assets", '--paginate', '--slurp'))
     if not isinstance(pages, list) or not pages or not all(isinstance(page, list) for page in pages):
         raise ValueError('Incomplete release asset inventory')
+    assets = [asset for page in pages for asset in page]
+    if app_sha256:
+        verify_app(assets, 'focusstack.jar', app_sha256)
+    if release['draft'] and any(asset['name'] not in (*names, 'focusstack.jar') for asset in assets):
+        raise ValueError('Unexpected asset in release draft')
     existing = {}
-    for page in pages:
-        for entry in page:
-            name = entry['name']
-            if name in names:
-                if name in existing or entry['state'] != 'uploaded':
-                    raise ValueError(f'Conflicting or incomplete release asset: {name}')
-                existing[name] = entry['id']
-    # Check the entire pair before adding anything, including a missing first file.
+    for entry in assets:
+        name = entry['name']
+        if name in names:
+            if name in existing or entry['state'] != 'uploaded':
+                raise ValueError(f'Conflicting or incomplete release asset: {name}')
+            existing[name] = entry['id']
+    # Compare the entire pair before adding anything, including a missing first file.
     for name in names:
         local = archives / name
         if not local.is_file():
@@ -179,9 +192,31 @@ def attach_archives(repo, tag, archives):
                                 '-H', 'Accept: application/octet-stream'], stdout=remote, check=True)
                 if not filecmp.cmp(local, remote.name, shallow=False):
                     raise ValueError(f'Existing {name} differs in bytes from the verified Actions artifact')
-    for name in names:
-        if name not in existing:
-            subprocess.run(['gh', 'release', 'upload', tag, str(archives / name), '--repo', repo], check=True)
+    return [name for name in names if name not in existing]
+
+
+def attach_archives(repo, tag, archives, app_sha256=''):
+    """Finish an automatic draft or verify an already published Fiji distribution."""
+    from release_handoff import gh, release_record
+
+    verify_pair(archives, tag)
+    release = release_record(repo, tag)
+    if release is None:
+        raise ValueError(f'Missing GitHub release for {tag}')
+    if release['draft'] and not re.fullmatch('[a-f0-9]{64}', app_sha256):
+        raise ValueError('Publishing a draft requires the application digest from Maven release verification')
+    missing = missing_archives(repo, release, archives, app_sha256)
+    if not release['draft']:
+        if missing:
+            raise ValueError(f'Cannot add missing assets to published release {tag}: {", ".join(missing)}')
+        return
+    for name in missing:
+        gh('release', 'upload', tag, str(archives / name), '--repo', repo)
+    if missing and missing_archives(repo, release, archives, app_sha256):
+        raise ValueError('GitHub draft is missing verified Fiji archives after upload')
+    published = json.loads(gh('api', f"repos/{repo}/releases/{release['id']}", '--method', 'PATCH', '-F', 'draft=false'))
+    if published['id'] != release['id'] or published['tag_name'] != tag or published['draft'] or published['prerelease']:
+        raise ValueError(f'GitHub did not publish the verified stable release {tag}')
 
 
 def verify_served(site, base_url, tag):
@@ -239,11 +274,12 @@ if __name__ == '__main__':
     attach.add_argument('repo')
     attach.add_argument('tag')
     attach.add_argument('archives', type=Path)
+    attach.add_argument('--app-sha256', default='')
     args = parser.parse_args()
     if args.command == 'tagged-source':
         print(tagged_source(Path.cwd(), args.tag))
     elif args.command == 'attach':
-        attach_archives(args.repo, args.tag, args.archives)
+        attach_archives(args.repo, args.tag, args.archives, args.app_sha256)
     elif args.command == 'previous':
         previous_archive(args.site, args.archive)
     elif args.command == 'verify-served':

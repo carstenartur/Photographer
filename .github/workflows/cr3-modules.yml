@@ -83,10 +83,10 @@ jobs:
       MAVEN_OPTS: '-Xmx4g'
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up JDK 25
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           java-version: '25'
           distribution: temurin
@@ -114,7 +114,7 @@ jobs:
         run: bash scripts/run_cr3_central_preflight.sh "$CR3_RELEASE_VERSION"
 
       - name: Upload credential-free Central bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: canon-cr3-central-preflight
@@ -131,7 +131,7 @@ jobs:
           -Djava.awt.headless=true
 
       - name: Set up the minimum CR3 runtime (JDK 21)
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           java-version: '21'
           distribution: temurin
@@ -143,7 +143,7 @@ jobs:
           -Djava.awt.headless=true
 
       - name: Publish external-consumer test results
-        uses: dorny/test-reporter@v3
+        uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3
         if: always()
         continue-on-error: true
         with:
@@ -154,7 +154,7 @@ jobs:
           max-annotations: '50'
 
       - name: Upload Invoker diagnostics on failure
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:
           name: cr3-maven-smoke-diagnostics

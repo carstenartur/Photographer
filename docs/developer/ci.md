@@ -19,6 +19,20 @@ python3 scripts/test_validate_documentation.py
 python3 scripts/validate_documentation.py .
 ```
 
+Run the repository-owned CI and release helper tests through Maven. This profile
+runs Python's unittest discovery without building the Java reactor.
+
+```bash
+mvn -B --no-transfer-progress -N -P repository-checks verify
+```
+
+The frontend's tests, lint checks and production build also have a Maven entry
+point. The existing npm commands remain available for focused frontend work.
+
+```bash
+mvn -B --no-transfer-progress -pl frontend-web -P frontend-checks verify
+```
+
 Use the [testing guide](testing.md) for the frontend and packaged-browser smoke commands.
 
 To verify the installed CR3 artifacts against the isolated Maven consumer, stage the six Maven libraries with JDK 25, then run the smoke module with JDK 21.
@@ -39,6 +53,85 @@ bash scripts/verify-cr3-research.sh --focused
 bash scripts/verify-cr3-research.sh --full
 ```
 
+## CodeQL from a checkout
+
+Run the actual CodeQL analysis for all five configured languages through Maven:
+
+```bash
+mvn -B --no-transfer-progress -N -P codeql verify
+```
+
+The `-N` option runs the root profile without building the Java reactor. Maven
+invokes the repository's [CodeQL runner](../../scripts/run_codeql.py), which
+extracts and analyzes Java, JavaScript/TypeScript, Python, C/C++ and GitHub Actions
+code. The CI matrix invokes that same profile once per language. To reproduce a
+single matrix job, use its language identifier:
+
+```bash
+mvn -B --no-transfer-progress -N -P codeql verify -Dcodeql.languages=java-kotlin
+```
+
+The other identifiers are `javascript-typescript`, `python`, `c-cpp` and `actions`.
+The runner uses two threads and a 4096 MB CodeQL memory budget by default; override
+them with `-Dcodeql.threads` and `-Dcodeql.ram` when needed.
+
+Use the normal project Maven/JDK installation and Python 3.12 or newer. The
+supported tool bundles cover
+glibc-based Linux on x64/ARM64 and macOS; Apple's ARM-based machines also need
+Rosetta 2. The first run downloads the official CodeQL 2.27.6 bundle, verifies its
+pinned SHA-256 checksum and reuses it on later runs. The bundle includes the query
+packs, so neither the analyzer nor the queries silently follow a `latest` version.
+Allow several GB for the toolchain and temporary databases. Tool files and working
+databases stay outside the scanned checkout; final SARIF reports are written to
+`target/codeql/<language>.sarif`. A GitHub account or token is not required for
+local analysis of this public repository. The first download and Java dependency
+resolution can need internet access.
+
+The default tool cache is `~/.cache/photographer/codeql`. Use
+`-Dcodeql.cacheDirectory=/absolute/path/outside/the/checkout` to place the cache
+and temporary databases on a different disk.
+
+Extraction and query failures fail the Maven command. The local gate also fails
+for high or critical security findings (security severity at least 7.0) and
+ordinary error findings. Security severity takes precedence over an ordinary
+SARIF level. The gate evaluates every unsuppressed finding in the checkout and
+honors accepted suppressions recorded in SARIF. GitHub's PR check also uses the
+changed lines, its baseline and alert state, so its displayed status can differ.
+GitHub-specific result upload and presentation follow the Maven step
+in CI, including when findings make that step fail.
+
+Both execution paths use the same [source configuration](../../.github/codeql/codeql-config.yml).
+It excludes only three archived copies of `Cr3ImportProbe.java` under `docs/cr3`;
+the canonical source and module tests remain in scope. The `java-kotlin` category
+uses `build-mode: none`, which analyzes Java only; there are no tracked Kotlin
+sources. This scan does not replace compilation or the product test suite.
+
+The Actions suite has one repository-owned compatibility correction for
+`actions/cache-poisoning/poisonable-step`. The pinned upstream query assumes that
+every applicable default-branch job can write caches; it does not understand
+GitHub's job-level `cache-mode`. The replacement keeps the same rule ID and logic
+but recognizes literal `cache-mode: read` and `cache-mode: none` as prohibiting
+cache writes. Other modes, expressions and missing declarations keep the original
+behavior. All other default Actions queries remain in the suite. This prevents
+false positives for the Fiji job's existing read-only cache policy without
+removing that job or a security rule from analysis. See GitHub's
+[cache access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcache-mode).
+Every Maven Actions scan first checks this query against five generated workflows
+outside the checkout. It must accept the literal read-only modes and still report
+write access, missing configuration and expression-valued configuration.
+
+When updating CodeQL, update the pinned bundle version and checksums together,
+verify the included query-pack versions, recheck the compatibility correction
+against the upstream rule and rerun this Maven profile. The weekly
+run on Wednesday at 04:20 UTC repeats the committed configuration. It does not
+upgrade the pinned analyzer automatically. CI schedules five parallel language
+jobs, each with a 45-minute timeout.
+
+See GitHub's [CLI setup guidance](https://docs.github.com/en/code-security/codeql-cli/getting-started-with-the-codeql-cli/setting-up-the-codeql-cli),
+[database creation reference](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli-manual/database-create)
+and [analysis reference](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli-manual/database-analyze)
+for the underlying tool and extraction modes.
+
 ## Workflow responsibilities
 
 | Workflow | Pull requests | Main, scheduled and manual runs |
@@ -50,8 +143,25 @@ bash scripts/verify-cr3-research.sh --full
 | [CR3 Clean-room Evidence](../../.github/workflows/cleanroom-evidence.yml) | Validates the source register and retained reports, then builds a deterministic evidence archive on relevant changes | Same checks on relevant pushes to main or manual runs. |
 | [CR3 Fiji distribution](../../.github/workflows/cr3-fiji-distribution.yml) | Tests the importer and installation archives when the Fiji module or distribution inputs change | A live release attaches the verified ZIPs and updates the hosted site. Manual dispatch can verify a build or republish the archive of an existing stable tag. |
 | [Release Workflow](../../.github/workflows/deploy-release.yml) | Merging a same-repository PR labelled `release: publish` into `main` starts a release. The next development version returns to `main` through a PR. | Maintainers can also start a release manually on `main` or preview it with `dry_run`. |
+| [Dependency review](../../.github/workflows/dependency-review.yml) | Rejects newly introduced vulnerable dependencies at the configured severity threshold. | Dependabot alerts and update PRs maintain the existing dependency baseline. |
+| [CodeQL](../../.github/workflows/codeql.yml) | Analyzes Java, JavaScript/TypeScript, Python, C/C++ and workflow code, including fork PRs. | Repeats analysis on pushes to `main` and a weekly schedule. |
 
 For Markdown-only changes under `docs/` and to the root `README.md`, CI validates documentation links and ownership in the path classification job. It skips the Maven, frontend and Docker smoke jobs. The CR3 reference manifest is a build input. The other workflows apply their own path filters.
+
+The stable `Required checks` job always evaluates path classification, Maven
+verification, frontend validation and packaged browser smoke. It accepts the
+three product-job skips only after successful documentation-only classification.
+A failed or cancelled prerequisite makes this final check fail. Scheduled and
+manual runs require the product jobs even though they do not use path
+classification. Keep this check required in the `main` ruleset.
+
+The `codeql` Maven profile performs the source analysis described above. The
+`repository-checks` profile tests repository helpers, including the CodeQL runner;
+it does not execute CodeQL itself.
+
+Workflow and dependency checks use read-only repository access on pull requests.
+Report and benchmark generation also run without repository write permission;
+separate publication jobs accept trusted `main` runs.
 
 Product CI owns the production unit and integration suite. The packaged-consumer workflow checks the Git-backed Maven repository and the signed Central bundle at the candidate version derived from the root Maven `revision`. It then stages the runtime artifacts with `-DskipTests` and tests their use in an independent Maven project on Java 21.
 
@@ -75,7 +185,16 @@ gh workflow run deploy-release.yml --ref main
 
 Both version fields can be left blank. For example, starting at `0.1.6-SNAPSHOT` produces tag `v0.1.6` and next development version `0.1.7-SNAPSHOT`. On manual runs, set `release_version` to override the stable version or `development_version` to override the next snapshot. Select `dry_run` to build and verify the candidate locally on the runner.
 
-The Maven Release Plugin's `release:prepare` goal versions the reactor, including the benchmark modules. Its `release:perform` goal checks out the stable tag and stages the six CR3 libraries. A live run publishes the application JAR and Fiji ZIPs to GitHub Releases, the image to GHCR, the Fiji update site to Pages and the libraries to the Git-backed Maven repository and Maven Central. [Maven publication and verification](../cr3-maven-central.md) · [Fiji release verification](../cr3/fiji-update-site.md)
+The Maven Release Plugin's `release:prepare` goal versions the reactor, including the benchmark modules. Its `release:perform` goal checks out the stable tag and stages the six CR3 libraries. A live run stages the application JAR in a draft GitHub release. The trusted Fiji publication job verifies the JAR and both installation archives before publishing that draft once. A published release is only verified on retries; its assets are not replaced or added. The workflow also publishes the image to GHCR, the Fiji update site to Pages and the libraries to the Git-backed Maven repository and Maven Central. [Maven publication and verification](../cr3-maven-central.md) · [Fiji release verification](../cr3/fiji-update-site.md)
+
+Publishing jobs use the `release` environment, restricted to `main` and `v*`
+tags. The `v*` restriction matches tag names and assumes that only trusted
+repository actors create those tags. Separate tag rules must permit creation
+while rejecting updates and deletion; workflow guards also validate the caller
+and publication source. There is no additional manual environment approval.
+Protected `main` continues to receive version changes through pull requests; the
+release process does not need a branch-protection bypass. Enable immutable GitHub
+releases only with this draft-first publication flow installed.
 
 The workflow opens one PR to bring the next development snapshot back to `main`. If repository settings block automatic PR creation, open the comparison link in the snapshot job and create the PR from the prepared branch. Select **Approve workflows to run** if prompted, and merge after the required checks and reviews pass. You can rerun failed jobs from the original release run. [GitHub Actions settings](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/enabling-features-for-your-repository/managing-github-actions-settings-for-a-repository#preventing-github-actions-from-creating-or-approving-pull-requests)
 
