@@ -53,6 +53,85 @@ bash scripts/verify-cr3-research.sh --focused
 bash scripts/verify-cr3-research.sh --full
 ```
 
+## CodeQL from a checkout
+
+Run the actual CodeQL analysis for all five configured languages through Maven:
+
+```bash
+mvn -B --no-transfer-progress -N -P codeql verify
+```
+
+The `-N` option runs the root profile without building the Java reactor. Maven
+invokes the repository's [CodeQL runner](../../scripts/run_codeql.py), which
+extracts and analyzes Java, JavaScript/TypeScript, Python, C/C++ and GitHub Actions
+code. The CI matrix invokes that same profile once per language. To reproduce a
+single matrix job, use its language identifier:
+
+```bash
+mvn -B --no-transfer-progress -N -P codeql verify -Dcodeql.languages=java-kotlin
+```
+
+The other identifiers are `javascript-typescript`, `python`, `c-cpp` and `actions`.
+The runner uses two threads and a 4096 MB CodeQL memory budget by default; override
+them with `-Dcodeql.threads` and `-Dcodeql.ram` when needed.
+
+Use the normal project Maven/JDK installation and Python 3.12 or newer. The
+supported tool bundles cover
+glibc-based Linux on x64/ARM64 and macOS; Apple's ARM-based machines also need
+Rosetta 2. The first run downloads the official CodeQL 2.27.6 bundle, verifies its
+pinned SHA-256 checksum and reuses it on later runs. The bundle includes the query
+packs, so neither the analyzer nor the queries silently follow a `latest` version.
+Allow several GB for the toolchain and temporary databases. Tool files and working
+databases stay outside the scanned checkout; final SARIF reports are written to
+`target/codeql/<language>.sarif`. A GitHub account or token is not required for
+local analysis of this public repository. The first download and Java dependency
+resolution can need internet access.
+
+The default tool cache is `~/.cache/photographer/codeql`. Use
+`-Dcodeql.cacheDirectory=/absolute/path/outside/the/checkout` to place the cache
+and temporary databases on a different disk.
+
+Extraction and query failures fail the Maven command. The local gate also fails
+for high or critical security findings (security severity at least 7.0) and
+ordinary error findings. Security severity takes precedence over an ordinary
+SARIF level. The gate evaluates every unsuppressed finding in the checkout and
+honors accepted suppressions recorded in SARIF. GitHub's PR check also uses the
+changed lines, its baseline and alert state, so its displayed status can differ.
+GitHub-specific result upload and presentation follow the Maven step
+in CI, including when findings make that step fail.
+
+Both execution paths use the same [source configuration](../../.github/codeql/codeql-config.yml).
+It excludes only three archived copies of `Cr3ImportProbe.java` under `docs/cr3`;
+the canonical source and module tests remain in scope. The `java-kotlin` category
+uses `build-mode: none`, which analyzes Java only; there are no tracked Kotlin
+sources. This scan does not replace compilation or the product test suite.
+
+The Actions suite has one repository-owned compatibility correction for
+`actions/cache-poisoning/poisonable-step`. The pinned upstream query assumes that
+every applicable default-branch job can write caches; it does not understand
+GitHub's job-level `cache-mode`. The replacement keeps the same rule ID and logic
+but recognizes literal `cache-mode: read` and `cache-mode: none` as prohibiting
+cache writes. Other modes, expressions and missing declarations keep the original
+behavior. All other default Actions queries remain in the suite. This prevents
+false positives for the Fiji job's existing read-only cache policy without
+removing that job or a security rule from analysis. See GitHub's
+[cache access rules](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idcache-mode).
+Every Maven Actions scan first checks this query against five generated workflows
+outside the checkout. It must accept the literal read-only modes and still report
+write access, missing configuration and expression-valued configuration.
+
+When updating CodeQL, update the pinned bundle version and checksums together,
+verify the included query-pack versions, recheck the compatibility correction
+against the upstream rule and rerun this Maven profile. The weekly
+run on Wednesday at 04:20 UTC repeats the committed configuration. It does not
+upgrade the pinned analyzer automatically. CI schedules five parallel language
+jobs, each with a 45-minute timeout.
+
+See GitHub's [CLI setup guidance](https://docs.github.com/en/code-security/codeql-cli/getting-started-with-the-codeql-cli/setting-up-the-codeql-cli),
+[database creation reference](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli-manual/database-create)
+and [analysis reference](https://docs.github.com/en/code-security/reference/code-scanning/codeql/codeql-cli-manual/database-analyze)
+for the underlying tool and extraction modes.
+
 ## Workflow responsibilities
 
 | Workflow | Pull requests | Main, scheduled and manual runs |
@@ -76,14 +155,9 @@ A failed or cancelled prerequisite makes this final check fail. Scheduled and
 manual runs require the product jobs even though they do not use path
 classification. Keep this check required in the `main` ruleset.
 
-CodeQL excludes only the three archived copies of `Cr3ImportProbe.java` under
-`docs/cr3`; the canonical source and module tests remain in the scan. Its
-`java-kotlin` category uses `build-mode: none`, which analyzes Java only; the
-repository has no tracked Kotlin sources. The weekly run, scheduled for Wednesday
-at 04:20 UTC, refreshes security analysis for analyzer and query updates even when
-source files have not changed. It schedules five parallel language jobs, each
-with a 45-minute timeout. Existing Maven verification and repository checks do
-not perform these scans and cannot replace the scheduled analysis.
+The `codeql` Maven profile performs the source analysis described above. The
+`repository-checks` profile tests repository helpers, including the CodeQL runner;
+it does not execute CodeQL itself.
 
 Workflow and dependency checks use read-only repository access on pull requests.
 Report and benchmark generation also run without repository write permission;

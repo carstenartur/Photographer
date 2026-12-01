@@ -30,14 +30,20 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - name: Set up Java
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
-          languages: ${{ matrix.language }}
-          build-mode: none
-          config-file: ./.github/codeql/codeql-config.yml
+          distribution: temurin
+          java-version: '25'
 
-      - name: Analyze code and upload results
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
+      - name: Run CodeQL through Maven
+        run: >-
+          mvn -B --no-transfer-progress -N -P codeql verify
+          -Dcodeql.languages=${{ matrix.language }}
+
+      - name: Upload CodeQL results
+        if: ${{ !cancelled() && hashFiles(format('target/codeql/{0}.sarif', matrix.language)) != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
+          sarif_file: target/codeql/${{ matrix.language }}.sarif
           category: /language:${{ matrix.language }}

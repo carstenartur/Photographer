@@ -1,0 +1,6 @@
+- import: codeql-suites/actions-code-scanning.qls
+  from: codeql/actions-queries
+  version: 0.6.41
+- exclude:
+    id: actions/cache-poisoning/poisonable-step
+- query: CorrectedCachePoisoning.ql

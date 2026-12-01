@@ -58,3 +58,19 @@
 - [ ] Enable private reporting and restricted default token permissions; retain automatic PR creation.
 - [ ] After integration, configure strict `main` checks, CodeQL protection, tag protection, action allowlist/SHA enforcement, merge options and immutable releases.
 - [ ] Verify persisted settings and independently review the combined change; report tests and remaining limitations.
+
+### Follow-up: Reproduce CodeQL from a checkout through Maven
+
+The user approved the CodeQL configuration migration on condition that the actual
+analysis can be reproduced through Maven from a checkout. Helper tests alone do
+not satisfy that condition. The existing PR's five advanced analyses finish but
+GitHub rejects their results while Default Setup remains enabled.
+
+- [x] Add a `codeql` Maven profile that runs all five languages with the existing
+  source configuration and a checksum-verified, pinned CodeQL CLI/query bundle.
+- [x] Use the same Maven command in CI; retain only SARIF upload as a GitHub step.
+- [x] Fail the local command for analysis errors, high/critical security findings
+  and ordinary error findings. Document the difference from GitHub's PR baseline.
+- [x] Test the runner's failure behavior and run real scans locally through Maven.
+- [ ] Independently review and update the existing PR, then complete the approved
+  Default-to-Advanced migration and verify the new PR checks.
