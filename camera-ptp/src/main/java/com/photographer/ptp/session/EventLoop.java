@@ -11,7 +11,6 @@ import org.slf4j.LoggerFactory;
 import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
 /**
@@ -29,19 +28,17 @@ public class EventLoop {
     private static final long STANDARD_READ_EVENT_TIMEOUT_MS = 1000;
 
     private final PtpSession session;
-    private final PtpTransport transport;
+    private final SessionTransport transport;
     /** Canon property values cached from GetEvent responses. Thread-safe. */
     private final ConcurrentMap<Integer, Integer> propertyCache = new ConcurrentHashMap<>();
     private volatile PtpEventListener listener;
     private volatile boolean running;
     private volatile boolean canonMode;
-    // Foreground operations can nest (e.g. live view startup writes two properties).
-    private final ReentrantLock cameraIo = new ReentrantLock(true);
     private volatile Thread eventThread;
 
     public EventLoop(PtpSession session) {
         this.session = session;
-        this.transport = session.getTransport();
+        this.transport = session.ownedTransport();
     }
 
     /**
@@ -71,8 +68,7 @@ public class EventLoop {
             eventThread = null;
         }
         // Drain a native read that did not respond to interruption before session teardown.
-        cameraIo.lock();
-        cameraIo.unlock();
+        transport.drain();
         log.info("Event loop stopped");
     }
 
@@ -91,17 +87,10 @@ public class EventLoop {
      * Returns only after the current event read finishes. Matching suspend/resume calls
      * run on the same thread, and the outermost resume permits polling again.
      */
-    public void suspend() {
-        try {
-            cameraIo.lockInterruptibly();
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new PtpException("Camera operation interrupted before transport access", interrupted);
-        }
-    }
+    public void suspend() { transport.acquire(); }
 
     /** Releases one foreground ownership level. */
-    public void resume() { cameraIo.unlock(); }
+    public void resume() { transport.release(); }
 
     /**
      * Returns the last known value for a Canon property code, or 0 if unknown.

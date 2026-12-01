@@ -71,9 +71,9 @@ public class PtpCamera implements AutoCloseable {
     }
 
     public PtpCamera(PtpTransport transport, Config config) {
-        this.transport = transport;
         this.config = config;
         this.session = new PtpSession(transport);
+        this.transport = session.getTransport();
         this.eventLoop = new EventLoop(session);
     }
 
