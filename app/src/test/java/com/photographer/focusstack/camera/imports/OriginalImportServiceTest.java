@@ -1,0 +1,165 @@
+package com.photographer.focusstack.camera.imports;
+
+import com.photographer.focusstack.camera.service.DirectCameraControlExecutor;
+import com.photographer.focusstack.common.camera.CameraBackend;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.UUID;
+import java.util.function.Function;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+class OriginalImportServiceTest {
+    @TempDir Path temp;
+    final DirectCameraControlExecutor control = mock();
+    final Device device = mock();
+    interface Device extends CameraBackend, OriginalMediaProvider {}
+    byte[] bytes;
+    OriginalMediaProvider.Item item;
+    OriginalImportService service;
+    Path backup;
+
+    @BeforeEach void setUp() throws Exception {
+        bytes = Files.readAllBytes(Path.of("../canon-cr3-core/src/test/resources/com/photographer/focusstack/cr3/decode/four-sites.cr3"));
+        item = new OriginalMediaProvider.Item("handle", "card", "100CANON", "test.CR3", (long) bytes.length, "revision");
+        doAnswer(call -> call.<Function<CameraBackend, Object>>getArgument(1).apply(device))
+                .when(control).withBackend(eq("camera"), any());
+        when(device.originalSourceIdentity()).thenReturn("camera-a");
+        when(device.listOriginals()).thenReturn(new OriginalMediaProvider.Catalog(List.of(item), false));
+        when(device.inspectOriginal(item)).thenReturn(item);
+        when(device.readOriginal(eq(item), anyLong(), anyInt())).thenAnswer(call -> {
+            int offset = Math.toIntExact(call.<Long>getArgument(1));
+            int end = Math.min(offset + 64, bytes.length);
+            return new OriginalMediaProvider.Chunk(offset, Arrays.copyOfRange(bytes, offset, end),
+                    (long) bytes.length, end == bytes.length);
+        });
+        backup = temp.resolve("backup");
+        open();
+    }
+
+    private void open() throws Exception {
+        service = new OriginalImportService(control, temp.resolve("primary").toString(), backup.toString());
+    }
+    @AfterEach void close() throws Exception { if (service != null) service.close(); }
+
+    private UUID submit() {
+        var listed = service.browse("alice", "camera").items().getFirst();
+        return service.start("alice", "camera", listed.id()).id();
+    }
+    private OriginalImportService.Status await(UUID id, String state, String backupState) throws Exception {
+        long end = System.nanoTime() + 5_000_000_000L;
+        OriginalImportService.Status status;
+        do {
+            status = service.status("alice", id);
+            if (state.equals(status.state()) && (backupState == null || backupState.equals(status.backup()))) return status;
+            Thread.sleep(10);
+        } while (System.nanoTime() < end);
+        throw new AssertionError(status);
+    }
+
+    @Test void importsExactOriginalAndDeduplicatesAcrossRestartEvenWhenBackupIsOffline() throws Exception {
+        UUID id = submit();
+        var primary = await(id, "VERIFIED", "FAILED");
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+        service.close();
+        open();
+        assertThat(service.history("alice")).extracting(OriginalImportService.Status::id).contains(id);
+        assertThat(await(submit(), "VERIFIED", "FAILED").duplicate()).isTrue();
+        clearInvocations(control);
+        Files.createDirectory(backup);
+        Files.createFile(backup.resolve(".photographer-backup"));
+        service.retryBackup("alice", id);
+        await(id, "VERIFIED", "VERIFIED");
+        assertThat(Files.readAllBytes(backup.resolve(primary.sha256()))).isEqualTo(bytes);
+        verifyNoInteractions(control);
+    }
+
+    @Test void retryRestartsAtZeroAfterInterruptedReadEvenWhenSameNameAndSizeAreReused() throws Exception {
+        when(device.readOriginal(item, 64L, OriginalImportService.CHUNK)).thenThrow(new IllegalStateException());
+        UUID id = submit();
+        await(id, "FAILED", null);
+        bytes[30] ^= 1;
+        doReturn(new OriginalMediaProvider.Chunk(64, Arrays.copyOfRange(bytes, 64, bytes.length),
+                (long) bytes.length, true)).when(device).readOriginal(item, 64, OriginalImportService.CHUNK);
+        service.retry("alice", id);
+        await(id, "VERIFIED", "FAILED");
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+    }
+
+    @Test void foreignSelectionsAreRejectedBeforeCameraResolutionAndForeignJobsStayPrivate() throws Exception {
+        UUID token = service.browse("alice", "camera").items().getFirst().id();
+        clearInvocations(control);
+        assertThatThrownBy(() -> service.start("bob", "camera", token)).isInstanceOf(ImportProblem.class);
+        assertThatThrownBy(() -> service.start("alice", "other", token)).isInstanceOf(ImportProblem.class);
+        verifyNoInteractions(control);
+        UUID id = service.start("alice", "camera", token).id();
+        await(id, "VERIFIED", "FAILED");
+        assertThat(service.history("bob")).isEmpty();
+        assertThatThrownBy(() -> service.original("bob", id)).isInstanceOf(ImportProblem.class);
+    }
+
+    @Test void changedPhysicalCameraCannotReuseASelection() throws Exception {
+        UUID token = service.browse("alice", "camera").items().getFirst().id();
+        when(device.originalSourceIdentity()).thenReturn("camera-b");
+        var id = service.start("alice", "camera", token).id();
+        assertThat(await(id, "FAILED", null).error()).isEqualTo("SOURCE_CHANGED");
+        verify(device, never()).readOriginal(any(), anyLong(), anyInt());
+    }
+
+    @Test void failsIfContentChangesUnderAnUnchangedSizeAndTimestamp() throws Exception {
+        var original = bytes.clone();
+        var replacement = bytes.clone();
+        replacement[31] ^= 1;
+        when(device.readOriginal(item, 0, OriginalImportService.CHUNK))
+                .thenReturn(new OriginalMediaProvider.Chunk(0, original, (long) bytes.length, true))
+                .thenReturn(new OriginalMediaProvider.Chunk(0, replacement, (long) bytes.length, true));
+        assertThat(await(submit(), "FAILED", null).error()).isEqualTo("INTEGRITY");
+    }
+
+    @Test void repairsCrashBetweenIntentAndPrimaryPublicationWithoutCameraAccess() throws Exception {
+        UUID id = submit();
+        var job = await(id, "VERIFIED", "FAILED");
+        service.close();
+        Path root = temp.resolve("primary");
+        Files.move(root.resolve(job.sha256()), root.resolve(id + ".part"));
+        Path journal = root.resolve(id + ".json");
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        var payload = (com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(journal.toFile());
+        payload.put("state", "PUBLISHING");
+        payload.put("backup", "WAITING");
+        json.writeValue(journal.toFile(), payload);
+        clearInvocations(control);
+        open();
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+        assertThat(service.status("alice", id).backup()).isEqualTo("FAILED");
+        verifyNoInteractions(control);
+    }
+
+    @Test void leavesConflictingBackupFileUntouchedAndPrimaryReadable() throws Exception {
+        UUID id = submit();
+        var primary = await(id, "VERIFIED", "FAILED");
+        Files.createDirectory(backup);
+        Files.createFile(backup.resolve(".photographer-backup"));
+        Path foreign = Files.writeString(backup.resolve(primary.sha256()), "keep");
+        service.retryBackup("alice", id);
+        await(id, "VERIFIED", "FAILED");
+        assertThat(Files.readString(foreign)).isEqualTo("keep");
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+    }
+
+    @Test void rejectsJpegMasqueradingAsCr3() throws Exception {
+        Arrays.fill(bytes, (byte) 0xff);
+        UUID id = submit();
+        assertThat(await(id, "FAILED", null).error()).isEqualTo("INTEGRITY");
+        assertThatThrownBy(() -> service.original("alice", id)).isInstanceOf(ImportProblem.class);
+    }
+}

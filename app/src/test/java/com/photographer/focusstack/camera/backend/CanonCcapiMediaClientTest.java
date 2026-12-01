@@ -314,6 +314,36 @@ class CanonCcapiMediaClientTest {
     }
 
     @Test
+    void pinsSizeAndModificationDateAndReadsTheUnqualifiedMainRepresentation() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        var client = client(http, Map.of());
+        String path = "/ccapi/ver100/contents/card/100CANON/IMG.CR3";
+        server.expect(requestTo(BASE_URL + path + "?kind=info"))
+                .andRespond(withSuccess("{\"filesize\":4,\"lastmodifieddate\":\"20261101T100000\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE_URL + path)).andExpect(header("Range", "bytes=0-3"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3, 4}, MediaType.APPLICATION_OCTET_STREAM));
+        var selected = client.inspectOriginal(new com.photographer.focusstack.common.camera.OriginalMediaProvider.Item(
+                path, "card", "100CANON", "IMG.CR3", null, ""));
+        assertEquals(4L, selected.size());
+        assertEquals("20261101T100000", selected.revision());
+        assertArrayEquals(new byte[]{1, 2, 3, 4}, client.downloadMedia(reference(path), 0, 4).data());
+        server.verify();
+    }
+
+    @Test
+    void rejectsListedDirectoryFromUnrelatedSameOriginEndpointBeforeContactingIt() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        String contents = BASE_URL + "/ccapi/ver100/contents";
+        server.expect(requestTo(contents)).andRespond(withSuccess(
+                "{\"path\":[\"/ccapi/ver100/shooting/settings\"]}", MediaType.APPLICATION_JSON));
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", contents, "get", true))));
+        assertThrows(CameraOperationException.class, () -> client.listMedia(CameraMediaProvider.MediaQuery.bounded(10)));
+        server.verify();
+    }
+
+    @Test
     void interruptedCallerGetsCancellationWithoutDisconnectionSemantics() {
         RestTemplate restTemplate = new RestTemplate();
         Thread.currentThread().interrupt();
