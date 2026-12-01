@@ -82,7 +82,8 @@ public class CanonCr3ImageReader extends ImageReader {
         if (getInput() == null || (allowSearch && isSeekForwardOnly())) {
             throw new IllegalStateException("An input is required and searching must allow backward seeks");
         }
-        return 1;
+        ensureParsed();
+        return Math.max(1, decoder.getFrameCount());
     }
 
     @Override
@@ -97,10 +98,10 @@ public class CanonCr3ImageReader extends ImageReader {
 
     private Rectangle defaultImageBounds(int imageIndex) throws IOException {
         checkIndex(imageIndex);
-        ensureParsed();
+        var frame = imageIndex == 0 ? decoder : decoder.selectFrame(imageIndex);
         Cr3DecodeOptions options = Cr3DecodeOptions.rawProcessed(Cr3DecodeOptions.BitDepth.SIXTEEN);
         try {
-            return decoder.getRawProcessedBounds(options);
+            return frame.getRawProcessedBounds(options);
         } catch (Cr3Exception e) {
             throw decodeError(options, e);
         }
@@ -135,20 +136,22 @@ public class CanonCr3ImageReader extends ImageReader {
      */
     @Override
     public Raster readRaster(int imageIndex, ImageReadParam param) throws IOException {
+        checkIndex(imageIndex);
+        if (isSeekForwardOnly()) minIndex = imageIndex;
         Cr3DecodeOptions options = rasterOptions(param);
         if (param == null) {
             return decode(imageIndex, options).getRaster();
         }
         checkIndex(imageIndex);
-        ensureParsed();
+        var frame = imageIndex == 0 ? decoder : decoder.selectFrame(imageIndex);
         checkReadParamBandSettings(param, 1, 1);
         try {
-            Rectangle bounds = decoder.getRawBounds(options);
+            Rectangle bounds = frame.getRawBounds(options);
             Rectangle region = getSourceRegion(param, bounds.width, bounds.height);
             if (region.isEmpty()) {
                 throw new IllegalArgumentException("Empty source region");
             }
-            Raster samples = decoder.decodeRawRegion(options, region, param.getSourceXSubsampling(),
+            Raster samples = frame.decodeRawRegion(options, region, param.getSourceXSubsampling(),
                     param.getSourceYSubsampling()).getRaster();
             Point origin = param.getDestinationOffset(); // Raster offsets are logical, including negative ones.
             return origin.x == 0 && origin.y == 0 ? samples : samples.createTranslatedChild(origin.x, origin.y);
@@ -183,6 +186,7 @@ public class CanonCr3ImageReader extends ImageReader {
         try {
             checkIndex(imageIndex);
             ensureParsed();
+            if (imageIndex != 0) return null;
             Cr3Metadata meta = decoder.getMetadata();
             if (imageMetadata == null && meta != null) {
                 Cr3SensorCalibration calibration = Cr3SensorCalibration.from(
@@ -203,6 +207,10 @@ public class CanonCr3ImageReader extends ImageReader {
             options = cr3.isPreviewOnly() ? Cr3DecodeOptions.defaults() : cr3.getDecodeOptions();
         } else {
             options = Cr3DecodeOptions.rawProcessed(Cr3DecodeOptions.BitDepth.SIXTEEN);
+        }
+        if (isSeekForwardOnly()) {
+            checkIndex(imageIndex);
+            minIndex = imageIndex;
         }
         if (param == null) {
             return decode(imageIndex, options);
@@ -247,7 +255,7 @@ public class CanonCr3ImageReader extends ImageReader {
     private BufferedImage readProcessedImage(int imageIndex, Cr3DecodeOptions options, ImageReadParam param)
             throws IOException {
         checkIndex(imageIndex);
-        ensureParsed();
+        var frame = imageIndex == 0 ? decoder : decoder.selectFrame(imageIndex);
         try {
             boolean sixteen = options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN;
             if (!sixteen && param.getDestination() == null && param.getDestinationType() != null
@@ -255,7 +263,7 @@ public class CanonCr3ImageReader extends ImageReader {
                 throw new IIOException("Destination image type is incompatible with 8-bit RGB");
             }
             checkRgbDestination(param, options);
-            Rectangle bounds = decoder.getRawProcessedBounds(options);
+            Rectangle bounds = frame.getRawProcessedBounds(options);
             ImageRegions regions = imageRegions(param, bounds.width, bounds.height);
             Rectangle source = regions.source();
             int xStep = param.getSourceXSubsampling();
@@ -276,7 +284,7 @@ public class CanonCr3ImageReader extends ImageReader {
                 }
             }
             if (sampled) {
-                BufferedImage decoded = decoder.decodeRawProcessedRegion(options, source, xStep, yStep);
+                BufferedImage decoded = frame.decodeRawProcessedRegion(options, source, xStep, yStep);
                 return copyImage(param, decoded, new ImageRegions(decoded.getRaster().getBounds(),
                         regions.destination()), 1, 1);
             }
@@ -286,7 +294,7 @@ public class CanonCr3ImageReader extends ImageReader {
                         && param.getSourceBands() == null && param.getDestinationBands() == null;
                 BufferedImage workspace = fullDestination && param instanceof CanonCr3ImageReadParam cr3
                         && cr3.usesDestinationAsWorkspace() ? target : null;
-                BufferedImage decoded = decoder.decodeRawProcessedRegion(options, null, workspace);
+                BufferedImage decoded = frame.decodeRawProcessedRegion(options, null, workspace);
                 if (decoded == target) {
                     return decoded;
                 }
@@ -295,7 +303,7 @@ public class CanonCr3ImageReader extends ImageReader {
                 }
                 return copyImage(param, decoded, regions, 1, 1);
             }
-            BufferedImage decoded = decoder.decodeRawProcessedRegion(options, source);
+            BufferedImage decoded = frame.decodeRawProcessedRegion(options, source);
             // The decoder returns the source region with a zero-based raster.
             Rectangle localSource = new Rectangle(decoded.getWidth(), decoded.getHeight());
             return copyImage(param, decoded, new ImageRegions(localSource, regions.destination()), 1, 1);
@@ -394,7 +402,7 @@ public class CanonCr3ImageReader extends ImageReader {
     private BufferedImage readBayerImage(int imageIndex, Cr3DecodeOptions options, ImageReadParam param)
             throws IOException {
         checkIndex(imageIndex);
-        ensureParsed();
+        var frame = imageIndex == 0 ? decoder : decoder.selectFrame(imageIndex);
         ImageTypeSpecifier type = getRawImageType(imageIndex);
         BufferedImage supplied = param.getDestination();
         if (supplied != null) {
@@ -413,13 +421,13 @@ public class CanonCr3ImageReader extends ImageReader {
         }
 
         try {
-            Rectangle bounds = decoder.getRawBounds(options);
+            Rectangle bounds = frame.getRawBounds(options);
             ImageRegions regions = imageRegions(param, bounds.width, bounds.height);
             Rectangle output = regions.destination();
             int xStep = param.getSourceXSubsampling();
             int yStep = param.getSourceYSubsampling();
             if (supplied != null && supplied.getType() == BufferedImage.TYPE_USHORT_GRAY) {
-                decoder.decodeRawRegionInto(options, regions.source(), xStep, yStep,
+                frame.decodeRawRegionInto(options, regions.source(), xStep, yStep,
                         supplied.getRaster(), output.x, output.y);
                 return supplied;
             }
@@ -428,7 +436,7 @@ public class CanonCr3ImageReader extends ImageReader {
                 ImageTypeSpecifier requested = param.getDestinationType();
                 options = Cr3DestinationMemory.forCopy(options, requested == null ? type : requested, output, 1);
             }
-            BufferedImage samples = decoder.decodeRawRegion(options, regions.source(), xStep, yStep);
+            BufferedImage samples = frame.decodeRawRegion(options, regions.source(), xStep, yStep);
             if (supplied == null && output.x == 0 && output.y == 0) {
                 if (options.outputMode() == OutputMode.RAW_SENSOR && !isIgnoringMetadata()
                         && regions.source().equals(bounds) && output.equals(bounds)
@@ -512,9 +520,9 @@ public class CanonCr3ImageReader extends ImageReader {
 
     private BufferedImage decode(int imageIndex, Cr3DecodeOptions options) throws IOException {
         checkIndex(imageIndex);
-        ensureParsed();
+        var frame = imageIndex == 0 ? decoder : decoder.selectFrame(imageIndex);
         try {
-            return decoder.decode(options);
+            return frame.decode(options);
         } catch (Cr3Exception e) {
             throw decodeError(options, e);
         }
@@ -533,7 +541,7 @@ public class CanonCr3ImageReader extends ImageReader {
     public int getNumThumbnails(int imageIndex) throws IOException {
         checkIndex(imageIndex);
         ensureParsed();
-        return Cr3PreviewExtractor.hasThumbnail(decoder.getContainer()) ? 1 : 0;
+        return imageIndex == 0 && Cr3PreviewExtractor.hasThumbnail(decoder.getContainer()) ? 1 : 0;
     }
 
     @Override
@@ -569,6 +577,16 @@ public class CanonCr3ImageReader extends ImageReader {
         return decoder;
     }
 
+    /** Native unscaled mosaic from an explicitly identified secondary sensor track. */
+    public BufferedImage readSecondarySensor(int trackIndex, int sampleIndex) throws IOException {
+        ensureParsed();
+        try {
+            return decoder.readSecondarySensor(trackIndex, sampleIndex, 0);
+        } catch (Cr3Exception e) {
+            throw new IIOException("Failed to read secondary RAW sensor", e);
+        }
+    }
+
     private void ensureParsed() throws IOException {
         if (decoder != null) {
             return;
@@ -591,8 +609,8 @@ public class CanonCr3ImageReader extends ImageReader {
         }
     }
 
-    private void checkIndex(int imageIndex) {
-        if (imageIndex != 0) {
+    private void checkIndex(int imageIndex) throws IOException {
+        if (imageIndex < getMinIndex() || imageIndex >= getNumImages(false)) {
             throw new IndexOutOfBoundsException("Image index: " + imageIndex);
         }
     }
