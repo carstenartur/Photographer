@@ -95,6 +95,12 @@ public final class IsoBmffReader {
      */
     public static List<IsoBox> readBoxes(ImageInputStream input, long start, long end)
             throws IOException {
+        return readBoxes(input, start, end, 0, new int[]{65_536});
+    }
+
+    private static List<IsoBox> readBoxes(ImageInputStream input, long start, long end,
+                                          int depth, int[] remaining) throws IOException {
+        if (depth > 48) throw new IOException("BMFF nesting exceeds the supported depth");
         List<IsoBox> boxes = new ArrayList<>();
         long pos = start;
 
@@ -119,6 +125,7 @@ public final class IsoBmffReader {
             } catch (java.io.EOFException e) {
                 break;
             }
+            if (--remaining[0] < 0) throw new IOException("BMFF box count exceeds supported limit");
             String type = new String(typeBytes, StandardCharsets.US_ASCII);
 
             // Handle extended size (size == 1 means 64-bit size follows)
@@ -197,7 +204,7 @@ public final class IsoBmffReader {
                 } else if ("stsd".equals(type)) {
                     childStart += 8; // FullBox 4 bytes + count 4 bytes
                 }
-                children = readBoxes(input, childStart, pos + size);
+                children = readBoxes(input, childStart, pos + size, depth + 1, remaining);
             } else {
                 children = List.of();
             }

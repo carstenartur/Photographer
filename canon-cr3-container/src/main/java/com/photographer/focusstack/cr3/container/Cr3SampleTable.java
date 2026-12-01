@@ -13,6 +13,13 @@ final class Cr3SampleTable {
 
     static List<Cr3Sample> read(ImageInputStream in, IsoBox table, List<IsoBox> media,
                                 long origin, int remaining) throws IOException {
+        var seen = new java.util.HashSet<String>();
+        for (var child : table.children()) {
+            switch (child.type()) {
+                case "stsd", "stsz", "stsc", "stts", "stco", "co64" ->
+                        require(seen.add(child.type()), "duplicate " + child.type());
+            }
+        }
         var sizesBox = table.findChild("stsz");
         var stco = table.findChild("stco");
         var co64 = table.findChild("co64");

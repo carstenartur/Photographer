@@ -175,6 +175,7 @@ public final class Cr3Parser {
 
         for (IsoBox child : moovBox.children()) {
             if ("trak".equals(child.type())) {
+                if (trackIndex >= 256) throw new IOException("CR3 track count exceeds supported limit");
                 Cr3Track track = parseTrack(input, child, trackIndex, media, cctpBox, origin, remaining);
                 if (track != null) {
                     tracks.add(track);

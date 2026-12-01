@@ -10,6 +10,24 @@ import java.nio.file.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class Cr3SelectionTest {
+    @Test void unsupportedSecondaryPayloadRemainsExactlyExtractable() throws Exception {
+        byte[] file;
+        try (var source = getClass().getResourceAsStream("/raw-frames/control.cr3")) { file = source.readAllBytes(); }
+        int start;
+        try (var in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file)); var decoder = new Cr3Decoder()) {
+            decoder.setInput(in);
+            start = (int) decoder.getRawTracks().getLast().dataOffset();
+        }
+        file[start] = 0;
+        try (var in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file)); var decoder = new Cr3Decoder()) {
+            decoder.setInput(in);
+            assertThrows(Cr3Exception.class, () -> decoder.readSecondarySensor(1, 0, 1));
+            var encoded = new ByteArrayOutputStream();
+            decoder.copyEncodedSample(1, 0, encoded);
+            assertArrayEquals(java.util.Arrays.copyOfRange(file, start, start + 140), encoded.toByteArray());
+        }
+    }
+
     @Test void distinctFramesAndSecondaryOnStreamAndChannel(@TempDir Path temp) throws Exception {
         byte[] file;
         try (var source = getClass().getResourceAsStream("/raw-frames/control.cr3")) {

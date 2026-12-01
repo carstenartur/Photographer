@@ -256,12 +256,18 @@ public final class Cr3Decoder implements AutoCloseable {
 
     /** Reads one secondary mosaic in its recorded geometry and original sensor units. */
     public BufferedImage readSecondarySensor(int trackIndex, int index, int maxWorkers) throws IOException, Cr3Exception {
+        return readSecondarySensor(trackIndex, index, maxWorkers, 1);
+    }
+
+    /** Samples an additional native mosaic at a positive spacing on both sensor axes. */
+    public BufferedImage readSecondarySensor(int trackIndex, int index, int maxWorkers, int step)
+            throws IOException, Cr3Exception {
         var track = sensorTrack(trackIndex);
         if (track.type() != Cr3Track.TrackType.CRX_DUAL_PIXEL) {
             throw new IllegalArgumentException("Expected an explicitly identified secondary RAW track");
         }
         track.sample(index);
-        return view(track, index).decode(Cr3DecodeOptions.rawSensor().maxWorkers(maxWorkers));
+        return view(track, index).decodeRawRegion(Cr3DecodeOptions.rawSensor().maxWorkers(maxWorkers), null, step, step);
     }
 
     /** Transfers exactly one compressed sample to a caller-owned output without a frame-sized allocation. */

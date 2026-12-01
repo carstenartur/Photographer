@@ -17,3 +17,5 @@ I derived the implementation from the project code, SRC-004, SRC-020 and the pro
 SUPPORTED for the two recorded extents in this EOS R original. With production unchanged, `EosRSecondaryReferenceTest.existingCodecOnTwoIndependentRecordedExtents` matched both reference raster SHA-256 values. The machine-readable manifest is `scripts/research/raw-frames/eosr-4667.tsv`. Reproduce with `mvn -B test -pl canon-cr3-core -am -Dtest=EosRSecondaryReferenceTest -Dsurefire.failIfNoSpecifiedTests=false -Draw4667=/absolute/path/to/eosr-4667.cr3`.
 
 The production selection regression `publicSelectionMatchesNativeAndEncodedReferenceHashes` matched both encoded and native hashes after promotion. Frame count was one and sensor track ordinals were two and four (zero-based). The three-frame constructed control also passed random-access, ROI and stream/channel parity. No authentic Canon RAW Burst roll was available.
+
+For direct sidecar comparison, keep the generated PGM files beside the original and add `-Draw4667Sidecars=true` to the replay. The recorded result was zero differing sites and zero maximum absolute error on each of the 12,403,200-site mosaics.

@@ -34,6 +34,18 @@ class Cr3SampleTableTest {
         }
     }
 
+    @Test void honorsDifferentPerSampleLengthsInsideOneChunk() throws Exception {
+        byte[] file = control();
+        int table = locate(file, "stsz");
+        ByteBuffer.wrap(file).putInt(table + 16, 139).putInt(table + 20, 141);
+        try (var in = new MemoryCacheImageInputStream(new ByteArrayInputStream(file))) {
+            var track = Cr3Parser.parse(in).tracks().getFirst();
+            assertThat(track.sample(1).offset()).isEqualTo(track.dataOffset() + 139);
+            assertThat(track.sample(1).size()).isEqualTo(141);
+            assertThat(track.sample(2).size()).isEqualTo(140);
+        }
+    }
+
     @Test void rejectsAmbiguousOrUnboundedMappings() throws Exception {
         for (String mutation : new String[]{"no stsc", "description", "chunk count", "mapping", "overflow",
                 "outside media", "truncated table", "excess samples", "timing"}) {

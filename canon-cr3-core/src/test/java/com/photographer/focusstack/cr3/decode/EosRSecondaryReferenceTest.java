@@ -45,6 +45,37 @@ class EosRSecondaryReferenceTest {
         }
     }
 
+    /** Optional sidecars from the registered black-box command allow a site-by-site comparison. */
+    @Test @EnabledIfSystemProperty(named = "raw4667Sidecars", matches = "true")
+    void zeroDifferingSitesAgainstBothNativePgmFiles() throws Exception {
+        var path = Path.of(System.getProperty("raw4667"));
+        byte[] header = "P5\n4352 2850\n65535\n".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(path);
+            for (int shot = 0; shot < 2; shot++) {
+                var image = shot == 0 ? decoder.decode(Cr3DecodeOptions.rawSensor().maxWorkers(1))
+                        : decoder.readSecondarySensor(4, 0, 1);
+                var pgm = Path.of(path + (shot == 0 ? ".pgm" : "-1.pgm"));
+                int differences = 0, maximumError = 0;
+                try (var reference = new java.io.DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(pgm)))) {
+                    assertArrayEquals(header, reference.readNBytes(header.length));
+                    int[] row = new int[4352];
+                    for (int y = 0; y < 2850; y++) {
+                        image.getRaster().getSamples(0, y, 4352, 1, 0, row);
+                        for (int value : row) {
+                            int error = Math.abs(reference.readUnsignedShort() - value);
+                            if (error != 0) differences++;
+                            maximumError = Math.max(error, maximumError);
+                        }
+                    }
+                    assertEquals(-1, reference.read());
+                }
+                assertEquals(0, differences);
+                assertEquals(0, maximumError);
+            }
+        }
+    }
+
     @Test void existingCodecOnTwoIndependentRecordedExtents() throws Exception {
         var path = Path.of(System.getProperty("raw4667"));
         assertEquals("08ae87dd40cf051d2073d0eb2309548297ce8780e0d956bd766fe36dc561d7d1",
