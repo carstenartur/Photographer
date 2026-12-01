@@ -31,6 +31,9 @@ public final class RawDecodeBudget {
         this.availableBytes = this.maxBytes;
     }
 
+    /** Total configured byte capacity across simultaneous processing leases. */
+    public long capacityBytes() { return maxBytes; }
+
     public int capacityWorkers() {
         return workers;
     }

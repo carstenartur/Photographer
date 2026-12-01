@@ -38,3 +38,9 @@ it('changes actual indexed pixels, bounds the filmstrip, and restores a capture 
   expect(screen.queryByRole('option', { name: /Calibrated sensor/ })).toBeNull();
   expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:/one/a/2/5/960');
 });
+
+it('browses an owner-resolved original source without a job frame', async () => {
+  render(<RawFrameBrowser source="/imports/owned/raw-frames" />);
+  expect((await screen.findByAltText('Preview of track 2, frame 1')).getAttribute('src'))
+    .toBe('blob:/imports/owned/raw-frames/2/0/960');
+});

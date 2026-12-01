@@ -30,6 +30,32 @@ class JobRawFramesTest {
         verifyNoInteractions(store);
     }
 
+    @Test void lowBudgetStillIndexesAndCopiesExactSamplesAndReleasesEveryLease() {
+        var limited = new JobRawFrames(jobs, store, new RawDecodeBudget(1, 1L << 20));
+        var origin = new FrameDataStore.OriginalFrame("control.cr3", original);
+        assertEquals(3, limited.describe(origin).tracks().getFirst().count());
+        assertFalse(limited.describe(origin).calibratedFirstFrame());
+        var failed = assertThrows(JobRawFrames.Problem.class, () -> limited.preview(origin, 0, 0, 96));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, failed.status());
+        limited.export(origin, 0, 1, 1, "CRX", (name, type, path) -> {
+            byte[] data = java.nio.file.Files.readAllBytes(original);
+            var extent = service.samples("job","own",0,1,1).getFirst();
+            assertArrayEquals(java.util.Arrays.copyOfRange(data, (int) extent.offset(), (int) (extent.offset() + extent.bytes())),
+                    java.nio.file.Files.readAllBytes(path));
+        });
+        assertEquals(1, limited.samples(origin,1,0,1).size());
+    }
+
+    @Test void indexAdmissionPrecedesFileOpen() throws Exception {
+        var budget = mock(RawDecodeBudget.class);
+        when(budget.acquire(anyLong(), eq(1))).thenThrow(new java.io.IOException("No admission"));
+        var limited = new JobRawFrames(jobs, store, budget);
+        var absent = new FrameDataStore.OriginalFrame("absent", Path.of("no-file-here.cr3"));
+        var failure = assertThrows(JobRawFrames.Problem.class, () -> limited.samples(absent, 0, 0, 1));
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, failure.status());
+        verify(budget).acquire(1L << 20, 1);
+    }
+
     @Test void selectedPreviewAndExportComeFromStoredOriginal() throws Exception {
         assertEquals(2, service.describe("job","own").tracks().size());
         var first = ImageIO.read(new ByteArrayInputStream(service.preview("job","own",0,0,96)));

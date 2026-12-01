@@ -150,8 +150,8 @@ function Source({ source }) {
   return <Selection source={source} catalog={result.catalog} />;
 }
 
-export default function RawFrameBrowser({ jobId, frameId }) {
-  if (!jobId || !frameId) return null;
-  const source = rawFrameSource(jobId, frameId);
+export default function RawFrameBrowser({ jobId, frameId, source: selectedSource }) {
+  if (!selectedSource && (!jobId || !frameId)) return null;
+  const source = selectedSource || rawFrameSource(jobId, frameId);
   return <section aria-label="RAW frame browser"><Source key={source} source={source} /></section>;
 }
