@@ -2,6 +2,7 @@ package com.photographer.focusstack.cr3.container;
 
 import com.photographer.focusstack.cr3.bmff.Cmp1Box;
 import com.photographer.focusstack.cr3.bmff.Iad1Box;
+import java.util.List;
 
 /**
  * Describes a CR3 track and the first sample range projected from its BMFF tables.
@@ -29,8 +30,26 @@ public record Cr3Track(
         String codecType,
         CompressionMode compressionMode,
         Cmp1Box cmp1,
-        Iad1Box iad1
+        Iad1Box iad1,
+        List<Cr3Sample> samples,
+        long timeScale
 ) {
+
+    public Cr3Track {
+        samples = List.copyOf(samples);
+    }
+
+    /** Preserves the original single-sample constructor and first-sample projection. */
+    public Cr3Track(int index, TrackType type, long dataOffset, long dataSize,
+                    int width, int height, String codecType, CompressionMode compressionMode,
+                    Cmp1Box cmp1, Iad1Box iad1) {
+        this(index, type, dataOffset, dataSize, width, height, codecType, compressionMode, cmp1, iad1,
+                dataSize > 0 ? List.of(new Cr3Sample(dataOffset, dataSize, -1, -1)) : List.of(), 0);
+    }
+
+    public int sampleCount() { return samples.size(); }
+
+    public Cr3Sample sample(int frame) { return samples.get(frame); }
 
     /** Backwards-compatible constructor without cmp1/iad1 (defaults to null). */
     public Cr3Track(int index, TrackType type, long dataOffset, long dataSize,
@@ -55,7 +74,7 @@ public record Cr3Track(
         CRX_SMALL,
         /** Full-resolution CRX RAW track. */
         CRX_BIG,
-        /** Dual-pixel CRX RAW delta track. */
+        /** Explicitly recorded additional dual-pixel RAW sensor track. */
         CRX_DUAL_PIXEL,
         /** Canon Timed Metadata track. */
         METADATA,

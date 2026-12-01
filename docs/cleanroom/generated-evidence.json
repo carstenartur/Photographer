@@ -700,6 +700,21 @@
       "ledgerExperiment": "RG7",
       "timestampPolicy": "not-applicable",
       "rationale": "Summarizes the independent observations of adaptive maps, black-box reference byte comparisons and full ImageIO sensor verification."
+    },
+    {
+      "id": "RG8-raw-sample-selection",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-core",
+      "inputs": [
+        "scripts/research/raw-frames/eosr-4667.tsv",
+        "docs/cleanroom/source-register.json"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-01-raw-samples/README.md"
+      ],
+      "ledgerExperiment": "RG8",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Manual report of the separate original-file structural observation and black-box sensor comparison. The opt-in fixed-input Java regression reproduces the comparisons."
     }
   ]
 }

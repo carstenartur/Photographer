@@ -5,6 +5,9 @@ import com.photographer.focusstack.cr3.bmff.Cmp1Box;
 import com.photographer.focusstack.cr3.container.Cr3Container;
 import com.photographer.focusstack.cr3.container.Cr3Parser;
 import com.photographer.focusstack.cr3.container.Cr3Track;
+import com.photographer.focusstack.cr3.container.Cr3Sample;
+import java.io.OutputStream;
+import java.util.List;
 import com.photographer.focusstack.cr3.decode.Cr3MemoryPolicy.ImageBytes;
 import com.photographer.focusstack.cr3.metadata.Cr3ColorData;
 import com.photographer.focusstack.cr3.metadata.Cr3Metadata;
@@ -68,6 +71,10 @@ public final class Cr3Decoder implements AutoCloseable {
 
     private ImageInputStream input;
     private Cr3Container container;
+    private Cr3Track selectedTrack;
+    private int selectedSample;
+    private boolean borrowed;
+    private Cr3Metadata fileMetadata;
     private Cr3Metadata metadata;
     private Cr3ColorData captureColorData;
     private boolean captureColorDataRead;
@@ -119,6 +126,7 @@ public final class Cr3Decoder implements AutoCloseable {
         this.input = input;
         this.container = parsed;
         this.metadata = parsedMetadata;
+        this.fileMetadata = parsedMetadata;
         LOG.info("CR3 input set: {}", container);
     }
 
@@ -163,6 +171,7 @@ public final class Cr3Decoder implements AutoCloseable {
         this.ownedChannel = source.getChannel();
         this.container = parsedContainer;
         this.metadata = parsedMetadata;
+        this.fileMetadata = parsedMetadata;
         LOG.info("CR3 input set (file={}): {}", file, container);
     }
 
@@ -180,6 +189,10 @@ public final class Cr3Decoder implements AutoCloseable {
             throw new IllegalStateException("No input set — call setInput() first");
         }
 
+        if (!hasCaptureMetadata() && (options.outputMode() == Cr3DecodeOptions.OutputMode.PREVIEW
+                || options.outputMode() == Cr3DecodeOptions.OutputMode.THUMBNAIL)) {
+            throw new Cr3Exception("No matched embedded image for selected sample");
+        }
         LOG.info("Decoding CR3 with options: {}", options);
 
         return switch (options.outputMode()) {
@@ -188,6 +201,86 @@ public final class Cr3Decoder implements AutoCloseable {
             case RAW_PROCESSED -> decodeRawProcessedRegion(options, null);
             case RAW_LINEAR, RAW_SENSOR -> decodeRawRegion(options, null, 1, 1);
         };
+    }
+
+    /** Count of primary RAW samples, excluding JPEGs, metadata and additional sensor tracks. */
+    public int getFrameCount() {
+        var main = primaryTrack();
+        return main == null ? 0 : main.sampleCount();
+    }
+
+    /** Available primary and explicitly identified secondary sensor tracks in movie order. */
+    public List<Cr3Track> getRawTracks() {
+        var main = primaryTrack();
+        return container.tracks().stream().filter(t -> t == main || t.type() == Cr3Track.TrackType.CRX_DUAL_PIXEL)
+                .toList();
+    }
+
+    /** Returns the primary RAW track, or null for a preview-only input. */
+    public Cr3Track primaryTrack() {
+        if (container == null) throw new IllegalStateException("No input set");
+        return container.tracks().stream().filter(t -> t.type() == Cr3Track.TrackType.CRX_BIG
+                || t.type() == Cr3Track.TrackType.CRX_RAW).findFirst().orElse(null);
+    }
+
+    /**
+     * Independent selection over the current source, valid while that source remains open.
+     * The owner and views share a seekable input and must be used sequentially.
+     * A nonzero selection has no verified frame-specific metadata or embedded JPEG.
+     */
+    public Cr3Decoder selectFrame(int index) {
+        var track = primaryTrack();
+        if (track == null && index == 0) return view(null, 0);
+        if (track == null) throw new IndexOutOfBoundsException("No RAW frames");
+        track.sample(index);
+        return view(track, index);
+    }
+
+    private Cr3Decoder view(Cr3Track track, int index) {
+        var view = new Cr3Decoder();
+        view.borrowed = true;
+        view.input = input;
+        view.ownedChannel = ownedChannel;
+        view.container = container;
+        view.fileMetadata = fileMetadata;
+        view.selectedTrack = track;
+        view.selectedSample = index;
+        view.metadata = view.hasCaptureMetadata() ? fileMetadata : null;
+        return view;
+    }
+
+    private boolean hasCaptureMetadata() {
+        return selectedSample == 0 && (selectedTrack == null
+                || selectedTrack.type() != Cr3Track.TrackType.CRX_DUAL_PIXEL);
+    }
+
+    /** Reads one secondary mosaic in its recorded geometry and original sensor units. */
+    public BufferedImage readSecondarySensor(int trackIndex, int index, int maxWorkers) throws IOException, Cr3Exception {
+        var track = sensorTrack(trackIndex);
+        if (track.type() != Cr3Track.TrackType.CRX_DUAL_PIXEL) {
+            throw new IllegalArgumentException("Expected an explicitly identified secondary RAW track");
+        }
+        track.sample(index);
+        return view(track, index).decode(Cr3DecodeOptions.rawSensor().maxWorkers(maxWorkers));
+    }
+
+    /** Transfers exactly one compressed sample to a caller-owned output without a frame-sized allocation. */
+    public void copyEncodedSample(int trackIndex, int index, OutputStream output) throws IOException {
+        var sample = sensorTrack(trackIndex).sample(index);
+        input.seek(sample.offset());
+        byte[] buffer = new byte[64 * 1024];
+        long remaining = sample.size();
+        while (remaining > 0) {
+            int length = (int) Math.min(buffer.length, remaining);
+            input.readFully(buffer, 0, length);
+            output.write(buffer, 0, length);
+            remaining -= length;
+        }
+    }
+
+    private Cr3Track sensorTrack(int index) {
+        return getRawTracks().stream().filter(t -> t.index() == index).findFirst()
+                .orElseThrow(() -> new IndexOutOfBoundsException("Unknown RAW track: " + index));
     }
 
     /**
@@ -260,6 +353,11 @@ public final class Cr3Decoder implements AutoCloseable {
         closeOwnedInputQuietly();
         this.input = null;
         this.container = null;
+        this.selectedTrack = null;
+        this.selectedSample = 0;
+        this.borrowed = false;
+        this.fileMetadata = null;
+        this.ownedChannel = null;
         this.metadata = null;
         this.captureColorData = null;
         this.captureColorDataRead = false;
@@ -276,7 +374,7 @@ public final class Cr3Decoder implements AutoCloseable {
     }
 
     private void closeOwnedInputQuietly() {
-        if (ownedChannel != null) {
+        if (ownedChannel != null && !borrowed) {
             try {
                 input.close();
             } catch (IOException e) {
@@ -933,7 +1031,7 @@ public final class Cr3Decoder implements AutoCloseable {
         return levels;
     }
 
-    private record RawTrack(Cr3Track source, int width, int height, int depth, CrxHeader.CodecVersion version) {}
+    private record RawTrack(Cr3Track source, Cr3Sample sample, int width, int height, int depth, CrxHeader.CodecVersion version) {}
 
     private Cr3RawImage decodeRawBayer() throws Cr3Exception, IOException {
         RawTrack track = rawTrack();
@@ -947,8 +1045,8 @@ public final class Cr3Decoder implements AutoCloseable {
 
     private CrxSensorDecoder prepareSensor(RawTrack track) throws Cr3Exception, IOException {
         // The container yields stream positions. The codec resolves its subbands within this sample.
-        long offset = track.source.dataOffset();
-        int length = (int) track.source.dataSize();
+        long offset = track.sample.offset();
+        int length = (int) track.sample.size();
         if (ownedChannel != null) {
             return CrxSensorDecoder.prepare(ownedChannel, offset, length, track.width, track.height, track.depth,
                     track.version, track.source.cmp1());
@@ -961,21 +1059,15 @@ public final class Cr3Decoder implements AutoCloseable {
         if (container == null) {
             throw new IllegalStateException("No input set — call setInput() first");
         }
-        Cr3Track rawTrack = null;
-        for (var track : container.tracks()) {
-            if (track.type() == Cr3Track.TrackType.CRX_BIG
-                    || track.type() == Cr3Track.TrackType.CRX_RAW) {
-                rawTrack = track;
-                break;
-            }
-        }
-
+        Cr3Track rawTrack = selectedTrack == null ? primaryTrack() : selectedTrack;
         if (rawTrack == null) {
             throw new Cr3Exception("No CRX RAW track found in CR3 file");
         }
 
-        if (rawTrack.dataSize() <= 0 || rawTrack.dataSize() > Integer.MAX_VALUE) {
-            throw new Cr3Exception("Invalid CRX RAW track size: " + rawTrack.dataSize());
+        if (rawTrack.sampleCount() == 0) throw new Cr3Exception("No RAW samples");
+        var sample = rawTrack.sample(selectedSample);
+        if (sample.size() <= 0 || sample.size() > Integer.MAX_VALUE) {
+            throw new Cr3Exception("Invalid CRX RAW track size: " + sample.size());
         }
 
         int rawWidth = rawTrack.width();
@@ -1001,7 +1093,7 @@ public final class Cr3Decoder implements AutoCloseable {
 
         String cncvVersion = container.cncvBox() == null ? null : container.cncvBox().versionString();
         var version = CrxHeader.detectVersion(cmp1, cncvVersion);
-        return new RawTrack(rawTrack, rawWidth, rawHeight, bitDepth, version);
+        return new RawTrack(rawTrack, sample, rawWidth, rawHeight, bitDepth, version);
     }
 
     private Rectangle activeArea(int width, int height) {
@@ -1164,7 +1256,7 @@ public final class Cr3Decoder implements AutoCloseable {
      * Resolves it on demand so geometry, preview and native sensor reads can skip CTMD.
      */
     public Cr3ColorData getCaptureColorData() {
-        if (input != null && !captureColorDataRead) {
+        if (input != null && hasCaptureMetadata() && !captureColorDataRead) {
             try {
                 captureColorData = Cr3ColorData.read(input, container);
             } catch (IOException e) {

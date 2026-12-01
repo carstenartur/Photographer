@@ -20,6 +20,31 @@ class EosRSecondaryReferenceTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(values));
     }
 
+    @Test void publicSelectionMatchesNativeAndEncodedReferenceHashes() throws Exception {
+        var path = Path.of(System.getProperty("raw4667"));
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(path);
+            assertEquals(1, decoder.getFrameCount());
+            assertEquals(2, decoder.getRawTracks().size());
+            String[] encoded = {"995c65e21854b1e863548a322dcb341908520a38ef89c4954d5ee4677edda3a9",
+                    "7e7f3d6822fa0b66adb70f48e676713c90c1fc25c85e7d0d5a3d1fd46413ea67"};
+            for (int shot = 0; shot < 2; shot++) {
+                int track = 2 + shot * 2;
+                var hash = MessageDigest.getInstance("SHA-256");
+                decoder.copyEncodedSample(track, 0, new DigestOutputStream(java.io.OutputStream.nullOutputStream(), hash));
+                assertEquals(encoded[shot], HexFormat.of().formatHex(hash.digest()));
+                var image = shot == 0 ? decoder.decode(Cr3DecodeOptions.rawSensor())
+                        : decoder.readSecondarySensor(track, 0, 1);
+                int[] row = new int[4352];
+                for (int y = 0; y < 2850; y++) {
+                    image.getRaster().getSamples(0, y, 4352, 1, 0, row);
+                    for (int v : row) { hash.update((byte)(v >>> 8)); hash.update((byte)v); }
+                }
+                assertEquals(SENSOR[shot], HexFormat.of().formatHex(hash.digest()));
+            }
+        }
+    }
+
     @Test void existingCodecOnTwoIndependentRecordedExtents() throws Exception {
         var path = Path.of(System.getProperty("raw4667"));
         assertEquals("08ae87dd40cf051d2073d0eb2309548297ce8780e0d956bd766fe36dc561d7d1",

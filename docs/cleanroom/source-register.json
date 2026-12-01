@@ -318,7 +318,7 @@
       "permittedUse": "Inspect recorded CCDT, sample tables, CMP1 and extents. Compare each selected native raster with its pinned black-box output.",
       "prohibitedUse": "No external implementation source or proprietary optical interpretation. No camera burst claim.",
       "repositoryEvidence": [
-        "docs/cleanroom/selected-raw-samples.md"
+        "docs/cr3-results/2026-12-01-raw-samples/README.md"
       ],
       "integrity": {
         "algorithm": "sha256",
