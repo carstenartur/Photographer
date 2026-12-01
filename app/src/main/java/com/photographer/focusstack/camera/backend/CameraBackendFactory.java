@@ -85,6 +85,7 @@ public class CameraBackendFactory {
         Objects.requireNonNull(profile, "profile");
         if ("canon-usb".equals(normalizedType(profile.backendType()))) {
             synchronized (usbProfiles) {
+                if (usb != null && !usb.isTransportOpen()) closeUsb();
                 if (usb == null) usb = PtpCameraBackendFactory.createUsbBackend();
                 usbProfiles.add(profile.id());
                 return usb;

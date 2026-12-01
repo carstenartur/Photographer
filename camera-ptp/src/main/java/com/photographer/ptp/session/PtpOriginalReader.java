@@ -31,16 +31,31 @@ public final class PtpOriginalReader implements OriginalMediaProvider {
         return java.util.UUID.nameUUIDFromBytes(identity.getBytes(java.nio.charset.StandardCharsets.UTF_8)).toString();
     }
 
-    @Override public Catalog listOriginals() {
-        var items = new ArrayList<Item>();
+    private record Position(int[] storages, int storageIndex, int[] handles, int index) implements Cursor {}
+
+    @Override public Catalog listOriginals() { return listOriginals(null); }
+
+    @Override public Catalog listOriginals(Cursor after) {
+        Position position = after == null ? new Position(ids(OP_GET_STORAGE_IDS, 16), 0, null, 0) : (Position) after;
+        int[] storages = position.storages;
+        int[] handles = position.handles;
+        int index = position.index;
         int visited = 0;
-        for (int storage : ids(OP_GET_STORAGE_IDS, 16)) {
-            for (int handle : ids(OP_GET_OBJECT_HANDLES, 65536, storage, 0, 0)) {
-                if (++visited > MAX_ITEMS) return new Catalog(items, true);
+        var items = new ArrayList<Item>();
+        for (int slot = position.storageIndex; slot < storages.length; slot++) {
+            int storage = storages[slot];
+            if (visited == MAX_ITEMS) return new Catalog(items, false, new Position(storages, slot, handles, index));
+            if (handles == null) handles = ids(OP_GET_OBJECT_HANDLES, 65536, storage, 0, 0);
+            while (index < handles.length && visited < MAX_ITEMS) {
+                int handle = handles[index++];
+                visited++;
                 PtpObjectInfo info = info(handle);
                 if (info.storageId() != storage) throw new PtpException("PTP storage changed");
                 if (info.associationType() == 0 && info.compressedSize() > 0) items.add(item(handle, info));
             }
+            if (index < handles.length) return new Catalog(items, false, new Position(storages, slot, handles, index));
+            handles = null;
+            index = 0;
         }
         return new Catalog(items, false);
     }

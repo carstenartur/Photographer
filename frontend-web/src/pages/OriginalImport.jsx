@@ -87,9 +87,9 @@ function Workspace({ camera }) {
     }
   }
 
-  function browse() {
+  function browse(cursor) {
     run('browse', async signal => {
-      const result = await api.browse(camera, signal);
+      const result = await api.browse(camera, signal, cursor);
       if (!signal.aborted) { setCatalog(result); setCatalogPage(0); }
     });
   }
@@ -146,7 +146,7 @@ function Workspace({ camera }) {
     <h1>Original import</h1>
     {camera && <section>
       <h2>Camera card</h2>
-      <button onClick={browse} disabled={Boolean(busy)}>{busy === 'browse' ? 'Reading card…' : 'Browse card'}</button>
+      <button onClick={() => browse()} disabled={Boolean(busy)}>{busy === 'browse' ? 'Reading card…' : 'Browse card'}</button>
       {catalog && <>
         {catalog.truncated && <p>The camera catalog reached its scan limit. Only the returned entries are available.</p>}
         {catalog.items.length === 0 && <p>No importable files in this card listing.</p>}
@@ -156,6 +156,7 @@ function Workspace({ camera }) {
             <button disabled={Boolean(busy)} onClick={() => importOne(item)} aria-label={`Import ${item.name}`}>Import</button>
           </li>)}</ul>
         <PageControls count={catalog.items.length} page={catalogPage} setPage={setCatalogPage} />
+        {catalog.nextCursor && <button disabled={Boolean(busy)} onClick={() => browse(catalog.nextCursor)}>Next camera page</button>}
       </>}
     </section>}
     {error && <p role="alert">{error}</p>}

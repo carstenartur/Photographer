@@ -31,8 +31,9 @@ public final class OriginalImportController {
     public record Select(UUID itemId) {}
 
     @GetMapping("/cameras/{camera}/originals")
-    public OriginalImportService.Browse browse(@PathVariable String camera, Principal user, HttpServletRequest request) {
-        return imports.browse(owner(user, request), camera);
+    public OriginalImportService.Browse browse(@PathVariable String camera, @RequestParam(required = false) UUID cursor,
+            Principal user, HttpServletRequest request) {
+        return imports.browse(owner(user, request), camera, cursor);
     }
 
     @PostMapping(value = "/cameras/{camera}/imports", consumes = MediaType.APPLICATION_JSON_VALUE)

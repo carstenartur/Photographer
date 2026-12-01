@@ -26,7 +26,11 @@ public class PtpCameraBackend implements CameraBackend, ProcessingCaptureProvide
     }
 
     @Override public Catalog listOriginals() {
-        return camera.withOriginalReader(OriginalMediaProvider::listOriginals);
+        return camera.withOriginalReader(reader -> reader.listOriginals());
+    }
+
+    @Override public Catalog listOriginals(Cursor after) {
+        return camera.withOriginalReader(reader -> reader.listOriginals(after));
     }
 
     @Override public Item inspectOriginal(Item listed) {
@@ -186,6 +190,9 @@ public class PtpCameraBackend implements CameraBackend, ProcessingCaptureProvide
     }
 
     /** Returns the underlying PtpCamera. */
+    /** A local transport flag; checking it performs no camera I/O. */
+    public boolean isTransportOpen() { return camera.getSession().getTransport().isOpen(); }
+
     public PtpCamera getCamera() {
         return camera;
     }

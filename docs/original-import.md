@@ -6,9 +6,9 @@ Sign in with a local Photographer account. Open **Original import** for the sele
 
 CCAPI uses the production endpoint catalog, enumerates the camera's advertised contents hierarchy, checks the selected object's size and modification date when available, and reads the main representation. A camera must provide a positive size through file information and honor Range for originals larger than 4 MiB. An ignored Range request is accepted only for a complete file fitting the first bounded read. A persisted selection must still belong to the currently advertised contents endpoint.
 
-USB uses the device-advertised GetStorageIDs, GetObjectHandles, GetObjectInfo and GetPartialObject operations with a transport that can cap response sizes before allocation. The object handle, storage, parent, filename, size, sequence and camera timestamps bind the selection. WPD requires equivalent bounded transport support. Unsupported devices display an availability error. A malformed or interrupted native USB data phase closes that transport. Reconnect the device and reopen the camera profile before retrying.
+USB uses the device-advertised GetStorageIDs, GetObjectHandles, GetObjectInfo and GetPartialObject operations with a transport that can cap response sizes before allocation. The object handle, storage, parent, filename, size, sequence and camera timestamps bind the selection. WPD requires equivalent bounded transport support. Unsupported devices display an availability error. A malformed or interrupted native USB data phase closes that transport. Reconnect the device and retry the job. The next leased operation reopens a closed physical USB transport and checks the selected source again.
 
-One listing covers up to 256 entries. The UI displays 20 per page and identifies a truncated camera scan. CCAPI visits up to 32 listing pages and 100 directory/format combinations. USB inspects at most 256 handles, with a maximum response of 65,536 handles per storage. Camera selection tokens expire after ten minutes and belong to one local account and camera profile.
+Each camera request returns up to 256 entries. The UI displays 20 at a time. **Next camera page** continues the camera scan beyond the current batch, across folders and cards. CCAPI snapshots storage and directory names and continues at the advertised page and file offset. Each request visits at most eight directory/page steps, including empty directories. USB inspects at most 256 handles per request and can retain up to 65,536 handles for one storage. The next request resumes from that handle index. Selection IDs and continuation IDs expire after ten minutes and belong to one local account, profile and source. If the card contents change while browsing, use **Browse card** to refresh the listing.
 
 ## Primary storage and recovery
 
@@ -30,7 +30,7 @@ All routes require local authentication. Each item ID, job, preview and download
 
 | Method and path | Result |
 | --- | --- |
-| `GET /cameras/{camera}/originals` | Bounded listing with opaque selection IDs |
+| `GET /cameras/{camera}/originals` | Bounded listing with opaque selection IDs. Pass the returned `nextCursor` as the `cursor` query parameter to continue. |
 | `POST /cameras/{camera}/imports` | Accept one selection using a JSON object with an `itemId` field |
 | `GET /imports`, `GET /imports/{id}` | Account history or a single job |
 | `POST /imports/{id}/retry`, `POST /imports/{id}/cancel` | Retry from the beginning or stop a pending/running transfer |

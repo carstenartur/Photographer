@@ -326,6 +326,32 @@ class CanonCcapiMediaClientTest {
     }
 
     @Test
+    void continuesAtAdvertisedSecondPageAfter256ItemsWithoutRetraversingStorage() {
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        String contents = BASE_URL + "/ccapi/ver100/contents";
+        String storage = contents + "/sd";
+        String dir = storage + "/100CANON";
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", contents, "get", true))));
+        server.expect(requestTo(contents)).andRespond(withSuccess("{\"path\":[\"" + storage + "\"]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(storage)).andRespond(withSuccess("{\"path\":[\"" + dir + "\"]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(dir + "?type=all&kind=number")).andRespond(withSuccess(
+                "{\"contentsnumber\":257,\"pagenumber\":2}", MediaType.APPLICATION_JSON));
+        String files = java.util.stream.IntStream.rangeClosed(1, 256)
+                .mapToObj(n -> "\"" + dir + "/" + n + ".CR3\"").collect(java.util.stream.Collectors.joining(","));
+        server.expect(requestTo(dir + "?type=all&kind=list&page=1"))
+                .andRespond(withSuccess("{\"path\":[" + files + "]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(dir + "?type=all&kind=list&page=2"))
+                .andRespond(withSuccess("{\"path\":[\"" + dir + "/257.CR3\"]}", MediaType.APPLICATION_JSON));
+        var page = client.listOriginals(null);
+        assertEquals(256, page.items().size());
+        var next = client.listOriginals(page.next());
+        assertEquals("257.CR3", next.items().getFirst().name());
+        assertEquals(null, next.next());
+        server.verify();
+    }
+
+    @Test
     void pinsSizeAndModificationDateAndReadsTheUnqualifiedMainRepresentation() {
         RestTemplate http = new RestTemplate();
         var server = MockRestServiceServer.bindTo(http).build();

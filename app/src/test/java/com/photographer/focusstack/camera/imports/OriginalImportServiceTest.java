@@ -66,6 +66,88 @@ class OriginalImportServiceTest {
         throw new AssertionError(status);
     }
 
+    @Test void cancellingDuringInspectionLeavesOlderDownloadsAndNewImportsUsable() throws Exception {
+        UUID verified = submit();
+        await(verified, "VERIFIED", "FAILED");
+        var inspecting = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.atomic.AtomicBoolean();
+        doAnswer(call -> {
+            inspecting.countDown();
+            while (!release.get()) java.util.concurrent.locks.LockSupport.parkNanos(200_000);
+            return item;
+        }).when(device).inspectOriginal(item);
+        UUID id = service.start("bob", "camera", service.browse("bob", "camera").items().getFirst().id()).id();
+        try {
+            assertThat(inspecting.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+            assertThat(service.cancel("bob", id).state()).isEqualTo("CANCELLED");
+        } finally {
+            release.set(true);
+        }
+        long deadline = System.nanoTime() + 2_000_000_000L;
+        while (service.activeCameraExecutions() != 0 && System.nanoTime() < deadline) Thread.sleep(2);
+        assertThat(Files.readAllBytes(service.original("alice", verified))).isEqualTo(bytes);
+        assertThat(service.status("bob", id).state()).isEqualTo("CANCELLED");
+        await(submit(), "VERIFIED", "FAILED");
+    }
+
+    @Test void sameImportRediscoversClosedUsbTransportOnRetry() throws Exception {
+        var profile = new com.photographer.focusstack.common.model.CameraProfile("camera","USB","canon-usb",null,1,1,0.1);
+        var factory = new com.photographer.focusstack.camera.backend.CameraBackendFactory(0,0,0,0,0,mock(),mock());
+        var first = mock(com.photographer.ptp.backend.PtpCameraBackend.class, RETURNS_DEEP_STUBS);
+        var next = mock(com.photographer.ptp.backend.PtpCameraBackend.class, RETURNS_DEEP_STUBS);
+        var firstOpen = new java.util.concurrent.atomic.AtomicBoolean(true);
+        when(first.isTransportOpen()).thenAnswer(call -> firstOpen.get());
+        when(next.isTransportOpen()).thenReturn(true);
+        when(first.listOriginals()).thenReturn(new OriginalMediaProvider.Catalog(List.of(item), false));
+        for (var backend : List.of(first, next)) {
+            when(backend.originalSourceIdentity()).thenReturn("camera-a");
+            when(backend.inspectOriginal(item)).thenReturn(item);
+        }
+        when(first.readOriginal(eq(item), anyLong(), anyInt())).thenAnswer(call -> {
+            firstOpen.set(false);
+            throw new IllegalStateException("broken USB transfer");
+        });
+        when(next.readOriginal(eq(item), eq(0L), anyInt())).thenReturn(
+                new OriginalMediaProvider.Chunk(0, bytes, (long) bytes.length, true));
+        var opens = new java.util.concurrent.atomic.AtomicInteger();
+        doAnswer(call -> {
+            try (var scanner = mockStatic(com.photographer.ptp.backend.PtpCameraBackendFactory.class)) {
+                scanner.when(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend)
+                        .thenAnswer(ignored -> opens.getAndIncrement() == 0 ? first : next);
+                return call.<Function<CameraBackend, Object>>getArgument(1).apply(factory.getBackend(profile));
+            }
+        }).when(control).withBackend(eq("camera"), any());
+        UUID id = submit();
+        await(id, "FAILED", null);
+        service.retry("alice", id);
+        await(id, "VERIFIED", "FAILED");
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+        assertThat(opens.get()).isEqualTo(2);
+    }
+
+    @Test void continuationIsOwnerAndSourceBoundAndImportsFileBeyondFirstWindow() throws Exception {
+        var cursor = new OriginalMediaProvider.Cursor() {};
+        var earlier = java.util.stream.IntStream.range(0, 256)
+                .mapToObj(i -> new OriginalMediaProvider.Item("k"+i, "sd", "dir", "early"+i+".CR3", 1L, "")).toList();
+        when(device.listOriginals()).thenReturn(new OriginalMediaProvider.Catalog(earlier, false, cursor));
+        when(device.listOriginals(cursor)).thenReturn(new OriginalMediaProvider.Catalog(List.of(item), false));
+        var first = service.browse("alice", "camera");
+        assertThat(first.items()).hasSize(256);
+        clearInvocations(control);
+        assertThatThrownBy(() -> service.browse("bob", "camera", first.nextCursor())).isInstanceOf(ImportProblem.class);
+        assertThatThrownBy(() -> service.browse("alice", "wrong", first.nextCursor())).isInstanceOf(ImportProblem.class);
+        verifyNoInteractions(control);
+        when(device.originalSourceIdentity()).thenReturn("different");
+        assertThatThrownBy(() -> service.browse("alice", "camera", first.nextCursor())).hasMessage("SOURCE_CHANGED");
+        verify(device, never()).listOriginals(cursor);
+        when(device.originalSourceIdentity()).thenReturn("camera-a");
+        var next = service.browse("alice", "camera", first.nextCursor());
+        assertThat(next.nextCursor()).isNull();
+        var id = service.start("alice", "camera", next.items().getFirst().id()).id();
+        await(id, "VERIFIED", "FAILED");
+        assertThat(Files.readAllBytes(service.original("alice", id))).isEqualTo(bytes);
+    }
+
     @Test void importsExactOriginalAndDeduplicatesAcrossRestartEvenWhenBackupIsOffline() throws Exception {
         UUID id = submit();
         var primary = await(id, "VERIFIED", "FAILED");

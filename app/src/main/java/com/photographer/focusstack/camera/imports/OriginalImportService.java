@@ -39,16 +39,18 @@ public final class OriginalImportService implements AutoCloseable {
             new ArrayBlockingQueue<>(MAX_ACTIVE), Thread.ofPlatform().daemon().name("original-import-", 0).factory());
     private final Map<UUID, Job> jobs = new LinkedHashMap<>();
     private final LinkedHashMap<UUID, Selection> selections = new LinkedHashMap<>();
+    private final LinkedHashMap<UUID, Continuation> continuations = new LinkedHashMap<>();
     private final Set<Thread> cameraUsers = new HashSet<>();
     private OriginalStore store;
     private boolean stopping;
     private boolean journalFailed;
 
     public record Listing(UUID id, String card, String folder, String name, Long size) {}
-    public record Browse(List<Listing> items, boolean truncated) {}
+    public record Browse(List<Listing> items, boolean truncated, UUID nextCursor) {}
     public record Status(UUID id, String camera, String name, String state, long bytes, Long total,
                          String sha256, boolean duplicate, String backup, String error, int attempts, long created) {}
     private record Selection(String owner, String camera, String source, Item item, long expires) {}
+    private record Continuation(String owner, String camera, String source, OriginalMediaProvider.Cursor cursor, long expires) {}
     private record CameraCatalog(String identity, OriginalMediaProvider.Catalog catalog) {}
 
     /** Private journal schema. Never serialized as an API response. */
@@ -124,8 +126,22 @@ public final class OriginalImportService implements AutoCloseable {
     }
 
     public Browse browse(String owner, String camera) {
-        ready();
-        var listing = camera(camera, provider -> new CameraCatalog(provider.originalSourceIdentity(), provider.listOriginals()));
+        return browse(owner, camera, null);
+    }
+
+    public Browse browse(String owner, String camera, UUID after) {
+        Continuation continuation;
+        synchronized (this) {
+            ready();
+            continuation = after == null ? null : continuations.get(after);
+            if (after != null && (continuation == null || !owner.equals(continuation.owner)
+                    || !camera.equals(continuation.camera) || continuation.expires <= System.currentTimeMillis())) throw missing();
+        }
+        var listing = camera(camera, provider -> {
+            String source = provider.originalSourceIdentity();
+            if (continuation != null && !Objects.equals(source, continuation.source)) throw problem(CONFLICT, "SOURCE_CHANGED");
+            return new CameraCatalog(source, continuation == null ? provider.listOriginals() : provider.listOriginals(continuation.cursor));
+        });
         var catalog = listing.catalog();
         synchronized (this) {
             ready();
@@ -139,7 +155,15 @@ public final class OriginalImportService implements AutoCloseable {
                 selections.put(id, new Selection(owner, camera, listing.identity(), item, now + 600_000));
                 result.add(new Listing(id, item.card(), item.folder(), item.name(), item.size()));
             }
-            return new Browse(result, catalog.truncated());
+            continuations.values().removeIf(c -> c.expires <= now);
+            if (after != null) continuations.remove(after);
+            UUID next = null;
+            if (catalog.next() != null) {
+                while (continuations.size() >= 32) continuations.pollFirstEntry();
+                next = UUID.randomUUID();
+                continuations.put(next, new Continuation(owner, camera, listing.identity(), catalog.next(), now + 600_000));
+            }
+            return new Browse(result, catalog.truncated(), next);
         }
     }
 
@@ -327,6 +351,7 @@ public final class OriginalImportService implements AutoCloseable {
         if (!valid(inspected) || !sameSource(job.item, inspected) || inspected.size() == null
                 || inspected.size() < 1 || inspected.size() > MAX_BYTES) throw integrity();
         synchronized (this) {
+            checkRunning(job);
             job.item = inspected;
             job.total = inspected.size();
             save(job);
@@ -405,11 +430,16 @@ public final class OriginalImportService implements AutoCloseable {
     }
 
     private void save(Job job) {
+        // Cancellation and shutdown interrupt the worker under this monitor. Once the state
+        // transition is chosen, a pending transport interruption must not abort its journal write.
+        boolean interrupted = Thread.interrupted();
         try {
             store.save(job);
         } catch (IOException e) {
             journalFailed = true;
             throw problem(SERVICE_UNAVAILABLE, "STORE_UNAVAILABLE");
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 

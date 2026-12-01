@@ -32,7 +32,8 @@ class CameraBackendFactoryLifecycleTest {
     @Test
     void usbProfilesReuseTheFirstDeviceUntilEvictionOrShutdown() {
         var factory = factory(emptyRegistry(), mock(CcapiRestTemplateFactory.class));
-        var camera = mock(com.photographer.ptp.session.PtpCamera.class);
+        var camera = mock(com.photographer.ptp.session.PtpCamera.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+        when(camera.getSession().getTransport().isOpen()).thenReturn(true);
         var backend = new com.photographer.ptp.backend.PtpCameraBackend(camera);
         var first = new CameraProfile("a","A","canon-usb",null,1,1,0.1);
         var alias = new CameraProfile("b","B","canon-usb",null,1,1,0.1);

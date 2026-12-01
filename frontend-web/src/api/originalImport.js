@@ -6,8 +6,9 @@ const jobPath = (id) => `/imports/${encodeURIComponent(id)}`;
 export function history(signal) {
   return request('/imports', { signal });
 }
-export function browse(camera, signal) {
-  return request(`${cameraPath(camera)}/originals`, { signal });
+export function browse(camera, signal, cursor) {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+  return request(`${cameraPath(camera)}/originals${query}`, { signal });
 }
 export function start(camera, itemId, signal) {
   return request(`${cameraPath(camera)}/imports`, {

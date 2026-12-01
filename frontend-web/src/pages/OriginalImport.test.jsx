@@ -43,3 +43,16 @@ it('imports only a server-issued selection and identifies a truncated catalog', 
   expect(api.start).toHaveBeenCalledWith('p', 'token', expect.anything());
   expect(screen.getByText(/scan limit/i)).toBeVisible();
 });
+
+it('requests the next camera page using the opaque continuation before selecting a later original', async () => {
+  api.history.mockResolvedValue([]);
+  api.browse.mockResolvedValueOnce({ items: [], nextCursor: 'opaque' })
+    .mockResolvedValueOnce({ items: [{ id: 'later', card: 'sd', folder: '101', name: '257.CR3' }], nextCursor: null });
+  api.start.mockResolvedValue({});
+  render(<MemoryRouter><OriginalImport cameraId="p" /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: /browse card/i }));
+  fireEvent.click(await screen.findByRole('button', { name: /next camera page/i }));
+  expect(api.browse).toHaveBeenLastCalledWith('p', expect.anything(), 'opaque');
+  fireEvent.click(await screen.findByRole('button', { name: 'Import 257.CR3' }));
+  expect(api.start).toHaveBeenCalledWith('p', 'later', expect.anything());
+});

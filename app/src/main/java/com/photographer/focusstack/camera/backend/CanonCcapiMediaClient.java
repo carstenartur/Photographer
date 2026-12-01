@@ -146,6 +146,85 @@ final class CanonCcapiMediaClient {
                 List.copyOf(references.values()), totalAvailable, truncated);
     }
 
+    /** Snapshot card/directory names once; page counts and object lists are fetched on demand. */
+    private static final class ContentsCursor implements OriginalMediaProvider.Cursor {
+        final List<String> cards;
+        int card;
+        List<String> folders;
+        int folder, page = 1, pages, offset;
+
+        ContentsCursor(List<String> cards) { this.cards = cards; }
+        ContentsCursor(ContentsCursor original) {
+            cards = original.cards;
+            card = original.card;
+            folders = original.folders;
+            folder = original.folder;
+            page = original.page;
+            pages = original.pages;
+            offset = original.offset;
+        }
+
+        void nextFolder() {
+            folder++;
+            page = 1;
+            pages = offset = 0;
+            if (folder >= folders.size()) nextCard();
+        }
+
+        void nextCard() {
+            card++;
+            folder = 0;
+            folders = null;
+        }
+    }
+
+    OriginalMediaProvider.Catalog listOriginals(OriginalMediaProvider.Cursor after) {
+        String contents = CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId);
+        ContentsCursor cursor = after == null ? new ContentsCursor(listPaths(contents))
+                : new ContentsCursor((ContentsCursor) after);
+        if (cursor.cards.size() > 32) throw rejected(null);
+        var items = new ArrayList<OriginalMediaProvider.Item>();
+        // Empty directories/cards may span calls. Each returned cursor always advances.
+        for (int step = 0; step < 8 && cursor.card < cursor.cards.size() && items.isEmpty(); step++) {
+            String card = cursor.cards.get(cursor.card);
+            requireDescendant(contents, card);
+            if (cursor.folders == null) cursor.folders = listPaths(resolveCameraValue(card).toString());
+            if (cursor.folders.isEmpty()) {
+                cursor.nextCard();
+                continue;
+            }
+            String folder = cursor.folders.get(cursor.folder);
+            requireDescendant(card, folder);
+            if (cursor.pages == 0) {
+                DirectoryQuery count = count(folder, "all");
+                cursor.pages = Math.max(count.pageNumber(), count.contentsNumber() > 0 ? 1 : 0);
+                if (cursor.pages == 0) {
+                    cursor.nextFolder();
+                    continue;
+                }
+            }
+            List<String> values = listPaths(queryUrl(folder, "all", "list", cursor.page));
+            int end = Math.min(values.size(), cursor.offset + OriginalMediaProvider.MAX_ITEMS);
+            for (int i = cursor.offset; i < end; i++) {
+                String value = values.get(i);
+                requireDescendant(folder, value);
+                String path = resolveCameraValue(value).getPath();
+                if (!MEDIA_PATH_PATTERN.matcher(path).matches()) throw rejected(null);
+                CameraMediaReference ref = reference(value);
+                String cardPath = resolveCameraValue(card).getPath().replaceFirst("/+$", "");
+                items.add(new OriginalMediaProvider.Item(ref.relativePath(), ref.storage(),
+                        path.substring(cardPath.length() + 1, path.lastIndexOf('/')), ref.fileName(), null, ""));
+            }
+            cursor.offset = end;
+            if (end == values.size()) {
+                cursor.offset = 0;
+                if (cursor.page == cursor.pages) cursor.nextFolder();
+                else cursor.page++;
+            }
+        }
+        return new OriginalMediaProvider.Catalog(items, false, cursor.card < cursor.cards.size() ? cursor : null);
+    }
+
     CameraMediaProvider.MediaChunk downloadMedia(
             CameraMediaReference reference,
             long offset,
