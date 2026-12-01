@@ -5,6 +5,7 @@ import com.photographer.focusstack.capture.CaptureRecipe;
 import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
 import com.photographer.focusstack.common.camera.ExposureCompensationState;
 import com.photographer.focusstack.common.camera.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.*;
@@ -16,6 +17,7 @@ import java.security.Principal;
 import java.util.List;
 
 @RestController
+@Tag(name = "Capture recipes", description = "Saved owner-scoped capture sequences, durable history and original downloads")
 @RequestMapping("/api/v1/capture-recipes")
 public final class CaptureRecipeController {
     private final CaptureRecipeService service;
@@ -30,45 +32,53 @@ public final class CaptureRecipeController {
     public record Capabilities(boolean focus, ExposureCompensationState exposure, String exposureStatus) { }
 
     @GetMapping
+    @io.swagger.v3.oas.annotations.Operation(summary = "List the current user's saved capture recipes")
     public List<CaptureRecipeService.SavedRecipe> definitions(Principal principal) {
         return service.listRecipes(principal.getName());
     }
 
     @PostMapping
+    @io.swagger.v3.oas.annotations.Operation(summary = "Save a recipe without releasing the shutter")
     @ResponseStatus(HttpStatus.CREATED)
     public CaptureRecipeService.SavedRecipe save(Principal principal, @RequestBody CaptureRecipe recipe) {
         return service.save(principal.getName(), recipe);
     }
 
     @DeleteMapping("/{id}")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Delete an owned recipe definition")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(Principal principal, @PathVariable String id) {
         service.deleteRecipe(principal.getName(), id);
     }
 
     @PostMapping("/{id}/runs")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Start a bounded recipe under exclusive camera ownership")
     @ResponseStatus(HttpStatus.ACCEPTED)
     public CaptureRecipeService.RunView start(Principal principal, @PathVariable String id, @RequestBody Start request) {
         return service.start(principal.getName(), id, request.cameraId());
     }
 
     @GetMapping("/runs")
+    @io.swagger.v3.oas.annotations.Operation(summary = "List the current user's recent recipe runs")
     public List<CaptureRecipeService.RunView> history(Principal principal) {
         return service.listRuns(principal.getName());
     }
 
     @GetMapping("/runs/{id}")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Inspect recipe progress and retained original membership")
     public CaptureRecipeService.RunView status(Principal principal, @PathVariable String id) {
         return service.get(principal.getName(), id);
     }
 
     @PostMapping("/runs/{id}/cancel")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Cancel a recipe cooperatively and restore its original exposure")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(Principal principal, @PathVariable String id) {
         service.cancel(principal.getName(), id);
     }
 
     @GetMapping("/runs/{id}/frames/{frameId}/original")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Download a recipe capture's unchanged original")
     public ResponseEntity<Resource> original(Principal principal, @PathVariable String id, @PathVariable String frameId) {
         var original = service.original(principal.getName(), id, frameId);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)
@@ -78,6 +88,7 @@ public final class CaptureRecipeController {
     }
 
     @GetMapping("/capabilities/{cameraId}")
+    @io.swagger.v3.oas.annotations.Operation(summary = "Inspect current supported exposure values and relative focus control")
     public Capabilities capabilities(@PathVariable String cameraId) {
         return cameras.withBackend(cameraId, backend -> {
             boolean focus = backend.supports(Operation.FOCUS_CONTROL);

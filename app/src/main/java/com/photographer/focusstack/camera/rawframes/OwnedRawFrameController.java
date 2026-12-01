@@ -5,6 +5,8 @@ import com.photographer.focusstack.camera.imports.OriginalImportService;
 import com.photographer.focusstack.camera.recipes.CaptureRecipeService;
 import com.photographer.focusstack.camera.service.FrameDataStore;
 import jakarta.servlet.http.HttpServletResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,6 +19,7 @@ import java.util.UUID;
 
 /** Owner-checked adapters for originals which are not members of a stack job. */
 @RestController
+@Tag(name = "Owned RAW frames", description = "RAW inspection of the current user's imported and recipe originals")
 @RequestMapping({"/api/v1/imports/{importId}/raw-frames",
         "/api/v1/capture-recipes/runs/{runId}/frames/{frameId}/raw-frames"})
 public final class OwnedRawFrameController {
@@ -42,11 +45,13 @@ public final class OwnedRawFrameController {
     }
 
     @GetMapping
+    @Operation(summary = "List addressable sensors in an owned retained original")
     public JobRawFrames.Catalog describe(Principal principal, @PathVariable Map<String, String> path) {
         return frames.describe(original(principal, path));
     }
 
     @GetMapping("/samples")
+    @Operation(summary = "Read a bounded page of selected sensor sample descriptors")
     public List<JobRawFrames.Sample> samples(Principal principal, @PathVariable Map<String, String> path,
                                             @RequestParam int track, @RequestParam(defaultValue = "0") int start,
                                             @RequestParam(defaultValue = "8") int limit) {
@@ -54,6 +59,7 @@ public final class OwnedRawFrameController {
     }
 
     @GetMapping(value = "/{index}/preview", produces = MediaType.IMAGE_JPEG_VALUE)
+    @Operation(summary = "Develop a selected owned RAW frame for display")
     public ResponseEntity<byte[]> preview(Principal principal, @PathVariable Map<String, String> path,
                                           @PathVariable int index, @RequestParam int track,
                                           @RequestParam(defaultValue = "960") int size) {
@@ -62,6 +68,7 @@ public final class OwnedRawFrameController {
     }
 
     @GetMapping("/export")
+    @Operation(summary = "Export a selected owned frame or bounded range in an eligible output format")
     public void export(Principal principal, @PathVariable Map<String, String> path, @RequestParam int track,
                        @RequestParam int first, @RequestParam int last, @RequestParam String format,
                        HttpServletResponse response) {
