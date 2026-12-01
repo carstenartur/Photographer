@@ -176,6 +176,7 @@ function Workspace({ camera }) {
             {job.state === 'VERIFIED' && <>
               <button disabled={Boolean(busy)} onClick={() => download(job)}>Download original</button>
               {/\.cr3$/i.test(job.name) && <button disabled={Boolean(busy)} onClick={() => showPreview(job)}>Embedded JPEG preview</button>}
+              {/\.cr3$/i.test(job.name) && <Link to={`/imports/${encodeURIComponent(job.id)}/raw`}>Inspect RAW frames</Link>}
             </>}
             {job.backup === 'FAILED' && <button disabled={Boolean(busy)} onClick={() => change(job, 'backup-retry')}>Retry backup</button>}
             {['FAILED', 'CANCELLED'].includes(job.state) && job.attempts < 3 &&

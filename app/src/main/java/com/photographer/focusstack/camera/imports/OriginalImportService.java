@@ -26,7 +26,8 @@ import static org.springframework.http.HttpStatus.*;
 
 /** Durable, single-writer queue for camera originals. Camera and backup ownership are independent. */
 @Service
-public final class OriginalImportService implements AutoCloseable {
+public final class OriginalImportService implements AutoCloseable,
+        com.photographer.focusstack.camera.session.CameraShutdownParticipant {
     static final int CHUNK = OriginalMediaProvider.MAX_CHUNK;
     static final int MAX_HISTORY = 4096;
     private static final long MAX_BYTES = 1L << 30;

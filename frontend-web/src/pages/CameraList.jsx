@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   getAllCameras,
   createCamera,
@@ -156,6 +156,10 @@ function CameraCard({ cam, onEdit, onDelete, runCameraRequest }) {
       {/* ── Actions ── */}
       <div className="cam-card-actions">
         <span className="cam-type-badge">{cam.backendType}</span>
+        <Link className="btn btn-small" to={`/cameras/${encodeURIComponent(cam.id)}/live-view`}>Live view &amp; OBS</Link>
+        <Link className="btn btn-small" to={`/cameras/${encodeURIComponent(cam.id)}/imports`}>Import originals</Link>
+        <Link className="btn btn-small" to={`/capture-recipes?camera=${encodeURIComponent(cam.id)}`}>Recipes</Link>
+        <Link className="btn btn-small" to={`/cameras/${encodeURIComponent(cam.id)}/diagnostics`}>Capabilities</Link>
         <button className="btn btn-small" onClick={() => onEdit(cam)}>Edit</button>
         <button className="btn btn-small btn-danger" onClick={() => onDelete(cam.id)}>
           Delete

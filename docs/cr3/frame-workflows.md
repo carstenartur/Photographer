@@ -2,6 +2,8 @@
 
 Open a completed job in the gallery and select a capture. Its RAW frame browser shows the available sensor tracks and five frame thumbnails at a time. Choose a frame for a larger preview. The gallery numbers frames from one, while API, CLI and filename sample indices start at zero. Select an ending frame to download a ZIP of up to 16 consecutive samples. A single selection downloads directly. The browser remembers the last viewed track and frame for each capture in the current tab.
 
+The same **Inspect RAW frames** view is available beside a verified original in **Original import**, and beside CR3 captures in a **Capture recipes** run. These routes work from the retained local original without reconnecting the camera. An unsupported decoder layout does not prevent downloading the original file.
+
 | Output | Data |
 | --- | --- |
 | Native TIFF | Single-band unsigned 16-bit mosaic with original sensor codes and optical black margins. Available for supported primary and additional layouts. |
@@ -31,6 +33,8 @@ In ImageJ/Fiji, choose **File → Import → CR3 Burst Sequence…**, select the
 ImageIO exposes primary samples as image indices. Existing explicit preview reads for JPEG-only files still use image zero. Secondary samples are available through `CanonCr3ImageReader.readSecondarySensor(track, sample)`. Core `selectFrame(i)` returns a view borrowing the owner's open input. Use one reader/decoder per concurrent caller. Only the original first-frame path supplies capture metadata, CTMD calibration and embedded JPEGs. No validated association exists for nonzero-frame metadata. Timing values describe the media timeline in track ticks.
 
 Authenticated gallery endpoints are below `/api/v1/jobs/{id}/frames/{frameId}/raw-frames`. GET the base for a track catalog, `/samples?track=T&start=I&limit=N` for up to 32 sample offsets, sizes and timestamps, `/{index}/preview?track=T&size=960` for an indexed preview, and `/export?track=T&first=I&last=J&format=TIFF` for a file or ZIP. The job must contain the stored frame. No endpoint accepts a server file path. Web exports cap each request at 512 MiB estimated and delivered output, 16 samples and 100 million sensor pixels per decoded frame. Configured application decode budgets can impose smaller limits.
+
+Imported and recipe originals expose the same operations at `/api/v1/imports/{id}/raw-frames` and `/api/v1/capture-recipes/runs/{runId}/frames/{frameId}/raw-frames`. These adapters verify the current user's ownership and, for recipes, frame membership before opening the source.
 
 Web requests reserve shared processing capacity before opening or inspecting the file. Table-only inspection and CRX copying require 1 MiB and cap each source at 1,024 boxes and 4,096 samples. They skip cover images, CTBO and capture metadata. Catalogs request an 8 MiB reservation for calibration when available. Previews and developed exports release the table-only preflight before requesting one combined reservation for metadata and pixels. An oversized optional capture metadata block disables calibration. The standalone reader retains its larger sample-table limit.
 

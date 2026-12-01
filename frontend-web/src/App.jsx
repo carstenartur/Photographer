@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import { Routes, Route, useLocation } from 'react-router-dom';
 import AuthProvider from './components/AuthContext';
 import { useAuth } from './components/useAuth';
 import LoginPage from './pages/LoginPage';
@@ -11,6 +11,12 @@ import StatusBar from './components/StatusBar';
 // the first paint is fast for unauthenticated users.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const CameraList = lazy(() => import('./pages/CameraList'));
+const CameraLiveView = lazy(() => import('./pages/CameraLiveView'));
+const CameraDiagnostics = lazy(() => import('./pages/CameraDiagnostics'));
+const OriginalImport = lazy(() => import('./pages/OriginalImport'));
+const CaptureRecipes = lazy(() => import('./pages/CaptureRecipes'));
+const ObsSource = lazy(() => import('./pages/ObsSource'));
+const RawOriginal = lazy(() => import('./pages/RawOriginal'));
 const JobList = lazy(() => import('./pages/JobList'));
 const JobDetail = lazy(() => import('./pages/JobDetail'));
 const StackGallery = lazy(() => import('./pages/StackGallery'));
@@ -37,6 +43,13 @@ function AuthenticatedApp() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/cameras" element={<CameraList />} />
+              <Route path="/cameras/:id/live-view" element={<CameraLiveView />} />
+              <Route path="/cameras/:id/diagnostics" element={<CameraDiagnostics />} />
+              <Route path="/cameras/:cameraId/imports" element={<OriginalImport />} />
+              <Route path="/imports" element={<OriginalImport />} />
+              <Route path="/imports/:id/raw" element={<RawOriginal />} />
+              <Route path="/capture-recipes" element={<CaptureRecipes />} />
+              <Route path="/capture-recipes/runs/:runId/frames/:frameId" element={<RawOriginal />} />
               <Route path="/jobs" element={<JobList />} />
               <Route path="/jobs/:id" element={<JobDetail />} />
               <Route path="/gallery" element={<StackGallery />} />
@@ -66,6 +79,12 @@ function AppShell() {
 }
 
 export default function App() {
+  const location = useLocation();
+  if (location.pathname === '/obs') {
+    return <ErrorBoundary><Suspense fallback={<div className="loading">Connecting…</div>}>
+      <ObsSource />
+    </Suspense></ErrorBoundary>;
+  }
   return (
     <AuthProvider>
       <AppShell />

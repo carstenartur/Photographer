@@ -16,6 +16,7 @@ Photographer is a multi-module Java 25 / Spring Boot 4 application with a React 
 | Handle secrets, backups, generated evidence or recovery | [Operations, secrets and recovery](operations.md) |
 | Use the REST API | [REST API reference](../api.md) |
 | Configure a camera | [Camera setup](../camera-setup.md) |
+| Use local originals, preview and capture workflows | [Original import](../original-import.md) · [Guided preview and OBS](../guided-preview.md) · [Capture recipes](../capture-recipes.md) · [RAW frames](../cr3/frame-workflows.md) |
 | Work on Canon CCAPI session ownership | [CCAPI session ownership](../ccapi-session-ownership.md) |
 | Use or develop CR3/CRX functionality | [CR3 / CRX Manual](../cr3/index.md) · [CR3 and CRX format reference](../cr3/format.md) |
 | Inspect the current RAW research boundary | [CR3 current state](../cr3/current-state.md) and [results](../cr3/reports/index.md) |

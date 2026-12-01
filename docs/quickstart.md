@@ -2,6 +2,16 @@
 
 The web application serves the camera controls and capture jobs on port 8080. Docker Compose builds the UI and backend and stores profiles and jobs in PostgreSQL. A mock camera lets you try the workflow before connecting hardware. To open an existing CR3 file directly, see [Java ImageIO](cr3/imageio.md) or [Fiji](cr3/fiji-update-site.md).
 
+## Run the portable local application
+
+A packaged application needs Java 25 or newer, without Maven, Node.js or Docker. A normal Maven `package` also produces `app/target/focusstack-portable.zip`, containing the executable JAR and launchers. Extract it into a writable directory. Use `bash photographer.sh` on Linux/macOS or `.\photographer.ps1` in Windows PowerShell. The launchers ask for the local admin password without echoing it, select the persistent `local` profile and bind to `127.0.0.1`.
+
+Open [127.0.0.1:8080](http://127.0.0.1:8080). Profiles, jobs, frames, recipe history, imported originals, astro captures and local bird captures persist in the adjacent `data` directory. Keep that whole directory when upgrading; do not replace it with a fresh archive. Set `PHOTOGRAPHER_DATA_DIR` to choose another location. If using a separately downloaded [release JAR](https://github.com/carstenartur/Photographer/releases), place it beside the [launchers](../scripts/local/README.txt) or set `PHOTOGRAPHER_JAR`. Reuse the existing admin account's password after the first start.
+
+The portable scripts do not alter OS USB drivers, permissions or PowerShell execution policy. Native USB support and physical model/firmware verification are distinct from running the web application. The Java backend must be able to reach the camera; opening its UI on a phone does not turn the phone into the camera backend.
+
+After adding a camera, its card links to [original import and independent backup](original-import.md), [guided live view and OBS](guided-preview.md), [capture recipes](capture-recipes.md) and current capability diagnostics. [RAW frame workflows](cr3/frame-workflows.md) are available from imports, recipe captures, the gallery, CLI, ImageIO and ImageJ. See the [feature coverage and qualification](local-camera-independence.md).
+
 ## Start with Docker Compose
 
 Install Git, Docker and Docker Compose v2. Run from a shell:
@@ -58,5 +68,5 @@ Open [localhost:8080](http://localhost:8080) and follow the same capture steps. 
 |---|---|
 | Compose asks for `FOCUSSTACK_SECURITY_ADMIN_PASSWORD` | Check that the file is named `.env` in the repository root and contains your value. The app also rejects blank passwords, `focusstack` and `changeme`. |
 | No dashboard on port 8080 | Check `docker compose ps` and `docker compose logs focusstack`. If the port is occupied, set a free `APP_PORT` in `.env` and run `docker compose up -d` again. |
-| A local job disappears after restarting Java | The default H2 database runs in memory. Use Compose with its PostgreSQL volume for persistent profiles and jobs. |
+| A local job disappears after restarting Java | The default development H2 database runs in memory. Use the portable launcher's `local` profile and retain its data directory, or use Compose with its PostgreSQL volume. |
 | A physical camera has no live view | Check connectivity from the backend host and whether the camera advertises live view in its current mode. See [camera capabilities](ccapi-capabilities.md). |

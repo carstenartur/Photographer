@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { getAllJobs } from '../api/jobApi';
 import { apiUrl, authenticatedFetch, requestBlob } from '../api/auth';
+import RawFrameBrowser from '../components/RawFrameBrowser';
 
 const ANALYSIS_BASE = (import.meta.env.VITE_ANALYSIS_URL || '').replace(/\/$/, '');
 
 export default function StackGallery() {
   const [completedJobs, setCompletedJobs] = useState([]);
+  const [rawJob, setRawJob] = useState(null);
+  const [selectedCaptureId, setSelectedCaptureId] = useState('');
   const [error, setError]                 = useState(null);
   const [selectedJob, setSelectedJob]     = useState(null);
   const [mergedImage, setMergedImage]     = useState(null); // object URL of merged PNG
@@ -214,6 +217,10 @@ export default function StackGallery() {
               </p>
 
               <div className="card-actions">
+                <button className="btn btn-small" disabled={!job.frames?.length}
+                  onClick={() => { setRawJob(job); setSelectedCaptureId(job.frames[0]); }}>
+                  Inspect RAW frames
+                </button>
                 <button
                   className="btn btn-primary btn-small"
                   onClick={() => handleMergeStack(job)}
@@ -234,6 +241,15 @@ export default function StackGallery() {
           ))}
         </div>
       )}
+
+      {rawJob && <section className="form-card">
+        <h2>RAW frames · Job {rawJob.id.substring(0, 8)}</h2>
+        <label>Captured file<select value={selectedCaptureId} onChange={(event) => setSelectedCaptureId(event.target.value)}>
+          {(rawJob.frames || []).map((id, index) => <option value={id} key={id}>Capture {index + 1}</option>)}
+        </select></label>
+        <RawFrameBrowser key={`${rawJob.id}/${selectedCaptureId}`} jobId={rawJob.id} frameId={selectedCaptureId} />
+        <button className="btn" onClick={() => setRawJob(null)}>Close RAW frames</button>
+      </section>}
 
       {/* Before / After comparison panel */}
       {selectedJob && mergedImage && (
