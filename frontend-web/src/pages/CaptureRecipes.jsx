@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getAllCameras } from '../api/cameraApi';
 import {
   getCaptureRecipes, saveCaptureRecipe, deleteCaptureRecipe, startCaptureRecipe,
@@ -23,6 +23,9 @@ export default function CaptureRecipes() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const hasRunning = runs.some((run) => run.status === 'RUNNING');
+  const currentCapabilities = capabilities?.cameraId === cameraId ? capabilities : null;
+  const supportedOffsets = currentCapabilities?.exposureStatus === 'AVAILABLE'
+    ? currentCapabilities.exposure.supportedEv.map((ev) => ev - currentCapabilities.exposure.currentEv) : [];
 
   useEffect(() => {
     const abort = new AbortController();
@@ -104,15 +107,16 @@ export default function CaptureRecipes() {
       <label>Camera<select value={cameraId} onChange={(event) => { setCameraId(event.target.value); setCapabilities(null); }}>
         <option value="">Select a camera</option>{cameras.map((camera) => <option key={camera.id} value={camera.id}>{camera.name}</option>)}
       </select></label>
-      <button className="btn" disabled={!cameraId || busy} onClick={() => action(async () => setCapabilities(await getRecipeCapabilities(cameraId)))}>Check camera capabilities</button>
-      {capabilities && <p role="status">Exposure: {capabilities.exposureStatus === 'AVAILABLE'
-        ? `available, current ${capabilities.exposure.currentEv} EV; supported ${capabilities.exposure.supportedEv.map((ev) => Number(ev.toFixed(3))).join(', ')}`
-        : 'unavailable for this camera or mode; use zero EV offsets for ordinary captures'}. Relative focus: {capabilities.focus ? 'available' : 'unavailable'}.</p>}
+      <button className="btn" disabled={!cameraId || busy} onClick={() => action(async () => setCapabilities({ ...await getRecipeCapabilities(cameraId), cameraId }))}>Check camera capabilities</button>
+      {currentCapabilities && <p role="status">Exposure: {currentCapabilities.exposureStatus === 'AVAILABLE'
+        ? `available, current ${currentCapabilities.exposure.currentEv} EV; supported ${currentCapabilities.exposure.supportedEv.join(', ')}`
+        : 'unavailable for this camera or mode; use zero EV offsets for ordinary captures'}. Relative focus: {currentCapabilities.focus ? 'available' : 'unavailable'}.</p>}
       <p className="muted">Close live preview and deactivate OBS sources before running a recipe. Exposure compensation requires a supported automatic exposure mode (Canon CCAPI: P, Av or Tv).</p>
     </section>
 
     <form className="form-card" onSubmit={save}>
       <h2>Compose a recipe</h2>
+      <datalist id="supported-exposure-offsets">{supportedOffsets.map((ev) => <option key={ev} value={String(ev)} />)}</datalist>
       <div className="recipe-fields">
         <label>Recipe name<input required maxLength={80} value={form.name} onChange={(event) => field('name', event.target.value)} /></label>
         <label>Repeats<input type="number" min="1" max="1000" required value={form.repeats} onChange={(event) => field('repeats', Number(event.target.value))} /></label>
@@ -121,7 +125,7 @@ export default function CaptureRecipes() {
       </div>
       <div className="recipe-table"><table><thead><tr><th>Step</th><th>EV offset</th><th>Focus before capture</th><th>Settle (ms)</th><th>Actions</th></tr></thead><tbody>
         {form.steps.map((step, index) => <tr key={index}><td>{index + 1}</td>
-          <td><input aria-label={`EV offset ${index + 1}`} type="number" min="-10" max="10" step="any" value={step.evOffset} onChange={(event) => stepField(index, 'evOffset', event.target.value)} /></td>
+          <td><input aria-label={`EV offset ${index + 1}`} type="number" min="-10" max="10" step="any" list="supported-exposure-offsets" value={step.evOffset} onChange={(event) => stepField(index, 'evOffset', event.target.value)} /></td>
           <td><select aria-label={`Focus step ${index + 1}`} value={step.focusStep} onChange={(event) => stepField(index, 'focusStep', event.target.value)}>
             <option value="0">No movement</option>{[-3, -2, -1, 1, 2, 3].map((value) => <option key={value} value={value}>{value < 0 ? 'Near' : 'Far'} · {Math.abs(value)}</option>)}
           </select></td>
@@ -162,7 +166,9 @@ export default function CaptureRecipes() {
       {selected.frames.length === 0 && <p>No originals retained yet.</p>}
       <div className="recipe-table"><table><thead><tr><th>Frame</th><th>Camera file</th><th>EV offset</th><th>Size</th><th>Original</th></tr></thead><tbody>
         {selected.frames.map((frame) => <tr key={frame.id}><td>{frame.index + 1}</td><td>{frame.fileName}</td><td>{Number(frame.evOffset.toFixed(3))}</td><td>{(frame.bytes / 1024 / 1024).toFixed(2)} MiB</td>
-          <td><button className="btn" disabled={busy} onClick={() => download(frame)}>Download original {frame.fileName}</button></td></tr>)}
+          <td><button className="btn" disabled={busy} onClick={() => download(frame)}>Download original {frame.fileName}</button>{' '}
+            {/\.cr3$/i.test(frame.fileName) && <Link className="btn" to={`/capture-recipes/runs/${encodeURIComponent(selected.id)}/frames/${encodeURIComponent(frame.id)}`}>Inspect RAW frames</Link>}
+          </td></tr>)}
       </tbody></table></div>
     </section>}
   </div>;

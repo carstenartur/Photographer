@@ -8,6 +8,8 @@ Open **Capture recipes**, choose a camera profile and check its capabilities. Co
 
 EV offsets are relative to the camera's initial exposure compensation. For example, steps `-1, 0, +1`, two repeats and a `+1` EV ramp request offsets `-1, 0, +1`, then `0, +1, +2`. Every target must be in the camera-advertised set before execution moves the lens or takes a picture. Values are not rounded to the nearest supported setting.
 
+After checking capabilities, the EV input offers exact supported offsets. Use these suggestions for fractional stops; a shortened decimal such as `0.333` does not represent the camera's exact one-third-stop setting.
+
 The production CCAPI provider requires one exact advertised exposure endpoint with both GET and PUT, and an advertised readable mode endpoint reporting P, Av or Tv. It preserves Canon's advertised wire value, including fractional stops, and reads back the resulting compensation before capture. Other modes and USB compensation are currently unavailable in this provider; zero-offset recipes can still use their normal capture/focus functionality. The mock camera implements observable simulated exposure for repeatable software tests. No physical camera/firmware combination has been newly qualified by these tests.
 
 Focus steps are relative near/far commands with magnitude 1–3. They are not calibrated distances. The final focus position is retained. The repeat interval is a minimum start-to-start interval; a slow capture is completed without skipped steps. A settling delay follows setting changes. A run is bounded to 1,000 captures and six hours, with cancellation checked between camera operations and during waits.
@@ -20,7 +22,11 @@ Successful captures are immediately retained in the existing frame store, with b
 
 Definitions and run history are durable under `focusstack.recipes.root` (default `./data/recipes`); captured bytes use `focusstack.storage.images-dir`. Keep both directories. One process exclusively owns the recipe directory. After an unexpected restart, a running record becomes `INTERRUPTED` and is never resumed automatically: repeating a shutter release could create an unwanted extra exposure. Previously retained frames remain downloadable without a connected camera. Up to 1,000 definitions and 1,000 run records are retained; the history response shows the latest 100 runs and retrieves frame details on demand.
 
+A pending-frame journal bridges the separate original and run-manifest writes. Restart keeps a frame already referenced by its run and removes an unpublished frame left by an interrupted write. Existing committed captures are preserved. **Inspect RAW frames** opens the selected retained CR3 in the [RAW browser](cr3/frame-workflows.md).
+
 The existing HDR timelapse capture path now uses the same acknowledged EV transaction and stores returned camera bytes. Its HDR fusion and video processors are still deployment-dependent prototypes; a mock processor does not create a purported HDR result. Prefer Capture recipes for saved, owner-scoped sequences and original downloads.
+
+HDR merging is an explicit processor capability. A processor without it does not reread the saved originals. An available processor must fit its combined input into the 256 MiB merge-input limit.
 
 ## Local API triggers
 

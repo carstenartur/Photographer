@@ -2,6 +2,7 @@ package com.photographer.focusstack.camera.recipes;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.backend.CameraBackendTypes;
 import com.photographer.focusstack.camera.service.CameraProfileService;
 import com.photographer.focusstack.camera.service.FrameDataStore;
 import com.photographer.focusstack.camera.session.*;
@@ -39,7 +40,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Durable recipe definitions/history; each execution retains one camera lease. */
 @Service
-public final class CaptureRecipeService implements AutoCloseable {
+public final class CaptureRecipeService implements AutoCloseable, CameraShutdownParticipant {
     private static final int MAX_RECORDS = 1000;
     private static final int MAX_FRAME_BYTES = 128 * 1024 * 1024;
     private static final long MAX_RUN_BYTES = 4L * 1024 * 1024 * 1024;
@@ -69,6 +70,7 @@ public final class CaptureRecipeService implements AutoCloseable {
                             String startedAt, String status, String failureCode, List<FrameView> frames) { }
     public record RunView(String id, String cameraId, CaptureRecipe recipe, String startedAt,
                           String status, String failureCode, int completedFrames, List<FrameView> frames) { }
+    public record PendingFrame(String id, String runId) { }
     private record Active(AtomicBoolean cancelled, CameraBackend backend, CameraSessionLease lease) { }
 
     public CaptureRecipeService(CameraProfileService profiles, CameraBackendFactory backends,
@@ -85,6 +87,7 @@ public final class CaptureRecipeService implements AutoCloseable {
             ensurePrivateDirectory(root);
             ensurePrivateDirectory(root.resolve("definitions"));
             ensurePrivateDirectory(root.resolve("runs"));
+            ensurePrivateDirectory(root.resolve("pending"));
             lockChannel = FileChannel.open(root.resolve("owner.lock"), StandardOpenOption.CREATE,
                     StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
             lock = lockChannel.tryLock();
@@ -96,6 +99,16 @@ public final class CaptureRecipeService implements AutoCloseable {
                                 "INTERRUPTED", "APPLICATION_RESTARTED", List.copyOf(run.frames())) : run;
                 runs.put(restored.id(), restored);
                 if (restored != run) write("runs", restored.id(), restored);
+            }
+            for (PendingFrame pending : load("pending", PendingFrame.class)) {
+                if (!pending.id().matches("[a-f0-9-]{36}") || !pending.runId().matches("[a-f0-9-]{36}")) {
+                    throw new IOException("Invalid pending frame identity");
+                }
+                var run = runs.get(pending.runId());
+                if (run == null || run.frames().stream().noneMatch(frame -> frame.id().equals(pending.id()))) {
+                    frameStore.discard(pending.id());
+                }
+                Files.deleteIfExists(root.resolve("pending").resolve(pending.id() + ".json"));
             }
         } catch (IOException | RuntimeException failure) {
             try { if (lockChannel != null) lockChannel.close(); } catch (IOException ignored) { }
@@ -142,7 +155,11 @@ public final class CaptureRecipeService implements AutoCloseable {
         CameraSessionLease lease = null;
         try {
             var profile = profiles.getProfile(cameraId);
-            lease = identities.resolve(profile).map(key -> leases.acquire(new CameraLeaseRequest(
+            var identity = identities.resolve(profile);
+            if (identity.isEmpty() && !"folder".equals(CameraBackendTypes.canonical(profile.backendType()))) {
+                throw new UnsupportedOperationException("This camera backend has no physical ownership identity");
+            }
+            lease = identity.map(key -> leases.acquire(new CameraLeaseRequest(
                     key, CameraWorkflowType.CAPTURE_RECIPE, id, "recipe:" + id, Duration.ofHours(6))))
                     .orElseGet(CameraSessionLease::noop);
             var backend = backends.getBackend(profile);
@@ -151,6 +168,7 @@ public final class CaptureRecipeService implements AutoCloseable {
                     "RUNNING", null, List.of());
             synchronized (this) {
                 if (stopping.get()) throw busy("Recipe service is stopping");
+                if (runs.size() >= MAX_RECORDS) throw busy("Recipe history limit reached");
                 write("runs", id, run);
                 runs.put(id, run);
                 active.put(id, execution);
@@ -178,22 +196,18 @@ public final class CaptureRecipeService implements AutoCloseable {
         } catch (CancellationException cancelled) {
             status = ExposureRestoreException.occurred(cancelled) ? "FAILED" : "CANCELLED";
             if (status.equals("FAILED")) failureCode = "EXPOSURE_RESTORE_FAILED";
-        } catch (UnsupportedOperationException unavailable) {
-            status = "FAILED";
-            failureCode = "CAPABILITY_UNAVAILABLE";
-        } catch (IllegalArgumentException unsupported) {
-            status = "FAILED";
-            failureCode = "RECIPE_UNSUPPORTED";
         } catch (RuntimeException failure) {
             status = "FAILED";
             failureCode = ExposureRestoreException.occurred(failure)
-                    ? "EXPOSURE_RESTORE_FAILED" : "CAPTURE_OR_STORAGE_FAILED";
+                    ? "EXPOSURE_RESTORE_FAILED"
+                    : failure instanceof UnsupportedOperationException ? "CAPABILITY_UNAVAILABLE"
+                    : failure instanceof IllegalArgumentException ? "RECIPE_UNSUPPORTED" : "CAPTURE_OR_STORAGE_FAILED";
         } finally {
             try {
                 execution.backend().stopLiveView();
             } catch (RuntimeException cleanup) {
                 status = "FAILED";
-                failureCode = "CAMERA_CLEANUP_FAILED";
+                if (!"EXPOSURE_RESTORE_FAILED".equals(failureCode)) failureCode = "CAMERA_CLEANUP_FAILED";
             } finally {
                 execution.lease().close();
                 try { terminal(run.id(), status, failureCode); }
@@ -219,6 +233,9 @@ public final class CaptureRecipeService implements AutoCloseable {
                 channel.force(true);
             }
             String digest = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(data));
+            // Persist intent before the independently committed frame. On restart the manifest
+            // determines whether this frame was published or must be discarded.
+            write("pending", id, new PendingFrame(id, runId));
             frameStore.putFile(id, frame.capture().fileName(), temporary);
             var stored = frameStore.getOriginalFrame(id);
             if (stored == null || Files.size(stored.path()) != data.length) throw new IOException("Original was not retained");
@@ -229,6 +246,8 @@ public final class CaptureRecipeService implements AutoCloseable {
                     run.status(), run.failureCode(), List.copyOf(frames));
             write("runs", runId, updated);
             runs.put(runId, updated);
+            try { Files.deleteIfExists(root.resolve("pending").resolve(id + ".json")); }
+            catch (IOException ignored) { /* The startup reconciler can safely finish this. */ }
         } catch (IOException | java.security.NoSuchAlgorithmException failure) {
             throw new IllegalStateException("Captured original could not be retained", failure);
         } finally {
@@ -316,7 +335,11 @@ public final class CaptureRecipeService implements AutoCloseable {
         try (var files = Files.newDirectoryStream(root.resolve(folder), "*.json")) {
             for (Path file : files) {
                 if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 1_048_576
-                        || result.size() >= MAX_RECORDS) throw new IOException("Invalid recipe journal");
+                        // Recover the two worker slots from older concurrent admission, but
+                        // reject further starts until history is below the normal limit.
+                        || result.size() >= MAX_RECORDS + (folder.equals("runs") ? 2 : 0)) {
+                    throw new IOException("Invalid recipe journal");
+                }
                 try (var stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
                     result.add(json.readValue(stream, type));
                 }

@@ -69,6 +69,109 @@ class CaptureRecipeServiceTest {
         }
     }
 
+    @Test
+    void refusesAnUnmanagedPhysicalPluginBeforeOpeningItsBackend() {
+        var profiles = mock(CameraProfileService.class);
+        var factory = mock(CameraBackendFactory.class);
+        when(profiles.getProfile("plugin")).thenReturn(new CameraProfile(
+                "plugin", "Device", "hardware-plugin", "http://camera:8080", 10, 30, 0.1));
+        var frames = new FrameDataStore(directory.resolve("images").toString(), 1_000_000);
+        try (var service = service(profiles, factory, frames)) {
+            var recipe = service.save("alice", RECIPE);
+            assertThrows(UnsupportedOperationException.class, () -> service.start("alice", recipe.id(), "plugin"));
+            verifyNoInteractions(factory);
+        }
+    }
+
+    @Test
+    void restorationFailureSurvivesUnsupportedCaptureAndCleanupFailure() throws Exception {
+        var profiles = mock(CameraProfileService.class);
+        var factory = mock(CameraBackendFactory.class);
+        when(profiles.getProfile("cam")).thenReturn(PROFILE);
+        var camera = spy(new MockCameraBackend(0));
+        doThrow(new UnsupportedOperationException("Camera mode changed")).when(camera).capture();
+        doThrow(new IllegalStateException("Restore rejected")).when(camera).setExposureCompensation(0);
+        doThrow(new IllegalStateException("Cleanup rejected")).when(camera).stopLiveView();
+        when(factory.getBackend(PROFILE)).thenReturn(camera);
+        var frames = new FrameDataStore(directory.resolve("images").toString(), 1_000_000);
+        try (var service = service(profiles, factory, frames)) {
+            var recipe = new CaptureRecipe("One stop", List.of(new CaptureRecipe.Step(1, 0, 0)), 1, 0, 0, false);
+            var run = service.start("alice", service.save("alice", recipe).id(), "cam");
+            var finished = awaitTerminal(service, run.id());
+            assertEquals("FAILED", finished.status());
+            assertEquals("EXPOSURE_RESTORE_FAILED", finished.failureCode());
+        }
+    }
+
+    @Test
+    void concurrentStartsCannotPublishBeyondTheDurableHistoryLimit() throws Exception {
+        var profiles = mock(CameraProfileService.class);
+        var factory = mock(CameraBackendFactory.class);
+        var other = new CameraProfile("other", "Other", "canon-ccapi", "http://other:8080", 10, 30, 0.1);
+        when(profiles.getProfile("cam")).thenReturn(PROFILE);
+        when(profiles.getProfile("other")).thenReturn(other);
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        when(factory.getBackend(any())).thenAnswer(invocation -> {
+            barrier.await(5, java.util.concurrent.TimeUnit.SECONDS);
+            return new MockCameraBackend(0);
+        });
+        Path journals = Files.createDirectories(directory.resolve("recipes/runs"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (int i = 0; i < 999; i++) {
+            String id = java.util.UUID.randomUUID().toString();
+            json.writeValue(journals.resolve(id + ".json").toFile(), new CaptureRecipeService.RunRecord(
+                    id, "alice", "cam", RECIPE, "2026-12-01T12:00:00Z", "COMPLETED", null, List.of()));
+        }
+        var frames = new FrameDataStore(directory.resolve("images").toString(), 1_000_000);
+        try (var service = service(profiles, factory, frames);
+             var callers = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            String recipeId = service.save("alice", RECIPE).id();
+            java.util.function.Function<String, Boolean> start = camera -> {
+                try { service.start("alice", recipeId, camera); return true; }
+                catch (org.springframework.web.server.ResponseStatusException failure) {
+                    assertEquals(429, failure.getStatusCode().value());
+                    return false;
+                }
+            };
+            var first = callers.submit(() -> start.apply("cam"));
+            var second = callers.submit(() -> start.apply("other"));
+            assertNotEquals(first.get(10, java.util.concurrent.TimeUnit.SECONDS),
+                    second.get(10, java.util.concurrent.TimeUnit.SECONDS));
+        }
+        try (var files = Files.list(journals)) { assertEquals(1000, files.count()); }
+        try (var restored = service(profiles, factory, frames)) {
+            assertFalse(restored.listRuns("alice").isEmpty());
+        }
+    }
+
+    @Test
+    void reconcilesPendingOriginalsAfterCrashWithoutRemovingCommittedCaptures() throws Exception {
+        var profiles = mock(CameraProfileService.class);
+        var factory = mock(CameraBackendFactory.class);
+        var frames = new FrameDataStore(directory.resolve("images").toString(), 1_000_000);
+        String retained = java.util.UUID.randomUUID().toString();
+        String orphan = java.util.UUID.randomUUID().toString();
+        String run = java.util.UUID.randomUUID().toString();
+        frames.put(retained, "retained.CR3", new byte[]{1, 2, 3});
+        frames.put(orphan, "orphan.CR3", new byte[]{4, 5});
+        Path pending = Files.createDirectories(directory.resolve("recipes/pending"));
+        Path journals = Files.createDirectories(directory.resolve("recipes/runs"));
+        var json = new com.fasterxml.jackson.databind.ObjectMapper();
+        for (String id : List.of(retained, orphan)) {
+            json.writeValue(pending.resolve(id + ".json").toFile(), java.util.Map.of("id", id, "runId", run));
+        }
+        json.writeValue(journals.resolve(run + ".json").toFile(), new CaptureRecipeService.RunRecord(
+                run, "alice", "cam", RECIPE, "2026-12-01T12:00:00Z", "RUNNING", null,
+                List.of(new CaptureRecipeService.FrameView(retained, "retained.CR3", 3, "hash", 0, 0, 0, 0, null))));
+        try (var restored = service(profiles, factory, frames)) {
+            assertEquals("INTERRUPTED", restored.get("alice", run).status());
+            assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(restored.original("alice", run, retained).path()));
+            assertFalse(frames.contains(orphan));
+            try (var files = Files.list(pending)) { assertEquals(0, files.count()); }
+            verifyNoInteractions(profiles, factory);
+        }
+    }
+
     private CaptureRecipeService service(CameraProfileService profiles, CameraBackendFactory factory, FrameDataStore frames) {
         return new CaptureRecipeService(profiles, factory, new InMemoryCameraSessionLeaseManager(java.time.Duration.ofHours(6), 100),
                 new DefaultCameraLeaseIdentityProvider(true), frames, directory.resolve("recipes").toString());
