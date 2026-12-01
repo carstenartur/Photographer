@@ -29,6 +29,21 @@ import static org.mockito.Mockito.when;
 
 class CameraBackendFactoryLifecycleTest {
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "camera.local/ccapi, http://camera.local:8080/ccapi",
+            "camera.local:8088/ccapi, http://camera.local:8088/ccapi",
+            "[::1]/ccapi, http://[::1]:8080/ccapi"
+    })
+    void transportUsesTheSameImplicitPortAsTheLeaseForBareCameraLocations(String location, URI expected) {
+        var transport = mock(CcapiRestTemplateFactory.class);
+        var factory = factory(emptyRegistry(),transport);
+        var legacy = new CameraProfile("legacy","Legacy","ccapi",location,1,3,0);
+        when(transport.fingerprint(any(),any())).thenThrow(new IllegalStateException("stop before opening"));
+        assertThrows(IllegalStateException.class, () -> factory.getBackend(legacy));
+        verify(transport).fingerprint(legacy,expected);
+    }
+
     @Test void unregisteredTypeNeverResolvesACcapiTransport() {
         var transport = mock(CcapiRestTemplateFactory.class);
         var factory = factory(emptyRegistry(),transport);

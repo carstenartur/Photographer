@@ -231,11 +231,13 @@ public class CameraBackendFactory {
                     "Profile '" + profile.name() + "': host is required for canon-ccapi");
         }
         String trimmed = host.trim();
-        String value = trimmed.regionMatches(true, 0, "http://", 0, 7)
-                || trimmed.regionMatches(true, 0, "https://", 0, 8)
-                ? trimmed
-                : "http://" + trimmed + ":8080";
-        return CcapiRestTemplateFactory.normalizeBaseUri(URI.create(value));
+        boolean explicitScheme = trimmed.contains("://");
+        URI uri = URI.create(explicitScheme ? trimmed : "http://" + trimmed);
+        if (!explicitScheme && uri.getPort() < 0) {
+            // Apply the camera default to the authority, never to the path.
+            uri = org.springframework.web.util.UriComponentsBuilder.fromUri(uri).port(8080).build(true).toUri();
+        }
+        return CcapiRestTemplateFactory.normalizeBaseUri(uri);
     }
 
     private void closeSafely(String profileId, CachedBackend cachedBackend) {
