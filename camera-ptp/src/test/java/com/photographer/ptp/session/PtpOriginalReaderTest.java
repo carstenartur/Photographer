@@ -83,6 +83,49 @@ class PtpOriginalReaderTest {
         assertEquals(java.util.stream.IntStream.rangeClosed(1,258).boxed().toList(), inspected);
     }
 
+    @Test void boundedOriginalReadWaitsForInFlightEventTransaction() throws Exception {
+        var polling = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var starting = new java.util.concurrent.CountDownLatch(1);
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var transport = new MockPtpTransport() {
+            @Override public DataResponse executeReceiveData(PtpContainer request) {
+                if (request.code() == com.photographer.ptp.canon.CanonConstants.OC_EOS_GET_EVENT) {
+                    polling.countDown();
+                    try { release.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+                }
+                return super.executeReceiveData(request);
+            }
+            @Override public DataResponse executeReceiveBounded(PtpContainer request, int limit) {
+                entered.countDown();
+                assertEquals(PtpConstants.OP_GET_STORAGE_IDS, request.code());
+                return new DataResponse(ints(0), PtpContainer.createResponse(PtpConstants.RC_OK, request.transactionId()));
+            }
+        };
+        var device = new PtpDeviceInfo(0,0,0,"",0,new int[]{0x1004,0x1007,0x1008,0x101b},
+                null,null,null,null,"","","","");
+        transport.open();
+        var session = new PtpSession(transport);
+        var reader = new PtpOriginalReader(session, device);
+        var loop = new EventLoop(session);
+        loop.setCanonMode(true);
+        loop.start();
+        try (var workers = java.util.concurrent.Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                assertTrue(polling.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                var result = workers.submit(() -> { starting.countDown(); return reader.listOriginals(); });
+                assertTrue(starting.await(2, java.util.concurrent.TimeUnit.SECONDS));
+                assertFalse(entered.await(150, java.util.concurrent.TimeUnit.MILLISECONDS));
+                release.countDown();
+                assertTrue(result.get(2, java.util.concurrent.TimeUnit.SECONDS).items().isEmpty());
+            } finally {
+                release.countDown();
+                loop.stop();
+                transport.close();
+            }
+        }
+    }
+
     private static byte[] objectInfo(int storage, String name) {
         var buffer = ByteBuffer.allocate(128).order(ByteOrder.LITTLE_ENDIAN);
         buffer.putInt(storage).putShort((short) 0x3801).putShort((short) 0).putInt(5);
