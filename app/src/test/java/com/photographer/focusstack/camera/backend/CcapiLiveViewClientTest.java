@@ -39,6 +39,22 @@ class CcapiLiveViewClientTest {
     private static final String FLIP_100 = CONTROL_100 + "/flip";
 
     @Test
+    void interruptedReadinessAfterAcknowledgedStartRestoresOffBeforeReturning() {
+        var poster = new RecordingPoster();
+        var client = new CcapiLiveViewClient(PROFILE, mock(RestTemplate.class),
+                () -> endpoints("/ccapi/ver100/shooting/liveview", CONTROL_100), Map::of,
+                poster, Duration.ofMillis(500), unused -> { throw new InterruptedException("detached"); });
+        try {
+            assertThatThrownBy(() -> client.start("medium")).isInstanceOf(CameraOperationException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(poster.bodyStrings()).containsExactly(
+                    "{\"liveviewsize\":\"medium\",\"cameradisplay\":\"on\"}",
+                    "{\"liveviewsize\":\"off\",\"cameradisplay\":\"on\"}");
+            assertThat(client.state()).isEqualTo(CcapiLiveViewClient.State.STOPPED);
+        } finally { Thread.interrupted(); }
+    }
+
+    @Test
     void mapsAdvertisedCanonTransportsToVendorNeutralModes() {
         Fixture fixture = fixture(
                 endpoints(

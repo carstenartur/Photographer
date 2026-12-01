@@ -248,9 +248,6 @@ final class CcapiLiveViewClient {
             state = State.STARTING;
             try {
                 poster.post(control.url(), startBody(size));
-                awaitStartDelay();
-                state = State.STARTED;
-                activeSize = size;
             } catch (RuntimeException failure) {
                 if (reason(failure) == ALREADY_STARTED) {
                     state = State.STARTED;
@@ -260,6 +257,20 @@ final class CcapiLiveViewClient {
                 state = previousState == State.STARTED ? State.STARTED : State.STOPPED;
                 activeSize = previousSize;
                 throw liveViewFailure("Could not start live view", failure);
+            }
+            // The camera acknowledged the POST. Even during its settling delay, the remote
+            // operation now belongs to this caller and must be stopped on cancellation.
+            state = State.STARTED;
+            activeSize = size;
+            try {
+                awaitStartDelay();
+            } catch (RuntimeException interruptedStart) {
+                try {
+                    stop();
+                } catch (RuntimeException cleanupFailure) {
+                    interruptedStart.addSuppressed(cleanupFailure);
+                }
+                throw interruptedStart;
             }
         }
     }
@@ -274,6 +285,7 @@ final class CcapiLiveViewClient {
             State previousState = state;
             String previousSize = activeSize;
             state = State.STOPPING;
+            boolean interrupted = Thread.interrupted();
             try {
                 poster.post(control.url(), STOP_BODY.clone());
                 state = State.STOPPED;
@@ -287,6 +299,8 @@ final class CcapiLiveViewClient {
                 state = previousState == State.STARTED ? State.STARTED : State.STOPPED;
                 activeSize = previousSize;
                 throw liveViewFailure("Could not stop live view", failure);
+            } finally {
+                if (interrupted) Thread.currentThread().interrupt();
             }
         }
     }

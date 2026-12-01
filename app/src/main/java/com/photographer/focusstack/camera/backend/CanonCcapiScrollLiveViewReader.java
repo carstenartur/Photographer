@@ -2,6 +2,8 @@ package com.photographer.focusstack.camera.backend;
 
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestTemplate;
@@ -36,6 +38,7 @@ import static com.photographer.focusstack.camera.exception.CameraOperationExcept
  */
 final class CanonCcapiScrollLiveViewReader {
 
+    private static final Logger log = LoggerFactory.getLogger(CanonCcapiScrollLiveViewReader.class);
     private static final int JPEG_SOI_FIRST = 0xFF;
     private static final int JPEG_SOI_SECOND = 0xD8;
     private static final int JPEG_EOI_SECOND = 0xD9;
@@ -112,8 +115,11 @@ final class CanonCcapiScrollLiveViewReader {
             stopSession(session, true, false);
             throw failure(SERVICE_UNAVAILABLE, null);
         } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            stopSession(session, true, false);
+            try {
+                stopSession(session, true, false);
+            } finally {
+                Thread.currentThread().interrupt();
+            }
             throw failure(CANCELLED, interrupted);
         }
     }
@@ -142,7 +148,7 @@ final class CanonCcapiScrollLiveViewReader {
 
     boolean active() {
         synchronized (monitor) {
-            return active != null && !active.cancelled.get();
+            return active != null;
         }
     }
 
@@ -173,6 +179,7 @@ final class CanonCcapiScrollLiveViewReader {
 
     private void read(Session session) {
         try {
+            if (session.cancelled.get()) return;
             transport.read(session.url, input -> {
                 if (input == null) {
                     throw new IOException("CCAPI scroll response has no body");
@@ -260,57 +267,56 @@ final class CanonCcapiScrollLiveViewReader {
     }
 
     private void stopSession(Session session, boolean sendDelete, boolean propagateFailure) {
-        if (!session.cancelled.compareAndSet(false, true)) {
-            awaitFinished(session, propagateFailure);
-            clear(session);
-            return;
-        }
-
-        session.latest.clear();
-        session.fail(failure(CANCELLED, null));
-        RuntimeException cancelFailure = null;
-        if (sendDelete && session.deleteSent.compareAndSet(false, true)
-                && session.finished.getCount() != 0L) {
-            try {
-                transport.cancel(session.url);
-            } catch (RuntimeException failure) {
-                if (!hasReason(failure, NOT_STARTED)) {
-                    cancelFailure = failure;
+        boolean interrupted = Thread.interrupted();
+        try {
+            // Do not admit a replacement while either the DELETE or GET still owns the transport.
+            // Serializing cleanup also prevents a second stopper clearing the session mid-DELETE.
+            synchronized (session) {
+                if (session.cancelled.compareAndSet(false, true)) {
+                    session.latest.clear();
+                    session.fail(failure(CANCELLED, null));
+                    try {
+                        if (sendDelete && session.finished.getCount() != 0L) transport.cancel(session.url);
+                    } catch (RuntimeException cancelFailure) {
+                        if (!hasReason(cancelFailure, NOT_STARTED)) session.cancelFailure = cancelFailure;
+                    } finally {
+                        closeQuietly(session.input);
+                        session.worker.interrupt();
+                    }
                 }
+                awaitDrain(session);
+                clear(session);
+                if (propagateFailure && session.cancelFailure != null) throw session.cancelFailure;
             }
-        }
-
-        closeQuietly(session.input);
-        Thread worker = session.worker;
-        if (worker != null) {
-            worker.interrupt();
-        }
-        boolean finished = awaitFinished(session, propagateFailure);
-        clear(session);
-
-        if (propagateFailure && cancelFailure != null) {
-            throw cancelFailure;
-        }
-        if (propagateFailure && !finished) {
-            throw failure(TIMEOUT, null);
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
-    private boolean awaitFinished(Session session, boolean propagateFailure) {
-        boolean restoreInterrupt = false;
+    /** Cancellation and a missed grace period do not prove that the local HTTP operation ended. */
+    private void awaitDrain(Session session) {
+        long start = System.nanoTime();
+        boolean interrupted = false;
+        boolean warned = false;
         try {
-            return session.finished.await(
-                    stopTimeout.toNanos(), TimeUnit.NANOSECONDS);
-        } catch (InterruptedException interrupted) {
-            restoreInterrupt = true;
-            if (propagateFailure) {
-                throw failure(CANCELLED, interrupted);
+            while (session.finished.getCount() != 0L) {
+                try {
+                    long remaining = stopTimeout.toNanos() - (System.nanoTime() - start);
+                    if (remaining > 0) {
+                        session.finished.await(remaining, TimeUnit.NANOSECONDS);
+                    } else {
+                        if (!warned) {
+                            warned = true;
+                            log.warn("CCAPI scroll GET still draining after cancellation; retaining camera ownership");
+                        }
+                        session.finished.await();
+                    }
+                } catch (InterruptedException cancelled) {
+                    interrupted = true;
+                }
             }
-            return false;
         } finally {
-            if (restoreInterrupt) {
-                Thread.currentThread().interrupt();
-            }
+            if (interrupted) Thread.currentThread().interrupt();
         }
     }
 
@@ -439,7 +445,7 @@ final class CanonCcapiScrollLiveViewReader {
         private final Semaphore available = new Semaphore(0);
         private final CountDownLatch finished = new CountDownLatch(1);
         private final AtomicBoolean cancelled = new AtomicBoolean();
-        private final AtomicBoolean deleteSent = new AtomicBoolean();
+        private RuntimeException cancelFailure;
         private volatile Thread worker;
         private volatile InputStream input;
         private volatile RuntimeException failure;
