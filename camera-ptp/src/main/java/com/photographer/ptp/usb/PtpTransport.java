@@ -21,6 +21,13 @@ public interface PtpTransport extends AutoCloseable {
     /** Sends an operation request and receives data + response. */
     DataResponse executeReceiveData(PtpContainer request) throws PtpException;
 
+    /** True only when the receive bound is enforced before allocating the data container. */
+    default boolean supportsBoundedReceive() { return false; }
+
+    default DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
+        throw new UnsupportedOperationException("Bounded PTP receive unavailable");
+    }
+
     /** Reads an event from the interrupt endpoint (blocking with timeout). */
     PtpContainer readEvent(long timeoutMs) throws PtpException;
 

@@ -2,6 +2,8 @@ package com.photographer.focusstack.camera.backend;
 
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.common.camera.CameraMediaProvider;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.photographer.focusstack.common.camera.CameraMediaReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -47,6 +49,7 @@ import static com.photographer.focusstack.camera.exception.CameraOperationExcept
  */
 final class CanonCcapiMediaClient {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern VERSION_PATTERN = Pattern.compile("(?:^|/)ver(\\d+)(?:/|$)");
     private static final Pattern MEDIA_PATH_PATTERN =
             Pattern.compile("^/ccapi/ver\\d+/contents/.+\\.[^/]+$");
@@ -82,10 +85,13 @@ final class CanonCcapiMediaClient {
         List<DirectoryQuery> directories = new ArrayList<>();
         boolean directoryLimitReached = false;
 
+        if (storages.size() > 32) throw rejected(null);
         storageLoop:
         for (String storage : storages) {
+            requireDescendant(contents, storage);
             checkCancelled();
             for (String directory : listPaths(resolveCameraValue(storage).toString())) {
+                requireDescendant(storage, directory);
                 for (String format : cameraFormats(query.formats())) {
                     if (directories.size() >= MAX_DIRECTORIES) {
                         directoryLimitReached = true;
@@ -119,6 +125,8 @@ final class CanonCcapiMediaClient {
                 String url = queryUrl(directory.directoryValue(), directory.format(),
                         "list", page);
                 for (String value : listPaths(url)) {
+                    requireDescendant(directory.directoryValue(), value);
+                    if (!MEDIA_PATH_PATTERN.matcher(resolveCameraValue(value).getPath()).matches()) throw rejected(null);
                     CameraMediaReference reference = reference(value);
                     if (!requestedFormat(reference.format(), query.formats())) {
                         continue;
@@ -217,10 +225,33 @@ final class CanonCcapiMediaClient {
         }
     }
 
+    private void requireDescendant(String parent, String child) {
+        String prefix = resolveCameraValue(parent).getPath().replaceFirst("/+$", "") + "/";
+        if (!resolveCameraValue(child).getPath().startsWith(prefix)) throw rejected(null);
+    }
+
+    OriginalMediaProvider.Item inspectOriginal(OriginalMediaProvider.Item item) {
+        URI uri = resolveCameraValue(item.key());
+        if (!MEDIA_PATH_PATTERN.matcher(uri.getPath()).matches()) throw rejected(null);
+        Map<?, ?> info = metadata(appendQuery(uri.toString(), "kind=info"));
+        Object size = info.get("filesize");
+        if (!(size instanceof Number number) || number.longValue() <= 0) throw rejected(null);
+        String revision = info.get("lastmodifieddate") instanceof String date ? date : "";
+        return new OriginalMediaProvider.Item(item.key(), item.card(), item.folder(), item.name(),
+                number.longValue(), revision);
+    }
+
+    private Map<?, ?> metadata(String url) {
+        return restTemplate.execute(URI.create(url), HttpMethod.GET, null, response -> {
+            BoundedBytes bytes = readBounded(response.getBody(), 1024 * 1024);
+            if (bytes.overflow()) throw rejected(null);
+            return JSON.readValue(bytes.data(), Map.class);
+        });
+    }
+
     private DirectoryQuery count(String directoryValue, String format) {
         String url = queryUrl(directoryValue, format, "number", null);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> response = restTemplate.getForObject(url, Map.class);
+        Map<?, ?> response = metadata(url);
         int contentsNumber = nonNegativeInt(
                 response == null ? null : response.get("contentsnumber"));
         int pageNumber = nonNegativeInt(
@@ -228,10 +259,9 @@ final class CanonCcapiMediaClient {
         return new DirectoryQuery(directoryValue, format, contentsNumber, pageNumber);
     }
 
-    @SuppressWarnings("unchecked")
     private List<String> listPaths(String url) {
         checkCancelled();
-        Map<String, Object> response = restTemplate.getForObject(url, Map.class);
+        Map<?, ?> response = metadata(url);
         if (response == null) {
             return List.of();
         }
@@ -552,9 +582,7 @@ final class CanonCcapiMediaClient {
             if (read < 0) {
                 break;
             }
-            if (read == 0) {
-                continue;
-            }
+            if (read == 0) throw rejected(null);
             output.write(buffer, 0, read);
             if (output.size() > maxBytes) {
                 overflow = true;

@@ -21,6 +21,7 @@ import com.photographer.focusstack.common.camera.NativeFocusBracketingRequest;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingSession;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingTransportException;
 import com.photographer.focusstack.common.camera.Operation;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
 import com.photographer.focusstack.common.camera.ProcessingCaptureProvider;
 import com.photographer.focusstack.common.device.BatteryInfo;
 import com.photographer.focusstack.common.device.StorageInfo;
@@ -50,7 +51,7 @@ final class CanonCcapiProductionBackend implements
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
         ExposureCompensationProvider,
-        CameraMediaProvider {
+        CameraMediaProvider, OriginalMediaProvider {
 
     private static final Set<HttpMethod> SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);
     private static final String SCROLL_SUFFIX = "/shooting/liveview/scroll";
@@ -60,6 +61,7 @@ final class CanonCcapiProductionBackend implements
     private final CcapiLiveViewClient liveViewClient;
     private final CanonCcapiScrollLiveViewReader scrollLiveViewReader;
     private final CanonCcapiMediaClient mediaClient;
+    private final String originalSourceIdentity;
     private final CanonCcapiMonitoringClient monitoringClient;
     private final CanonCcapiExposureClient exposureClient;
 
@@ -86,6 +88,7 @@ final class CanonCcapiProductionBackend implements
                 delegate::ccapiPost);
         this.scrollLiveViewReader = Objects.requireNonNull(
                 scrollLiveViewReader, "scrollLiveViewReader");
+        this.originalSourceIdentity = com.photographer.focusstack.camera.session.CameraLeaseKey.fromCcapiLocation(baseUrl).redactedId();
         this.mediaClient = new CanonCcapiMediaClient(
                 profileId,
                 baseUrl,
@@ -322,6 +325,31 @@ final class CanonCcapiProductionBackend implements
                     "native focus-bracketing session belongs to another backend");
         }
         owned.trigger(() -> CanonCcapiNativeSequenceTrigger.trigger(delegate));
+    }
+
+    @Override public String originalSourceIdentity() { return originalSourceIdentity; }
+
+    @Override
+    public Catalog listOriginals() {
+        MediaPage page = listMedia(new MediaQuery(MAX_ITEMS, 32, Set.of()));
+        var items = page.items().stream().map(ref -> {
+            String[] parts = ref.relativePath().split("/");
+            return new Item(ref.relativePath(), ref.storage(), parts[parts.length - 2],
+                    ref.fileName(), null, "");
+        }).toList();
+        return new Catalog(items, page.truncated());
+    }
+
+    @Override
+    public Item inspectOriginal(Item listed) {
+        return mediaClient.inspectOriginal(listed);
+    }
+
+    @Override
+    public Chunk readOriginal(Item item, long offset, int limit) {
+        CameraMediaReference ref = new CameraMediaReference(item.card(), item.key(), item.name(), null, "original");
+        MediaChunk chunk = downloadMedia(ref, offset, limit);
+        return new Chunk(chunk.offset(), chunk.data(), chunk.totalSize(), chunk.complete());
     }
 
     @Override

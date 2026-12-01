@@ -13,12 +13,28 @@ import java.time.Instant;
  * Adapter: PtpCamera → CameraBackend interface.
  * Makes the PTP module compatible with the Focus Stack application.
  */
-public class PtpCameraBackend implements CameraBackend, ProcessingCaptureProvider {
+public class PtpCameraBackend implements CameraBackend, ProcessingCaptureProvider, OriginalMediaProvider {
     private final PtpCamera camera;
     private volatile boolean liveViewActive;
 
     public PtpCameraBackend(PtpCamera camera) {
         this.camera = camera;
+    }
+
+    @Override public String originalSourceIdentity() {
+        return camera.withOriginalReader(OriginalMediaProvider::originalSourceIdentity);
+    }
+
+    @Override public Catalog listOriginals() {
+        return camera.withOriginalReader(OriginalMediaProvider::listOriginals);
+    }
+
+    @Override public Item inspectOriginal(Item listed) {
+        return camera.withOriginalReader(reader -> reader.inspectOriginal(listed));
+    }
+
+    @Override public Chunk readOriginal(Item item, long offset, int limit) {
+        return camera.withOriginalReader(reader -> reader.readOriginal(item, offset, limit));
     }
 
     @Override

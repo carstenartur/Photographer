@@ -798,6 +798,16 @@ public class PtpCamera implements AutoCloseable {
 
     // ── Storage ──
 
+    public <T> T withOriginalReader(java.util.function.Function<PtpOriginalReader, T> operation) {
+        var reader = new PtpOriginalReader(session, deviceInfo);
+        eventLoop.suspend();
+        try {
+            return operation.apply(reader);
+        } finally {
+            eventLoop.resume();
+        }
+    }
+
     public List<StorageEntry> listImages() {
         eventLoop.suspend();
         try {

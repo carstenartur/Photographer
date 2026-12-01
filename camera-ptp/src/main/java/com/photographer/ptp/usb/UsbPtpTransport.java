@@ -103,6 +103,28 @@ public class UsbPtpTransport implements PtpTransport {
     }
 
     @Override
+    public boolean supportsBoundedReceive() { return true; }
+
+    @Override
+    public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
+        if (maxPayload < 1 || maxPayload > 9 * 1024 * 1024) {
+            throw new IllegalArgumentException("Invalid bounded PTP receive size");
+        }
+        checkOpen();
+        sendContainer(request, true);
+        PtpContainer first = receiveContainer(bulkIn, Math.max(maxPayload, 20), true);
+        if (first.transactionId() != request.transactionId()) throw new PtpException("Unexpected transaction");
+        if (first.type() == PtpConstants.CONTAINER_RESPONSE) return new DataResponse(new byte[0], first);
+        if (first.type() != PtpConstants.CONTAINER_DATA || first.code() != request.code()
+                || first.payload().length > maxPayload) throw new PtpException("Unexpected data container");
+        PtpContainer response = receiveContainer(bulkIn, 20, true);
+        if (response.type() != PtpConstants.CONTAINER_RESPONSE || response.transactionId() != request.transactionId()) {
+            throw new PtpException("Unexpected response container");
+        }
+        return new DataResponse(first.payload(), response);
+    }
+
+    @Override
     public PtpContainer readEvent(long timeoutMs) throws PtpException {
         checkOpen();
         if (interruptIn == null) {
@@ -161,20 +183,42 @@ public class UsbPtpTransport implements PtpTransport {
         }
     }
 
-    private void sendContainer(PtpContainer container) throws PtpException {
+    private void sendContainer(PtpContainer container) {
+        sendContainer(container, false);
+    }
+
+    private void sendContainer(PtpContainer container, boolean bounded) throws PtpException {
         try {
             byte[] data = container.serialize();
             UsbPipe pipe = bulkOut.getUsbPipe();
             if (!pipe.isOpen()) {
                 pipe.open();
             }
-            pipe.syncSubmit(data);
+            submit(pipe, data, bounded);
         } catch (UsbException e) {
             throw new PtpException("Failed to send PTP container", e);
         }
     }
 
-    private PtpContainer receiveContainer(UsbEndpoint endpoint) throws PtpException {
+    private static int submit(UsbPipe pipe, byte[] bytes, boolean bounded) throws UsbException {
+        if (!bounded) return pipe.syncSubmit(bytes);
+        UsbIrp irp = pipe.createUsbIrp();
+        irp.setData(bytes);
+        pipe.asyncSubmit(irp);
+        irp.waitUntilComplete(5_000);
+        if (!irp.isComplete()) {
+            pipe.abortAllSubmissions();
+            throw new PtpException("Bounded USB transfer timed out");
+        }
+        if (irp.isUsbException()) throw irp.getUsbException();
+        return irp.getActualLength();
+    }
+
+    private PtpContainer receiveContainer(UsbEndpoint endpoint) {
+        return receiveContainer(endpoint, Integer.MAX_VALUE - PtpConstants.CONTAINER_HEADER_SIZE, false);
+    }
+
+    private PtpContainer receiveContainer(UsbEndpoint endpoint, int maxPayload, boolean bounded) throws PtpException {
         try {
             UsbPipe pipe = endpoint.getUsbPipe();
             if (!pipe.isOpen()) {
@@ -182,7 +226,7 @@ public class UsbPtpTransport implements PtpTransport {
             }
             // First read: get at least the 12-byte header
             byte[] headerBuf = new byte[UsbConstants.MAX_BULK_TRANSFER_SIZE];
-            int received = pipe.syncSubmit(headerBuf);
+            int received = submit(pipe, headerBuf, bounded);
             if (received < PtpConstants.CONTAINER_HEADER_SIZE) {
                 throw new PtpException("Received data too short: " + received + " bytes");
             }
@@ -191,6 +235,11 @@ public class UsbPtpTransport implements PtpTransport {
                     | ((headerBuf[1] & 0xFF) << 8)
                     | ((headerBuf[2] & 0xFF) << 16)
                     | ((headerBuf[3] & 0xFF) << 24);
+            if (declaredLength < PtpConstants.CONTAINER_HEADER_SIZE
+                    || declaredLength - PtpConstants.CONTAINER_HEADER_SIZE > maxPayload
+                    || bounded && declaredLength < received) {
+                throw new PtpException("Invalid PTP container length");
+            }
             if (declaredLength <= received) {
                 // Complete container received in one transfer
                 byte[] actual = new byte[received];
@@ -203,7 +252,8 @@ public class UsbPtpTransport implements PtpTransport {
             int totalReceived = received;
             while (totalReceived < declaredLength) {
                 byte[] chunk = new byte[UsbConstants.MAX_BULK_TRANSFER_SIZE];
-                int chunkSize = pipe.syncSubmit(chunk);
+                int chunkSize = submit(pipe, chunk, bounded);
+                if (bounded && chunkSize > declaredLength - totalReceived) throw new PtpException("Excess USB data");
                 if (chunkSize <= 0) {
                     throw new PtpException("USB read returned 0 bytes, expected "
                             + (declaredLength - totalReceived) + " more");
