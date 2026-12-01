@@ -109,7 +109,7 @@ export default function CaptureRecipes() {
       </select></label>
       <button className="btn" disabled={!cameraId || busy} onClick={() => action(async () => setCapabilities({ ...await getRecipeCapabilities(cameraId), cameraId }))}>Check camera capabilities</button>
       {currentCapabilities && <p role="status">Exposure: {currentCapabilities.exposureStatus === 'AVAILABLE'
-        ? `available, current ${currentCapabilities.exposure.currentEv} EV; supported ${currentCapabilities.exposure.supportedEv.join(', ')}`
+        ? `available, current ${currentCapabilities.exposure.currentEv} EV; ${currentCapabilities.exposure.supportedEv.length} supported settings from ${Math.min(...currentCapabilities.exposure.supportedEv)} to ${Math.max(...currentCapabilities.exposure.supportedEv)} EV. Exact offsets are available in the step inputs`
         : 'unavailable for this camera or mode; use zero EV offsets for ordinary captures'}. Relative focus: {currentCapabilities.focus ? 'available' : 'unavailable'}.</p>}
       <p className="muted">Close live preview and deactivate OBS sources before running a recipe. Exposure compensation requires a supported automatic exposure mode (Canon CCAPI: P, Av or Tv).</p>
     </section>

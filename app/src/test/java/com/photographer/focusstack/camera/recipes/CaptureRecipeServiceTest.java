@@ -156,6 +156,8 @@ class CaptureRecipeServiceTest {
         frames.put(orphan, "orphan.CR3", new byte[]{4, 5});
         Path pending = Files.createDirectories(directory.resolve("recipes/pending"));
         Path journals = Files.createDirectories(directory.resolve("recipes/runs"));
+        Path staged = Files.write(directory.resolve("recipes/capture-abandoned.part"), new byte[]{9, 8, 7});
+        Path stagedJournal = Files.write(journals.resolve("journal-abandoned.part"), new byte[]{1});
         var json = new com.fasterxml.jackson.databind.ObjectMapper();
         for (String id : List.of(retained, orphan)) {
             json.writeValue(pending.resolve(id + ".json").toFile(), java.util.Map.of("id", id, "runId", run));
@@ -167,9 +169,39 @@ class CaptureRecipeServiceTest {
             assertEquals("INTERRUPTED", restored.get("alice", run).status());
             assertArrayEquals(new byte[]{1, 2, 3}, Files.readAllBytes(restored.original("alice", run, retained).path()));
             assertFalse(frames.contains(orphan));
+            assertFalse(Files.exists(staged));
+            assertFalse(Files.exists(stagedJournal));
             try (var files = Files.list(pending)) { assertEquals(0, files.count()); }
             verifyNoInteractions(profiles, factory);
         }
+    }
+
+    @Test
+    void shutdownRetainsTheInFlightCaptureButPreventsTheNextShutterRelease() throws Exception {
+        var profiles = mock(CameraProfileService.class);
+        var factory = mock(CameraBackendFactory.class);
+        when(profiles.getProfile("cam")).thenReturn(PROFILE);
+        var started = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        var camera = spy(new MockCameraBackend(0));
+        doAnswer(call -> {
+            started.countDown();
+            assertTrue(release.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            return call.callRealMethod();
+        }).when(camera).capture();
+        when(factory.getBackend(PROFILE)).thenReturn(camera);
+        var frames = new FrameDataStore(directory.resolve("images").toString(), 1_000_000);
+        try (var service = service(profiles, factory, frames)) {
+            var recipe = new CaptureRecipe("Two shots", List.of(new CaptureRecipe.Step(0, 0, 0)), 2, 0, 0, false);
+            var run = service.start("alice", service.save("alice", recipe).id(), "cam");
+            assertTrue(started.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            service.requestCameraShutdown();
+            release.countDown();
+            var finished = awaitTerminal(service, run.id());
+            assertEquals("CANCELLED", finished.status());
+            assertEquals(1, finished.frames().size());
+            verify(camera, times(1)).capture();
+        } finally { release.countDown(); }
     }
 
     private CaptureRecipeService service(CameraProfileService profiles, CameraBackendFactory factory, FrameDataStore frames) {

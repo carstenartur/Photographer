@@ -9,3 +9,4 @@
 .capture-recipes .recipe-actions input[type="checkbox"] { width: auto; }
 .capture-recipes .recipe-saved { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: 1rem 0; border-bottom: 1px solid var(--border-color, #d8dde5); }
 .capture-recipes .recipe-saved p { margin: .35rem 0 0; }
+.capture-recipes .form-card { max-width: none; }

@@ -92,6 +92,10 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
                     StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
             lock = lockChannel.tryLock();
             if (lock == null) throw new IOException("Recipe directory already in use");
+            clearStaged(root, "capture-*.part");
+            for (String folder : List.of("definitions", "runs", "pending")) {
+                clearStaged(root.resolve(folder), "journal-*.part");
+            }
             load("definitions", Definition.class).forEach(value -> definitions.put(value.id(), value));
             for (RunRecord run : load("runs", RunRecord.class)) {
                 RunRecord restored = run.status().equals("RUNNING")
@@ -190,7 +194,8 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         try {
             long started = System.nanoTime();
             new RecipeCaptureService().execute(execution.backend(), run.recipe(),
-                    () -> execution.cancelled().get() || System.nanoTime() - started >= Duration.ofHours(6).toNanos(),
+                    () -> stopping.get() || execution.cancelled().get()
+                            || System.nanoTime() - started >= Duration.ofHours(6).toNanos(),
                     frame -> persistFrame(run.id(), frame));
             if (execution.cancelled().get()) status = "CANCELLED";
         } catch (CancellationException cancelled) {
@@ -287,7 +292,7 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         return original;
     }
 
-    public void requestCameraShutdown() {
+    public synchronized void requestCameraShutdown() {
         stopping.set(true);
         active.values().forEach(execution -> execution.cancelled().set(true));
     }
@@ -378,6 +383,13 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         }
         Files.createDirectories(path);
         if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid recipe directory");
+    }
+
+    /** Called only while holding the exclusive store lock; these names belong to this writer. */
+    private static void clearStaged(Path directory, String pattern) throws IOException {
+        try (var files = Files.newDirectoryStream(directory, pattern)) {
+            for (Path file : files) Files.deleteIfExists(file);
+        }
     }
 
     private static void requireOwner(String owner) {
