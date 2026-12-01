@@ -47,6 +47,12 @@ class Cr3SensorRoleTest {
         assertSelection(conflict, -1, 0);
     }
 
+    @Test void truncatedCompressionDescriptorCannotBorrowBytesFromTheFollowingBox() throws Exception {
+        var file = control();
+        ByteBuffer.wrap(file).putInt(find(file, "CMP1") - 4, 8);
+        assertSelection(file, -1, 0);
+    }
+
     @Test void ambiguousFallbackAndOrphanMappingsAreDeclined() throws Exception {
         var file = control();
         rename(file, "CCTP", "free");

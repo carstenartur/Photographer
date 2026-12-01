@@ -60,6 +60,7 @@ public record Cmp1Box(
         if (!"CMP1".equals(box.type())) {
             throw new IllegalArgumentException("Expected CMP1 box, got: " + box.type());
         }
+        if (box.dataSize() < 33) throw new IOException("Truncated CMP1 base header");
         input.seek(box.dataOffset());
         input.readShort();                               // +0: unknown
         input.readShort();                               // +2: headerSize
@@ -85,7 +86,7 @@ public record Cmp1Box(
         // Parse extended header if present
         int extendedHeaderSize = 0;
         int medianBitDepth = 0;
-        if (hasExtendedHeader && box.dataSize() > 52) {
+        if (hasExtendedHeader && box.dataSize() >= 56) {
             // Skip bytes 33-35 (3 bytes padding/unknown in base header)
             input.readByte(); // +33
             input.readShort(); // +34-35
@@ -93,7 +94,7 @@ public record Cmp1Box(
             input.skipBytes(16);
             // +52: extended header size
             extendedHeaderSize = input.readInt();
-            if (extendedHeaderSize > 0 && box.dataSize() > 56) {
+            if (extendedHeaderSize > 0 && box.dataSize() >= 60) {
                 int extFlags = input.readByte() & 0xFF; // +56
                 // Bit 6 (0x40) indicates median bit depth is present in the extended header
                 boolean hasMedianBitDepth = (extFlags & MEDIAN_BIT_DEPTH_FLAG) != 0;
