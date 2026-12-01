@@ -95,7 +95,14 @@ public final class IsoBmffReader {
      */
     public static List<IsoBox> readBoxes(ImageInputStream input, long start, long end)
             throws IOException {
-        return readBoxes(input, start, end, 0, new int[]{65_536});
+        return readBoxes(input, start, end, 65_536);
+    }
+
+    /** Reads within an explicit aggregate descriptor limit, including nested boxes. */
+    public static List<IsoBox> readBoxes(ImageInputStream input, long start, long end, int maxBoxes)
+            throws IOException {
+        if (maxBoxes < 1 || maxBoxes > 65_536) throw new IllegalArgumentException("Invalid BMFF box limit");
+        return readBoxes(input, start, end, 0, new int[]{maxBoxes});
     }
 
     private static List<IsoBox> readBoxes(ImageInputStream input, long start, long end,

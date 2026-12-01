@@ -131,6 +131,28 @@ public final class Cr3Decoder implements AutoCloseable {
     }
 
     /**
+     * Opens a borrowed stream for bounded server-side sensor access. Catalogs and developed
+     * views may request capture metadata. Payload-only operations skip metadata and cover bytes.
+     */
+    public void setSensorInput(ImageInputStream source, boolean metadataRequested) throws IOException, Cr3Exception {
+        reset();
+        var parsed = Cr3Parser.parseSensorTracks(source);
+        boolean calibrationAvailable = metadataRequested;
+        for (String name : List.of("CMT1", "CMT2", "CMT3", "CMT4")) {
+            var box = parsed.moovBox().findDescendant(name);
+            if (box != null && box.dataSize() > 512 * 1024) calibrationAvailable = false;
+        }
+        for (var track : parsed.tracks()) {
+            if ("CTMD".equals(track.codecType()) && track.dataSize() > 512 * 1024) calibrationAvailable = false;
+        }
+        var parsedMetadata = calibrationAvailable ? Cr3MetadataReader.read(source, parsed) : null;
+        input = source;
+        container = parsed;
+        metadata = parsedMetadata;
+        fileMetadata = parsedMetadata;
+    }
+
+    /**
      * Opens a file for metadata, preview and bounded RAW subband reads.
      *
      * <p>The decoder takes ownership of the internally-opened stream; the caller
@@ -1261,7 +1283,7 @@ public final class Cr3Decoder implements AutoCloseable {
      * Resolves it on demand so geometry, preview and native sensor reads can skip CTMD.
      */
     public Cr3ColorData getCaptureColorData() {
-        if (input != null && hasCaptureMetadata() && !captureColorDataRead) {
+        if (input != null && fileMetadata != null && hasCaptureMetadata() && !captureColorDataRead) {
             try {
                 captureColorData = Cr3ColorData.read(input, container);
             } catch (IOException e) {

@@ -51,6 +51,7 @@ public record FtypBox(
 
         // Remaining bytes are compatible brands (4 bytes each)
         long remaining = box.dataSize() - 8;
+        if (remaining > 256 * 4) throw new IOException("Too many compatible file brands");
         List<String> brands = new ArrayList<>();
         while (remaining >= 4) {
             byte[] cb = new byte[4];

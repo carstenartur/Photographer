@@ -24,6 +24,9 @@ public record ThmbBox(int version, int width, int height, byte[] jpegData) {
             input.skipBytes(4); // unk1 + unk2
         }
 
+        if (jpegSize < 0 || jpegSize > 32 * 1024 * 1024) {
+            throw new IOException("Embedded JPEG exceeds the supported 32 MiB limit");
+        }
         long currentPos = input.getStreamPosition();
         long available = box.offset() + box.size() - currentPos;
         int readSize = (int) Math.min(jpegSize, available);

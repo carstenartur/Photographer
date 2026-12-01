@@ -40,10 +40,19 @@ public final class Cr3Parser {
      * @throws IOException if the container cannot be read
      */
     public static Cr3Container parse(ImageInputStream input) throws Cr3FormatException, IOException {
+        return parse(input, false);
+    }
+
+    /** Server-side RAW inspection omits embedded cover bytes and their unrelated CTBO table. */
+    public static Cr3Container parseSensorTracks(ImageInputStream input) throws Cr3FormatException, IOException {
+        return parse(input, true);
+    }
+
+    private static Cr3Container parse(ImageInputStream input, boolean sensorOnly) throws IOException, Cr3FormatException {
         input.setByteOrder(ByteOrder.BIG_ENDIAN);
 
         long origin = input.getStreamPosition();
-        List<IsoBox> boxes = IsoBmffReader.readBoxes(input, origin, input.length());
+        List<IsoBox> boxes = IsoBmffReader.readBoxes(input, origin, input.length(), sensorOnly ? 1024 : 65_536);
         if (boxes.isEmpty()) {
             throw new Cr3FormatException("No boxes found in file");
         }
@@ -92,14 +101,14 @@ public final class Cr3Parser {
         }
 
         IsoBox ctboIso = moovBox.findDescendant("CTBO");
-        if (ctboIso != null) {
+        if (!sensorOnly && ctboIso != null) {
             try { ctboBox = CtboBox.parse(input, ctboIso, origin); } catch (IOException | RuntimeException e) {
                 LOG.warn("Failed to parse CTBO box", e);
             }
         }
 
         IsoBox thmbIso = moovBox.findDescendant("THMB");
-        if (thmbIso != null) {
+        if (!sensorOnly && thmbIso != null) {
             try { thmbBox = ThmbBox.parse(input, thmbIso); } catch (IOException | RuntimeException e) {
                 LOG.warn("Failed to parse THMB box", e);
             }
@@ -109,7 +118,7 @@ public final class Cr3Parser {
         // IsoBmffReader now identifies the Canon PRVW UUID (EA F4 2B 5E...) and correctly
         // skips the 8-byte Canon header before the PRVW child box, so findChild("PRVW") works.
         for (IsoBox box : boxes) {
-            if ("uuid".equals(box.type())) {
+            if (!sensorOnly && "uuid".equals(box.type())) {
                 IsoBox prvwChild = box.findChild("PRVW");
                 if (prvwChild != null) {
                     try { prvwBox = PrvwBox.parse(input, prvwChild); }
@@ -121,7 +130,7 @@ public final class Cr3Parser {
             }
         }
 
-        List<Cr3Track> tracks = parseTracks(input, moovBox, boxes.stream().filter(b -> "mdat".equals(b.type())).toList(), cctpBox, origin);
+        List<Cr3Track> tracks = parseTracks(input, moovBox, boxes.stream().filter(b -> "mdat".equals(b.type())).toList(), cctpBox, origin, sensorOnly ? 4096 : Cr3SampleTable.MAX_SAMPLES);
 
         return new Cr3Container(ftypBox, moovBox, mdatBox, boxes, tracks,
                 cncvBox, cctpBox, ctboBox, thmbBox, prvwBox);
@@ -169,10 +178,9 @@ public final class Cr3Parser {
     }
 
     private static List<Cr3Track> parseTracks(ImageInputStream input, IsoBox moovBox, List<IsoBox> media,
-                                               CctpBox cctpBox, long origin) throws IOException {
+                                               CctpBox cctpBox, long origin, int remaining) throws IOException {
         List<Cr3Track> tracks = new ArrayList<>();
         int trackIndex = 0;
-        int remaining = Cr3SampleTable.MAX_SAMPLES;
 
         for (IsoBox child : moovBox.children()) {
             if ("trak".equals(child.type())) {
