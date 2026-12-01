@@ -86,6 +86,7 @@ public final class Cr3Parser {
         IsoBox cctpIso = moovBox.findDescendant("CCTP");
         if (cctpIso != null) {
             try { cctpBox = CctpBox.parse(input, cctpIso); } catch (IOException | RuntimeException e) {
+                cctpBox = new CctpBox(List.of()); // A malformed descriptor table cannot establish sensor roles.
                 LOG.warn("Failed to parse CCTP box", e);
             }
         }
@@ -203,6 +204,7 @@ public final class Cr3Parser {
         int width = 0;
         int height = 0;
         String codecType = "";
+        boolean jpegChild = false;
         Cmp1Box cmp1Box = null;
         Iad1Box iad1Box = null;
 
@@ -230,7 +232,8 @@ public final class Cr3Parser {
 
                 if ("CRAW".equals(codecType)) {
                     IsoBox crawBox = stsdBox.findChild("CRAW");
-                    if (crawBox != null) {
+                    if (crawBox != null && crawBox.offset() == stsdBox.dataOffset() + 8) {
+                        jpegChild = crawBox.findChild("JPEG") != null || crawBox.findChild("jpeg") != null;
                         IsoBox cmp1Iso = crawBox.findChild("CMP1");
                         if (cmp1Iso != null) {
                             try { cmp1Box = Cmp1Box.parse(input, cmp1Iso); } catch (IOException | RuntimeException e) {
@@ -255,7 +258,7 @@ public final class Cr3Parser {
         if (!samples.isEmpty() && codecType.isEmpty()) throw new IOException("Missing sample description");
         var first = samples.isEmpty() ? new Cr3Sample(0, 0, -1, -1) : samples.getFirst();
         long timeScale = Cr3SampleTable.timeScale(input, mdiaBox.findChild("mdhd"));
-        Cr3Track.TrackType type = determineTrackType(index, codecType, cctpBox);
+        Cr3Track.TrackType type = determineTrackType(index, codecType, cmp1Box, jpegChild, cctpBox);
 
         CompressionMode compressionMode;
         if (cmp1Box != null) {
@@ -268,37 +271,34 @@ public final class Cr3Parser {
                 compressionMode, cmp1Box, iad1Box, samples, timeScale);
     }
 
-    private static Cr3Track.TrackType determineTrackType(int index, String codecType, CctpBox cctpBox) {
-        // Use CCDT if available (1-based trakIndex, 0-based index)
-        if (cctpBox != null) {
-            for (CcdtEntry entry : cctpBox.entries()) {
-                if (entry.trakIndex() == index + 1) {
-                    if (entry.imageType() < 0 || entry.imageType() > Integer.MAX_VALUE) return Cr3Track.TrackType.UNKNOWN;
-                    return switch ((int) entry.imageType()) {
-                        case 0 -> Cr3Track.TrackType.CRX_BIG;
-                        case 1 -> Cr3Track.TrackType.CRX_SMALL;
-                        case 2 -> Cr3Track.TrackType.JPEG_BIG;
-                        case 4 -> "CRAW".equals(codecType) ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
-                        case 256 -> entry.dualPixelFlag() == 1 && "CRAW".equals(codecType)
-                                ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
-                        // imageType=16 (0x10): used by Canon PowerShot G5X Mark II and similar
-                        // compact cameras — large JPEG preview embedded in mdat (CRAW box with JPEG child)
-                        case 16 -> Cr3Track.TrackType.JPEG_BIG;
-                        default -> Cr3Track.TrackType.UNKNOWN;
-                    };
-                }
+    private static Cr3Track.TrackType determineTrackType(int index, String codec, Cmp1Box cmp1,
+                                                          boolean jpegChild, CctpBox descriptors) {
+        boolean jpeg = jpegChild || codec.equalsIgnoreCase("jpeg");
+        boolean sensor = "CRAW".equals(codec) && cmp1 != null && !jpeg;
+        CcdtEntry declared = null;
+        if (descriptors != null) {
+            for (var entry : descriptors.entries()) {
+                if (entry.trakIndex() != index + 1) continue;
+                if (declared != null && !declared.equals(entry)) return Cr3Track.TrackType.UNKNOWN;
+                declared = entry;
             }
         }
-
-        // Fallback: heuristic based on index and codec
-        if ("CRAW".equals(codecType)) {
-            return index >= 3 ? Cr3Track.TrackType.CRX_HDR_RAW : Cr3Track.TrackType.CRX_RAW;
+        if (declared != null) {
+            if (declared.imageType() < 0 || declared.imageType() > Integer.MAX_VALUE) return Cr3Track.TrackType.UNKNOWN;
+            return switch ((int) declared.imageType()) {
+                case 0 -> sensor ? Cr3Track.TrackType.CRX_BIG : Cr3Track.TrackType.UNKNOWN;
+                case 1 -> sensor ? Cr3Track.TrackType.CRX_SMALL : Cr3Track.TrackType.UNKNOWN;
+                case 2, 16 -> jpeg ? Cr3Track.TrackType.JPEG_BIG : Cr3Track.TrackType.UNKNOWN;
+                case 4 -> sensor ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
+                case 256 -> sensor && declared.dualPixelFlag() == 1
+                        ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
+                default -> Cr3Track.TrackType.UNKNOWN;
+            };
         }
-        return switch (index) {
-            case 0 -> Cr3Track.TrackType.JPEG_THUMBNAIL;
-            case 1 -> Cr3Track.TrackType.JPEG_PREVIEW;
-            default -> Cr3Track.TrackType.UNKNOWN;
-        };
+        if (sensor && descriptors == null) return Cr3Track.TrackType.CRX_RAW;
+        if (!jpeg) return Cr3Track.TrackType.UNKNOWN;
+        if (jpegChild) return Cr3Track.TrackType.JPEG_BIG;
+        return index == 0 ? Cr3Track.TrackType.JPEG_THUMBNAIL : Cr3Track.TrackType.JPEG_PREVIEW;
     }
 
     private static CompressionMode determineCompressionMode(String codecType) {

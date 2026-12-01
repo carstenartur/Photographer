@@ -212,15 +212,14 @@ public final class Cr3Decoder implements AutoCloseable {
     /** Available primary and explicitly identified secondary sensor tracks in movie order. */
     public List<Cr3Track> getRawTracks() {
         var main = primaryTrack();
-        return container.tracks().stream().filter(t -> t == main || t.type() == Cr3Track.TrackType.CRX_DUAL_PIXEL)
+        return container.tracks().stream().filter(t -> t == main || (t.sampleCount() > 0 && t.type() == Cr3Track.TrackType.CRX_DUAL_PIXEL))
                 .toList();
     }
 
     /** Returns the primary RAW track, or null for a preview-only input. */
     public Cr3Track primaryTrack() {
         if (container == null) throw new IllegalStateException("No input set");
-        return container.tracks().stream().filter(t -> t.type() == Cr3Track.TrackType.CRX_BIG
-                || t.type() == Cr3Track.TrackType.CRX_RAW).findFirst().orElse(null);
+        return container.primaryRawTrack();
     }
 
     /**

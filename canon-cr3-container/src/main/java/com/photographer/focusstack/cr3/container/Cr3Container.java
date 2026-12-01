@@ -62,6 +62,18 @@ public final class Cr3Container {
     public ThmbBox thmbBox() { return thmbBox; }
     public PrvwBox prvwBox() { return prvwBox; }
 
+    /** Returns the sole addressable primary candidate. Ambiguous movie roles have no primary. */
+    public Cr3Track primaryRawTrack() {
+        Cr3Track primary = null;
+        for (var track : tracks) {
+            if (track.sampleCount() == 0 || (track.type() != Cr3Track.TrackType.CRX_BIG
+                    && track.type() != Cr3Track.TrackType.CRX_RAW)) continue;
+            if (primary != null) return null;
+            primary = track;
+        }
+        return primary;
+    }
+
     public int trackCount() { return tracks.size(); }
 
     /**

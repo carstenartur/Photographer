@@ -23,7 +23,10 @@ final class Cr3SampleTable {
         var sizesBox = table.findChild("stsz");
         var stco = table.findChild("stco");
         var co64 = table.findChild("co64");
-        if (sizesBox == null && stco == null && co64 == null) return List.of();
+        if (sizesBox == null && stco == null && co64 == null) {
+            require(!seen.contains("stsc") && !seen.contains("stts"), "orphan chunk mapping or timing");
+            return List.of();
+        }
         require(sizesBox != null && (stco == null ^ co64 == null), "missing or ambiguous sample tables");
         start(in, sizesBox, 12);
         long fixed = in.readUnsignedInt();

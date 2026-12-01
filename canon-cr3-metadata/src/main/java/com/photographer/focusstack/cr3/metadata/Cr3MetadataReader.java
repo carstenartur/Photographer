@@ -2,7 +2,6 @@ package com.photographer.focusstack.cr3.metadata;
 
 import com.photographer.focusstack.cr3.bmff.IsoBox;
 import com.photographer.focusstack.cr3.container.Cr3Container;
-import com.photographer.focusstack.cr3.container.Cr3Track;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -33,22 +32,19 @@ public final class Cr3MetadataReader {
         metadata.setCameraMake("Canon");
 
         // Set sensor dimensions and bit depth from RAW track if available
-        for (var track : container.tracks()) {
-            if (track.type() == Cr3Track.TrackType.CRX_RAW
-                    || track.type() == Cr3Track.TrackType.CRX_BIG) {
-                metadata.setSensorWidth(track.width());
-                metadata.setSensorHeight(track.height());
-                if (track.cmp1() != null) {
-                    metadata.setBitDepth(track.cmp1().bitsPerSample());
-                }
-                if (track.iad1() != null) {
-                    var geometry = track.iad1().toSensorCropGeometry(track.width(), track.height());
-                    metadata.setActiveAreaLeft(geometry.activeLeft());
-                    metadata.setActiveAreaTop(geometry.activeTop());
-                    metadata.setActiveAreaRight(geometry.activeRight());
-                    metadata.setActiveAreaBottom(geometry.activeBottom());
-                }
-                break;
+        var track = container.primaryRawTrack();
+        if (track != null) {
+            metadata.setSensorWidth(track.width());
+            metadata.setSensorHeight(track.height());
+            if (track.cmp1() != null) {
+                metadata.setBitDepth(track.cmp1().bitsPerSample());
+            }
+            if (track.iad1() != null) {
+                var geometry = track.iad1().toSensorCropGeometry(track.width(), track.height());
+                metadata.setActiveAreaLeft(geometry.activeLeft());
+                metadata.setActiveAreaTop(geometry.activeTop());
+                metadata.setActiveAreaRight(geometry.activeRight());
+                metadata.setActiveAreaBottom(geometry.activeBottom());
             }
         }
 
