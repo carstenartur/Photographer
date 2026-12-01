@@ -107,6 +107,32 @@ class OriginalImportServiceTest {
         assertThatThrownBy(() -> service.original("bob", id)).isInstanceOf(ImportProblem.class);
     }
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "sample-iso-high.cr3, 0ffad358d62d59aa037f3ba7b55b5ccf13c1b456c26f4990f700e476b1ca16d9",
+            "research/g5xm2-detail-iso1600-ss0p4s-ff1p6-iq3-20260511-201012-02.cr3, e3b30d62772103c8ef88008d084cc75036cb7dd6723b874e71bb782bab16034c"
+    })
+    void importsCheckedInRawAndCRawAcrossMultipleTransferChunks(String fixtureName, String expectedHash) throws Exception {
+        Path fixture = Path.of("../canon-cr3-imageio/src/test/resources/samples").resolve(fixtureName);
+        long size = Files.size(fixture);
+        var source = new OriginalMediaProvider.Item("handle", "sd", "100CANON", "IMG.CR3", size, "fixed");
+        when(device.listOriginals()).thenReturn(new OriginalMediaProvider.Catalog(List.of(source), false));
+        when(device.inspectOriginal(source)).thenReturn(source);
+        when(device.readOriginal(eq(source), anyLong(), anyInt())).thenAnswer(call -> {
+            long offset = call.getArgument(1);
+            int maximum = call.getArgument(2);
+            byte[] chunk = new byte[(int)Math.min(maximum, size - offset)];
+            try (var input = new java.io.RandomAccessFile(fixture.toFile(), "r")) {
+                input.seek(offset);
+                input.readFully(chunk);
+            }
+            return new OriginalMediaProvider.Chunk(offset, chunk, size, offset + chunk.length == size);
+        });
+        UUID id = submit();
+        assertThat(await(id, "VERIFIED", "FAILED").sha256()).isEqualTo(expectedHash);
+        assertThat(Files.mismatch(fixture, service.original("alice", id))).isEqualTo(-1);
+    }
+
     @Test void changedPhysicalCameraCannotReuseASelection() throws Exception {
         UUID token = service.browse("alice", "camera").items().getFirst().id();
         when(device.originalSourceIdentity()).thenReturn("camera-b");

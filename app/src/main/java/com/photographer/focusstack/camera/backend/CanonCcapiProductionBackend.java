@@ -333,8 +333,11 @@ final class CanonCcapiProductionBackend implements
     public Catalog listOriginals() {
         MediaPage page = listMedia(new MediaQuery(MAX_ITEMS, 32, Set.of()));
         var items = page.items().stream().map(ref -> {
-            String[] parts = ref.relativePath().split("/");
-            return new Item(ref.relativePath(), ref.storage(), parts[parts.length - 2],
+            String path = ref.relativePath();
+            String cardPrefix = "/contents/" + ref.storage() + "/";
+            int start = path.indexOf(cardPrefix) + cardPrefix.length();
+            String folder = path.substring(start, path.lastIndexOf('/'));
+            return new Item(path, ref.storage(), folder,
                     ref.fileName(), null, "");
         }).toList();
         return new Catalog(items, page.truncated());

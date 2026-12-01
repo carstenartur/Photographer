@@ -314,10 +314,22 @@ class CanonCcapiMediaClientTest {
     }
 
     @Test
-    void pinsSizeAndModificationDateAndReadsTheUnqualifiedMainRepresentation() {
+    void refusesPersistedSelectionIfContentsEndpointIsNoLongerAdvertised() {
         RestTemplate http = new RestTemplate();
         var server = MockRestServiceServer.bindTo(http).build();
         var client = client(http, Map.of());
+        var item = new com.photographer.focusstack.common.camera.OriginalMediaProvider.Item(
+                "/ccapi/ver100/contents/card/dir/file.CR3", "card", "dir", "file.CR3", 42L, "old");
+        CameraOperationException error = assertThrows(CameraOperationException.class, () -> client.inspectOriginal(item));
+        assertEquals(CameraOperationException.Reason.ENDPOINT_NOT_FOUND, error.reason());
+        server.verify();
+    }
+
+    @Test
+    void pinsSizeAndModificationDateAndReadsTheUnqualifiedMainRepresentation() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", BASE_URL + "/ccapi/ver100/contents", "get", true))));
         String path = "/ccapi/ver100/contents/card/100CANON/IMG.CR3";
         server.expect(requestTo(BASE_URL + path + "?kind=info"))
                 .andRespond(withSuccess("{\"filesize\":4,\"lastmodifieddate\":\"20261101T100000\"}", MediaType.APPLICATION_JSON));

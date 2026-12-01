@@ -232,6 +232,7 @@ final class CanonCcapiMediaClient {
 
     OriginalMediaProvider.Item inspectOriginal(OriginalMediaProvider.Item item) {
         URI uri = resolveCameraValue(item.key());
+        requireDescendant(CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId), item.key());
         if (!MEDIA_PATH_PATTERN.matcher(uri.getPath()).matches()) throw rejected(null);
         Map<?, ?> info = metadata(appendQuery(uri.toString(), "kind=info"));
         Object size = info.get("filesize");

@@ -111,17 +111,24 @@ public class UsbPtpTransport implements PtpTransport {
             throw new IllegalArgumentException("Invalid bounded PTP receive size");
         }
         checkOpen();
-        sendContainer(request, true);
-        PtpContainer first = receiveContainer(bulkIn, Math.max(maxPayload, 20), true);
-        if (first.transactionId() != request.transactionId()) throw new PtpException("Unexpected transaction");
-        if (first.type() == PtpConstants.CONTAINER_RESPONSE) return new DataResponse(new byte[0], first);
-        if (first.type() != PtpConstants.CONTAINER_DATA || first.code() != request.code()
-                || first.payload().length > maxPayload) throw new PtpException("Unexpected data container");
-        PtpContainer response = receiveContainer(bulkIn, 20, true);
-        if (response.type() != PtpConstants.CONTAINER_RESPONSE || response.transactionId() != request.transactionId()) {
-            throw new PtpException("Unexpected response container");
+        try {
+            sendContainer(request, true);
+            PtpContainer first = receiveContainer(bulkIn, Math.max(maxPayload, 20), true);
+            if (first.transactionId() != request.transactionId()) throw new PtpException("Unexpected transaction");
+            if (first.type() == PtpConstants.CONTAINER_RESPONSE) return new DataResponse(new byte[0], first);
+            if (first.type() != PtpConstants.CONTAINER_DATA || first.code() != request.code()
+                    || first.payload().length > maxPayload) throw new PtpException("Unexpected data container");
+            PtpContainer response = receiveContainer(bulkIn, 20, true);
+            if (response.type() != PtpConstants.CONTAINER_RESPONSE || response.transactionId() != request.transactionId()) {
+                throw new PtpException("Unexpected response container");
+            }
+            return new DataResponse(first.payload(), response);
+        } catch (PtpException failure) {
+            // A rejected or interrupted data phase may still have unread packets on bulk-in.
+            // Prevent the event loop or a subsequent command from treating them as a new container.
+            close();
+            throw failure;
         }
-        return new DataResponse(first.payload(), response);
     }
 
     @Override
@@ -250,7 +257,11 @@ public class UsbPtpTransport implements PtpTransport {
             byte[] fullData = new byte[declaredLength];
             System.arraycopy(headerBuf, 0, fullData, 0, received);
             int totalReceived = received;
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
             while (totalReceived < declaredLength) {
+                if (bounded && (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline)) {
+                    throw new PtpException("Bounded USB receive interrupted or timed out");
+                }
                 byte[] chunk = new byte[UsbConstants.MAX_BULK_TRANSFER_SIZE];
                 int chunkSize = submit(pipe, chunk, bounded);
                 if (bounded && chunkSize > declaredLength - totalReceived) throw new PtpException("Excess USB data");

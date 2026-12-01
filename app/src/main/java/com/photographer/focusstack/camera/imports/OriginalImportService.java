@@ -145,7 +145,8 @@ public final class OriginalImportService implements AutoCloseable {
 
     private static boolean valid(Item item) {
         return item != null && item.key() != null && item.key().length() <= 2048
-                && label(item.name()) && label(item.card()) && label(item.folder())
+                && label(item.name()) && label(item.card()) && item.folder() != null && item.folder().length() <= 1024
+                && Arrays.stream(item.folder().split("/", -1)).allMatch(OriginalImportService::label)
                 && (item.revision() == null || item.revision().length() <= 256);
     }
 
