@@ -18,6 +18,24 @@ import static org.assertj.core.api.Assertions.*;
 class CameraProfileCreationTest {
     @Autowired CameraProfileService profiles;
 
+    @Autowired org.springframework.transaction.PlatformTransactionManager transactions;
+
+    @Test void revalidationReadsCommittedBindingEvenWhenCallerStillManagesPreviousEntity() {
+        var old = new CameraProfile("rebind","Old","mock",null,1,1,0);
+        var current = new CameraProfile("rebind","Updated","canon-ccapi","other.local",1,1,0);
+        profiles.createProfile(old);
+        new org.springframework.transaction.support.TransactionTemplate(transactions).executeWithoutResult(status -> {
+            assertThat(profiles.getProfile(old.id())).isEqualTo(old);
+            try (var writer = Executors.newSingleThreadExecutor()) {
+                writer.submit(() -> profiles.updateProfile(old.id(),current)).get();
+            } catch (Exception failed) { throw new AssertionError(failed); }
+            assertThatThrownBy(() -> profiles.whileCurrent(old, () -> {
+                throw new AssertionError("Stale profile reached cache mutation");
+            })).isInstanceOf(com.photographer.focusstack.camera.exception.CameraProfileChangedException.class);
+            assertThat(profiles.whileCurrent(current, () -> true)).isTrue();
+        });
+    }
+
     @Test void createCannotReplaceExistingIdentityEvenWhenTwoClientsRace() throws Exception {
         var first = new CameraProfile("studio","First","mock",null,1,1,0);
         var other = new CameraProfile("studio","Second","canon-ccapi","other.local",1,1,0);
