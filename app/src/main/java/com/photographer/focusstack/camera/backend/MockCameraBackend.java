@@ -8,6 +8,8 @@ import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.Operation;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -18,7 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.imageio.ImageIO;
 
-public class MockCameraBackend implements CameraBackend {
+public class MockCameraBackend implements CameraBackend, ExposureCompensationProvider {
 
     private final long delayMs;
 
@@ -49,6 +51,18 @@ public class MockCameraBackend implements CameraBackend {
 
     private final AtomicInteger focusPosition = new AtomicInteger(0);
     private final AtomicInteger captureCount  = new AtomicInteger(0);
+    private volatile double exposureEv;
+
+    @Override
+    public ExposureCompensationState getExposureCompensation() {
+        return new ExposureCompensationState(exposureEv, java.util.stream.IntStream.rangeClosed(-18, 18)
+                .mapToObj(value -> value / 6.0).toList());
+    }
+
+    @Override
+    public void setExposureCompensation(double ev) {
+        exposureEv = getExposureCompensation().requireSupported(ev);
+    }
 
     /** Duration to block (in ms) when simulating a network timeout. */
     private static final long SIMULATED_TIMEOUT_MS = 30_000;
@@ -180,6 +194,7 @@ public class MockCameraBackend implements CameraBackend {
             for (int x = 0; x < w; x++) {
                 // Checkerboard pattern; tighter (smaller stride) = sharper
                 int gray = ((x / stride + y / stride) % 2 == 0) ? 220 : 30;
+                gray = (int) Math.min(255, Math.round(gray * Math.pow(2, exposureEv)));
                 int rgb = (gray << 16) | (gray << 8) | gray;
                 img.setRGB(x, y, rgb);
             }

@@ -11,6 +11,8 @@ import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CameraStatusProvider;
 import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.camera.ExposureInfo;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingCapabilities;
@@ -47,6 +49,7 @@ final class CanonCcapiProductionBackend implements
         CameraStatusProvider,
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
+        ExposureCompensationProvider,
         CameraMediaProvider {
 
     private static final Set<HttpMethod> SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);
@@ -58,6 +61,7 @@ final class CanonCcapiProductionBackend implements
     private final CanonCcapiScrollLiveViewReader scrollLiveViewReader;
     private final CanonCcapiMediaClient mediaClient;
     private final CanonCcapiMonitoringClient monitoringClient;
+    private final CanonCcapiExposureClient exposureClient;
 
     CanonCcapiProductionBackend(String profileId, String baseUrl, RestTemplate restTemplate) {
         this(profileId, baseUrl, restTemplate,
@@ -73,6 +77,7 @@ final class CanonCcapiProductionBackend implements
         Objects.requireNonNull(baseUrl, "baseUrl");
         Objects.requireNonNull(restTemplate, "restTemplate");
         this.delegate = new CanonCcapiNativeFocusBracketingBackend(baseUrl, restTemplate);
+        this.exposureClient = new CanonCcapiExposureClient(profileId, restTemplate, delegate::endpointCatalog);
         this.liveViewClient = new CcapiLiveViewClient(
                 profileId,
                 restTemplate,
@@ -173,6 +178,16 @@ final class CanonCcapiProductionBackend implements
     @Override
     public ExposureInfo getExposureInfo() {
         return delegate.getExposureInfo();
+    }
+
+    @Override
+    public ExposureCompensationState getExposureCompensation() {
+        return exposureClient.getExposureCompensation();
+    }
+
+    @Override
+    public void setExposureCompensation(double ev) {
+        exposureClient.setExposureCompensation(ev);
     }
 
     @Override

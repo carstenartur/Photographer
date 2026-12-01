@@ -2,11 +2,15 @@ package com.photographer.focusstack.capture;
 
 import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
 import com.photographer.focusstack.common.model.BracketSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -18,7 +22,13 @@ class BracketCaptureServiceTest {
 
     @BeforeEach
     void setUp() {
-        cameraBackend = mock(CameraBackend.class);
+        cameraBackend = mock(CameraBackend.class, withSettings().extraInterfaces(ExposureCompensationProvider.class));
+        var provider = (ExposureCompensationProvider) cameraBackend;
+        var value = new AtomicReference<>(0.0);
+        when(provider.getExposureCompensation()).thenAnswer(invocation ->
+                new ExposureCompensationState(value.get(), List.of(-2.0, -1.0, 0.0, 1.0, 2.0)));
+        doAnswer(invocation -> { value.set(invocation.getArgument(0)); return null; })
+                .when(provider).setExposureCompensation(anyDouble());
         service = new BracketCaptureService(cameraBackend);
     }
 

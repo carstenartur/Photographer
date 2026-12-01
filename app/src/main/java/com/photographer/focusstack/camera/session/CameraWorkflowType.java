@@ -8,5 +8,6 @@ public enum CameraWorkflowType {
     ASTRO,
     FRESNEL_CAPTURE,
     DIRECT_CONTROL,
+    CAPTURE_RECIPE,
     WILDLIFE_OBSERVER
 }
