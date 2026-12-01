@@ -1,5 +1,7 @@
 package com.photographer.ptp.usb;
 
+import com.photographer.focusstack.common.camera.CapturePayload;
+
 import com.photographer.ptp.core.PtpConstants;
 import com.photographer.ptp.core.PtpContainer;
 import com.photographer.ptp.core.PtpException;
@@ -107,7 +109,7 @@ public class UsbPtpTransport implements PtpTransport {
 
     @Override
     public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
-        if (maxPayload < 1 || maxPayload > 9 * 1024 * 1024) {
+        if (maxPayload < 1 || maxPayload > PtpTransport.maximumReceiveBudget(request.code())) {
             throw new IllegalArgumentException("Invalid bounded PTP receive size");
         }
         checkOpen();
@@ -123,7 +125,7 @@ public class UsbPtpTransport implements PtpTransport {
                 throw new PtpException("Unexpected response container");
             }
             return new DataResponse(first.payload(), response);
-        } catch (PtpException failure) {
+        } catch (PtpException | CapturePayload.TooLarge failure) {
             // A rejected or interrupted data phase may still have unread packets on bulk-in.
             // Prevent the event loop or a subsequent command from treating them as a new container.
             close();
@@ -242,40 +244,42 @@ public class UsbPtpTransport implements PtpTransport {
                     | ((headerBuf[1] & 0xFF) << 8)
                     | ((headerBuf[2] & 0xFF) << 16)
                     | ((headerBuf[3] & 0xFF) << 24);
-            if (declaredLength < PtpConstants.CONTAINER_HEADER_SIZE
-                    || declaredLength - PtpConstants.CONTAINER_HEADER_SIZE > maxPayload
-                    || bounded && declaredLength < received) {
-                throw new PtpException("Invalid PTP container length");
-            }
-            if (declaredLength <= received) {
-                // Complete container received in one transfer
-                byte[] actual = new byte[received];
-                System.arraycopy(headerBuf, 0, actual, 0, received);
-                return PtpContainer.parse(actual);
-            }
-            // Multi-transfer: container is larger than one bulk read
-            byte[] fullData = new byte[declaredLength];
-            System.arraycopy(headerBuf, 0, fullData, 0, received);
-            int totalReceived = received;
-            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
-            while (totalReceived < declaredLength) {
+            var header = java.nio.ByteBuffer.wrap(headerBuf).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int type = Short.toUnsignedInt(header.getShort(4));
+            int code = Short.toUnsignedInt(header.getShort(6));
+            int transaction = header.getInt(8);
+            int effectiveLimit = bounded && type == PtpConstants.CONTAINER_RESPONSE ? 20 : maxPayload;
+            validateContainerLength(declaredLength, received, effectiveLimit, bounded);
+            int payloadLength = declaredLength - PtpConstants.CONTAINER_HEADER_SIZE;
+            byte[] payload = new byte[payloadLength];
+            int copied = Math.min(payloadLength, received - PtpConstants.CONTAINER_HEADER_SIZE);
+            System.arraycopy(headerBuf, PtpConstants.CONTAINER_HEADER_SIZE, payload, 0, copied);
+            int timeoutSeconds = maxPayload == CapturePayload.MAX_BYTES ? 120 : 15;
+            long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(timeoutSeconds);
+            while (copied < payloadLength) {
                 if (bounded && (Thread.currentThread().isInterrupted() || System.nanoTime() >= deadline)) {
                     throw new PtpException("Bounded USB receive interrupted or timed out");
                 }
-                byte[] chunk = new byte[UsbConstants.MAX_BULK_TRANSFER_SIZE];
-                int chunkSize = submit(pipe, chunk, bounded);
-                if (bounded && chunkSize > declaredLength - totalReceived) throw new PtpException("Excess USB data");
-                if (chunkSize <= 0) {
-                    throw new PtpException("USB read returned 0 bytes, expected "
-                            + (declaredLength - totalReceived) + " more");
-                }
-                int toCopy = Math.min(chunkSize, declaredLength - totalReceived);
-                System.arraycopy(chunk, 0, fullData, totalReceived, toCopy);
-                totalReceived += toCopy;
+                int chunkSize = submit(pipe, headerBuf, bounded);
+                if (bounded && chunkSize > payloadLength - copied) throw new PtpException("Excess USB data");
+                if (chunkSize <= 0) throw new PtpException("USB read ended before the complete payload");
+                int toCopy = Math.min(chunkSize, payloadLength - copied);
+                System.arraycopy(headerBuf, 0, payload, copied, toCopy);
+                copied += toCopy;
             }
-            return PtpContainer.parse(fullData);
+            return new PtpContainer(declaredLength, type, code, transaction, payload);
         } catch (UsbException e) {
             throw new PtpException("Failed to receive PTP container", e);
+        }
+    }
+
+    static void validateContainerLength(int declaredLength, int received, int maxPayload, boolean bounded) {
+        long payloadLength = Integer.toUnsignedLong(declaredLength) - PtpConstants.CONTAINER_HEADER_SIZE;
+        if (maxPayload == CapturePayload.MAX_BYTES && payloadLength > maxPayload) {
+            throw new CapturePayload.TooLarge();
+        }
+        if (payloadLength < 0 || payloadLength > maxPayload || bounded && declaredLength < received) {
+            throw new PtpException("Invalid PTP container length");
         }
     }
 

@@ -1,5 +1,9 @@
 package com.photographer.ptp.session;
 
+import com.photographer.ptp.canon.CanonConstants;
+
+import com.photographer.focusstack.common.camera.CapturePayload;
+
 import com.photographer.ptp.core.*;
 import com.photographer.ptp.usb.PtpTransport;
 import org.slf4j.Logger;
@@ -98,14 +102,18 @@ public class PtpSession implements AutoCloseable {
 
     /** Downloads an object by handle. */
     public byte[] getObject(int objectHandle) {
-        PtpTransport.DataResponse dr = executeReceiveData(PtpConstants.OP_GET_OBJECT, objectHandle);
-        PtpOperationResponse.from(dr.response()).checkOk();
-        return dr.data();
+        return readCapture(PtpConstants.OP_GET_OBJECT, objectHandle);
     }
 
     /** Downloads an object by handle using the Canon vendor-specific command (0x9101). */
     public byte[] getCanonObject(int objectHandle) {
-        PtpTransport.DataResponse dr = executeReceiveData(com.photographer.ptp.canon.CanonConstants.OC_EOS_GET_OBJECT, objectHandle);
+        return readCapture(CanonConstants.OC_EOS_GET_OBJECT, objectHandle);
+    }
+
+    private byte[] readCapture(int operation, int objectHandle) {
+        PtpTransport.DataResponse dr = transport.call(() -> transport.executeReceiveBounded(
+                PtpContainer.createCommand(operation, nextTransactionId(), objectHandle),
+                CapturePayload.MAX_BYTES));
         PtpOperationResponse.from(dr.response()).checkOk();
         return dr.data();
     }

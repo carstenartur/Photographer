@@ -2,6 +2,8 @@
 
 Sign in with a local Photographer account. Open **Original import** for the selected camera, choose **Browse card**, then **Import** beside a file. The card and folder distinguish identical filenames. **Import history** shows individual transfers, byte counts, duplicate detection, SHA-256 and backup status. Use **Download original** for the unchanged camera file. **Embedded JPEG preview** reads a CR3 preview only when available. Completed originals remain downloadable with the camera disconnected. The camera card is read-only throughout this workflow.
 
+Interactive capture returns a single in-memory image and accepts originals up to 128 MiB. For larger originals already on the card, use **Original import**, which transfers files in bounded chunks up to 1 GiB. Unknown-length HTTP and Windows WPD capture bodies can use up to 128 MiB of temporary disk space while their size is checked.
+
 ## Camera transports
 
 CCAPI uses the production endpoint catalog, enumerates the camera's advertised contents hierarchy, checks the selected object's size and modification date when available, and reads the main representation. A camera must provide a positive size through file information and honor Range for originals larger than 4 MiB. An ignored Range request is accepted only for a complete file fitting the first bounded read. A persisted selection must still belong to the currently advertised contents endpoint.

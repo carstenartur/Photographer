@@ -1,5 +1,12 @@
 package com.photographer.focusstack.camera.backend;
 
+import java.util.concurrent.atomic.AtomicLong;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpStatus;
+import java.net.URI;
+import org.springframework.web.client.ResponseExtractor;
+import org.springframework.http.client.ClientHttpResponse;
+import org.springframework.mock.http.client.MockClientHttpResponse;
 import com.photographer.focusstack.camera.exception.CameraException;
 import com.photographer.focusstack.common.camera.CameraInfo;
 import com.photographer.focusstack.common.camera.CameraState;
@@ -35,6 +42,48 @@ class CanonCcapiBackendTest {
     private void stubExchangeOk() {
         when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class), eq(String.class)))
                 .thenReturn(ResponseEntity.ok("{}"));
+    }
+
+    private void stubCaptureBytes(String url, byte[] bytes) {
+        stubCaptureBody(url, new MockClientHttpResponse(bytes, HttpStatus.OK));
+    }
+
+    private void stubCaptureBody(String url, ClientHttpResponse response) {
+        doAnswer(call -> call.<ResponseExtractor<byte[]>>getArgument(3).extractData(response))
+                .when(restTemplate).execute(eq(URI.create(url)), eq(HttpMethod.GET), isNull(),
+                        any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void rejectsOversizeCaptureAtHttpReadBoundary(boolean declared) {
+        var camera = new CanonCcapiBackend(BASE_URL, restTemplate, 0, 1000);
+        stubExchangeOk();
+        String path = "/ccapi/ver100/contents/sd/100CANON/IMG.CR3";
+        when(restTemplate.getForObject(eq(BASE_URL + "/ccapi/ver100/event/polling"), eq(Map.class)))
+                .thenReturn(Map.of("addedcontents", List.of(path)));
+        var consumed = new AtomicLong();
+        int cap = 128 * 1024 * 1024;
+        var stream = new java.io.InputStream() {
+            @Override public int read(byte[] b, int off, int len) {
+                if (len == 0) return 0;
+                if (declared) throw new AssertionError("Oversized declared body was read");
+                int n = (int)Math.min(len, (long)cap + 2 - consumed.get());
+                if (n <= 0) return -1;
+                consumed.addAndGet(n);
+                return n;
+            }
+            @Override public int read() {
+                if (declared) throw new AssertionError("Oversized declared body was read");
+                return consumed.getAndIncrement() < (long)cap + 2 ? 0 : -1;
+            }
+        };
+        var body = new MockClientHttpResponse(stream, HttpStatus.OK);
+        if (declared) body.getHeaders().setContentLength((long)cap + 1);
+        stubCaptureBody(BASE_URL + path, body);
+        var failure = assertThrows(RuntimeException.class, camera::captureForProcessing);
+        assertTrue(failure.getMessage().contains("128 MiB"));
+        assertEquals(declared ? 0L : (long)cap + 1L, consumed.get());
     }
 
     /** Stub exchange() to throw on any POST. */
@@ -353,8 +402,7 @@ class CanonCcapiBackendTest {
         when(restTemplate.getForObject(eq(folderUrl), eq(CanonCcapiBackend.ContentListing.class)))
                 .thenReturn(preCaptureFiles)   // first call: pre-capture snapshot
                 .thenReturn(postCaptureFiles); // second call: post-capture poll
-        when(restTemplate.getForObject(eq(imageUrl), eq(byte[].class)))
-                .thenReturn(imageBytes);
+        stubCaptureBytes(imageUrl, imageBytes);
 
         CaptureResult result = downloadBackend.capture();
 
@@ -392,8 +440,7 @@ class CanonCcapiBackendTest {
         when(restTemplate.getForObject(eq(folderUrl), eq(CanonCcapiBackend.ContentListing.class)))
                 .thenReturn(emptyFiles)        // pre-capture: no files
                 .thenReturn(postCaptureFiles); // post-capture: new file appeared
-        when(restTemplate.getForObject(eq(imageUrl), eq(byte[].class)))
-                .thenReturn(imageBytes);
+        stubCaptureBytes(imageUrl, imageBytes);
 
         CaptureResult result = downloadBackend.capture();
 
@@ -1110,8 +1157,7 @@ class CanonCcapiBackendTest {
                 .thenReturn(Map.of("addedcontents", List.of(newImagePath)));
 
         byte[] imageBytes = new byte[]{10, 20, 30, 40, 50};
-        when(restTemplate.getForObject(eq(BASE_URL + newImagePath), eq(byte[].class)))
-                .thenReturn(imageBytes);
+        stubCaptureBytes(BASE_URL + newImagePath, imageBytes);
 
         CaptureResult result = pollingBackend.capture();
 
@@ -1134,16 +1180,14 @@ class CanonCcapiBackendTest {
                 .thenReturn(Map.of("addedcontents", List.of(jpg)))
                 .thenReturn(Map.of("addedcontents", List.of(raw)));
         byte[] rawData = {10, 20, 30};
-        when(restTemplate.getForObject(eq(BASE_URL + jpg), eq(byte[].class)))
-                .thenReturn(new byte[]{1, 2, 3});
-        when(restTemplate.getForObject(eq(BASE_URL + raw), eq(byte[].class)))
-                .thenReturn(rawData);
+        stubCaptureBytes(BASE_URL + jpg, new byte[]{1, 2, 3});
+        stubCaptureBytes(BASE_URL + raw, rawData);
 
         CaptureResult result = pollingBackend.captureForProcessing();
 
         assertEquals("IMG_0010.CR3", result.fileName());
         assertArrayEquals(rawData, result.imageData());
-        verify(restTemplate, never()).getForObject(eq(BASE_URL + jpg), eq(byte[].class));
+        verify(restTemplate, never()).execute(eq(URI.create(BASE_URL + jpg)), eq(HttpMethod.GET), isNull(), any());
     }
 
     @Test
@@ -1156,15 +1200,13 @@ class CanonCcapiBackendTest {
                 eq(BASE_URL + "/ccapi/ver100/event/polling"), eq(Map.class)))
                 .thenReturn(Map.of("addedcontents", List.of(cr2)))
                 .thenReturn(Map.of("addedcontents", List.of(jpg)));
-        when(restTemplate.getForObject(eq(BASE_URL + jpg), eq(byte[].class)))
-                .thenReturn(new byte[]{1, 2, 3});
-        when(restTemplate.getForObject(eq(BASE_URL + cr2), eq(byte[].class)))
-                .thenReturn(new byte[]{8, 9, 10});
+        stubCaptureBytes(BASE_URL + jpg, new byte[]{1, 2, 3});
+        stubCaptureBytes(BASE_URL + cr2, new byte[]{8, 9, 10});
 
         CaptureResult result = pollingBackend.captureForProcessing();
 
         assertEquals("IMG_0010.JPG", result.fileName());
-        verify(restTemplate, never()).getForObject(eq(BASE_URL + cr2), eq(byte[].class));
+        verify(restTemplate, never()).execute(eq(URI.create(BASE_URL + cr2)), eq(HttpMethod.GET), isNull(), any());
     }
 
     @Test
@@ -1178,19 +1220,16 @@ class CanonCcapiBackendTest {
         String currentRaw = folder + "IMG_0011.CR3";
         when(restTemplate.getForObject(eq(polling), eq(Map.class)))
                 .thenReturn(Map.of("addedcontents", List.of(previousJpeg)));
-        when(restTemplate.getForObject(eq(BASE_URL + previousJpeg), eq(byte[].class)))
-                .thenReturn(new byte[] {1});
+        stubCaptureBytes(BASE_URL + previousJpeg, new byte[] {1});
         assertEquals("IMG_0010.JPG", backend.captureForProcessing().fileName());
 
         when(restTemplate.getForObject(eq(polling), eq(Map.class)))
                 .thenReturn(Map.of("addedcontents", List.of(previousRaw, currentRaw)));
-        when(restTemplate.getForObject(eq(BASE_URL + previousRaw), eq(byte[].class)))
-                .thenReturn(new byte[] {2});
-        when(restTemplate.getForObject(eq(BASE_URL + currentRaw), eq(byte[].class)))
-                .thenReturn(new byte[] {3});
+        stubCaptureBytes(BASE_URL + previousRaw, new byte[] {2});
+        stubCaptureBytes(BASE_URL + currentRaw, new byte[] {3});
 
         assertEquals("IMG_0011.CR3", backend.captureForProcessing().fileName());
-        verify(restTemplate, never()).getForObject(eq(BASE_URL + previousRaw), eq(byte[].class));
+        verify(restTemplate, never()).execute(eq(URI.create(BASE_URL + previousRaw)), eq(HttpMethod.GET), isNull(), any());
     }
 
     @Test
@@ -1204,13 +1243,11 @@ class CanonCcapiBackendTest {
                 eq(BASE_URL + "/ccapi/ver100/event/polling"), eq(Map.class)))
                 .thenReturn(Map.of("addedcontents", List.of(jpg, alias)))
                 .thenReturn(Map.of("addedcontents", List.of(raw)));
-        when(restTemplate.getForObject(eq(BASE_URL + jpg), eq(byte[].class)))
-                .thenReturn(new byte[] {1});
-        when(restTemplate.getForObject(eq(BASE_URL + raw), eq(byte[].class)))
-                .thenReturn(new byte[] {2});
+        stubCaptureBytes(BASE_URL + jpg, new byte[] {1});
+        stubCaptureBytes(BASE_URL + raw, new byte[] {2});
 
         assertEquals("IMG_0010.CR3", backend.captureForProcessing().fileName());
-        verify(restTemplate, never()).getForObject(eq(BASE_URL + jpg), eq(byte[].class));
+        verify(restTemplate, never()).execute(eq(URI.create(BASE_URL + jpg)), eq(HttpMethod.GET), isNull(), any());
     }
 
     @Test
@@ -1249,8 +1286,7 @@ class CanonCcapiBackendTest {
         when(restTemplate.getForObject(eq(folderUrl), eq(CanonCcapiBackend.ContentListing.class)))
                 .thenReturn(preCaptureFiles)
                 .thenReturn(postCaptureFiles);
-        when(restTemplate.getForObject(eq(imageUrl), eq(byte[].class)))
-                .thenReturn(imageBytes);
+        stubCaptureBytes(imageUrl, imageBytes);
 
         CaptureResult result = pollingBackend.capture();
 

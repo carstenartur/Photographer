@@ -81,10 +81,11 @@ public class FfmWpdPtpTransport implements PtpTransport {
     @Override public boolean supportsBoundedReceive() { return true; }
 
     @Override public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
-        if (maxPayload < 0 || maxPayload > 9 * 1024 * 1024) throw new IllegalArgumentException("Invalid WPD receive budget");
+        if (maxPayload < 0 || maxPayload > PtpTransport.maximumReceiveBudget(request.code())) throw new IllegalArgumentException("Invalid WPD receive budget");
         checkOpen();
-        byte[] result = FfmWpdNative.readCommand(pDevice, request.code(), extractParams(request), maxPayload);
-        return decodeData(request, result);
+        var result = FfmWpdNative.readCommand(pDevice, request.code(), extractParams(request), maxPayload);
+        var response = decodeData(request, result.header()).response();
+        return new DataResponse(result.payload(), response);
     }
 
     private static DataResponse decodeData(PtpContainer request, byte[] result) {

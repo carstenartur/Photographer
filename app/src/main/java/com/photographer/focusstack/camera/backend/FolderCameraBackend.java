@@ -5,6 +5,7 @@ import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.camera.CameraInfo;
 import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.CapturePayload;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.Operation;
@@ -134,8 +135,8 @@ public class FolderCameraBackend implements CameraBackend {
     }
 
     private byte[] readFile(Path path) {
-        try {
-            return Files.readAllBytes(path);
+        try (var file = java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.READ)) {
+            return CapturePayload.read(java.nio.channels.Channels.newInputStream(file), file.size());
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read image file: " + path, e);
         }
