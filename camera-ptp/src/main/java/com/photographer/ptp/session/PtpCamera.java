@@ -622,9 +622,12 @@ public class PtpCamera implements AutoCloseable {
         }
         eventLoop.suspend();
         try {
-            PtpTransport.DataResponse dr = session.executeReceiveData(
-                    CanonConstants.OC_EOS_GET_LIVEVIEW_DATA, 0x00100000);
-            return CanonLiveViewDecoder.extractJpeg(dr.data());
+            var request = PtpContainer.createCommand(CanonConstants.OC_EOS_GET_LIVEVIEW_DATA,
+                    session.nextTransactionId(), 0x00100000);
+            // The payload also carries Canon EVF metadata around the encoded image.
+            var result = transport.executeReceiveBounded(request, 9 * 1024 * 1024);
+            if (!result.response().isOk()) throw new PtpException("Camera declined live view frame");
+            return CanonLiveViewDecoder.extractJpeg(result.data());
         } finally {
             eventLoop.resume();
         }

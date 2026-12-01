@@ -30,6 +30,7 @@ public class MockPtpTransport implements PtpTransport {
     private int rawMetadataUnavailableReads;
     private int captures;
     private boolean open;
+    private int liveViewReceiveLimit;
     private int sessionId;
 
     public MockPtpTransport() {
@@ -115,6 +116,17 @@ public class MockPtpTransport implements PtpTransport {
             return handler.apply(request);
         }
         return new DataResponse(new byte[0], okResponse(request));
+    }
+
+    int liveViewReceiveLimit() { return liveViewReceiveLimit; }
+
+    @Override public boolean supportsBoundedReceive() { return true; }
+
+    @Override public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
+        if (request.code() == CanonConstants.OC_EOS_GET_LIVEVIEW_DATA) liveViewReceiveLimit = maxPayload;
+        DataResponse response = executeReceiveData(request);
+        if (response.data().length > maxPayload) throw new PtpException("Mock data exceeds receive bound");
+        return response;
     }
 
     @Override

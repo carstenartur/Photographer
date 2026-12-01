@@ -361,7 +361,7 @@ final class FfmWpdNative {
         if (dataOut != null && dataOut.length > 0) {
             return sendCommandWithDataToWrite(pDevice, opCode, params, dataOut);
         } else if (readData) {
-            return sendCommandWithDataToRead(pDevice, opCode, params);
+            return readCommand(pDevice, opCode, params, Integer.MAX_VALUE - 32);
         } else {
             return sendCommandNoData(pDevice, opCode, params);
         }
@@ -398,7 +398,7 @@ final class FfmWpdNative {
     // ──────────────────────────────────────────────────────────────────────
     // MTP Extension: read data phase
     // ──────────────────────────────────────────────────────────────────────
-    private static byte[] sendCommandWithDataToRead(MemorySegment pDevice, int opCode, int[] params) {
+    static byte[] readCommand(MemorySegment pDevice, int opCode, int[] params, int limit) {
         try (var arena = Arena.ofConfined()) {
             MemorySegment pInput = createValues(arena);
             MemorySegment pResult = MemorySegment.NULL;
@@ -429,88 +429,66 @@ final class FfmWpdNative {
                 release(pResult);
                 pResult = MemorySegment.NULL;
 
-                // Phase 2: read data in chunks
-                byte[] allData = new byte[0];
-                boolean done = false;
-
-                while (!done) {
-                    MemorySegment pRead = createValues(arena);
-                    try {
-                        setGuidValue(arena, pRead, WPD_COMMAND_CATEGORY,
-                                WPD_COMMON_CMD_CATEGORY_PID, WPD_CATEGORY_MTP_EXT);
-                        setUnsignedIntegerValue(arena, pRead, WPD_COMMAND_CATEGORY,
-                                WPD_COMMON_CMD_ID_PID, CMD_READ_DATA);
-                        setStringValue(arena, pRead, WPD_CATEGORY_MTP_EXT,
-                                WPD_MTP_TRANSFER_CONTEXT_PID, transferContext);
-
-                        int chunkSize = Math.min(bufferSize, 512 * 1024);
-                        byte[] chunk = new byte[chunkSize];
-                        setBufferValue(arena, pRead, WPD_CATEGORY_MTP_EXT,
-                                WPD_MTP_TRANSFER_DATA_PID, chunk);
-                        setUnsignedIntegerValue(arena, pRead, WPD_CATEGORY_MTP_EXT,
-                                WPD_MTP_NUM_BYTES_TO_READ_PID, chunkSize);
-
-                        pResult = sendDeviceCommand(arena, pDevice, pRead);
-
-                        byte[] readData = getBufferValue(arena, pResult,
-                                WPD_CATEGORY_MTP_EXT, WPD_MTP_TRANSFER_DATA_PID);
-                        int bytesRead = getUnsignedIntegerValue(arena, pResult,
-                                WPD_CATEGORY_MTP_EXT, WPD_MTP_NUM_BYTES_READ_PID);
-
-                        log.debug("WPD data read chunk: {} bytes (buffer data len={})",
-                                bytesRead, readData != null ? readData.length : 0);
-
-                        if (readData != null && bytesRead > 0) {
-                            byte[] newAll = new byte[allData.length + bytesRead];
-                            System.arraycopy(allData, 0, newAll, 0, allData.length);
-                            System.arraycopy(readData, 0, newAll, allData.length, bytesRead);
-                            allData = newAll;
-                        }
-
-                        if (bytesRead < chunkSize || bytesRead == 0) {
-                            done = true;
-                        }
-
-                        release(pResult);
-                        pResult = MemorySegment.NULL;
-                    } finally {
-                        release(pRead);
-                    }
-                }
-
-                log.debug("WPD data read complete: {} bytes total", allData.length);
-
-                // Phase 3: end transfer
-                MemorySegment pEnd = createValues(arena);
+                byte[] payload;
+                byte[] header;
                 try {
-                    setGuidValue(arena, pEnd, WPD_COMMAND_CATEGORY,
-                            WPD_COMMON_CMD_CATEGORY_PID, WPD_CATEGORY_MTP_EXT);
-                    setUnsignedIntegerValue(arena, pEnd, WPD_COMMAND_CATEGORY,
-                            WPD_COMMON_CMD_ID_PID, CMD_END_TRANSFER);
-                    setStringValue(arena, pEnd, WPD_CATEGORY_MTP_EXT,
-                            WPD_MTP_TRANSFER_CONTEXT_PID, transferContext);
-
-                    pResult = sendDeviceCommand(arena, pDevice, pEnd);
-
-                    byte[] responseHeader = extractResponse(arena, pResult);
-                    ByteBuffer respBuf = ByteBuffer.wrap(responseHeader).order(ByteOrder.LITTLE_ENDIAN);
-                    int respCode = respBuf.getInt();
-                    if (respCode == 0 && allData.length > 0) {
-                        log.debug("WPD EndTransfer had no response code, assuming RC_OK for {} bytes",
-                                allData.length);
-                        respBuf.putInt(0, PtpConstants.RC_OK);
-                    }
-
-                    byte[] combined = new byte[responseHeader.length + allData.length];
-                    System.arraycopy(responseHeader, 0, combined, 0, responseHeader.length);
-                    System.arraycopy(allData, 0, combined, responseHeader.length, allData.length);
-                    return combined;
+                    payload = readTransfer(pDevice, transferContext, bufferSize, limit);
                 } finally {
-                    release(pEnd);
+                    header = endReadTransfer(arena, pDevice, transferContext);
                 }
+                // Preserve the legacy unbounded transport's response fallback. Bounded operations
+                // require the device's actual successful completion code.
+                ByteBuffer response = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN);
+                if (limit == Integer.MAX_VALUE - 32 && response.getInt(0) == 0 && payload.length > 0) {
+                    response.putInt(0, PtpConstants.RC_OK);
+                }
+                byte[] combined = java.util.Arrays.copyOf(header, Math.addExact(header.length, payload.length));
+                System.arraycopy(payload, 0, combined, header.length, payload.length);
+                return combined;
             } finally {
                 releaseAll(pInput, pResult, pParamCollection);
             }
+        }
+    }
+
+    private static byte[] readTransfer(MemorySegment device, String context, int optimal, int limit) {
+        var buffer = new WpdReadBuffer(limit);
+        while (!Thread.currentThread().isInterrupted()) {
+            int requested = buffer.nextChunk(optimal);
+            // Free each native staging buffer before allocating the next chunk.
+            try (var arena = Arena.ofConfined()) {
+                MemorySegment command = createValues(arena);
+                MemorySegment result = MemorySegment.NULL;
+                try {
+                    setGuidValue(arena, command, WPD_COMMAND_CATEGORY, WPD_COMMON_CMD_CATEGORY_PID, WPD_CATEGORY_MTP_EXT);
+                    setUnsignedIntegerValue(arena, command, WPD_COMMAND_CATEGORY, WPD_COMMON_CMD_ID_PID, CMD_READ_DATA);
+                    setStringValue(arena, command, WPD_CATEGORY_MTP_EXT, WPD_MTP_TRANSFER_CONTEXT_PID, context);
+                    setBufferValue(arena, command, WPD_CATEGORY_MTP_EXT, WPD_MTP_TRANSFER_DATA_PID, new byte[requested]);
+                    setUnsignedIntegerValue(arena, command, WPD_CATEGORY_MTP_EXT, WPD_MTP_NUM_BYTES_TO_READ_PID, requested);
+                    result = sendDeviceCommand(arena, device, command);
+                    int received = getUnsignedIntegerValue(arena, result, WPD_CATEGORY_MTP_EXT, WPD_MTP_NUM_BYTES_READ_PID);
+                    byte[] data = getBufferValue(arena, result, WPD_CATEGORY_MTP_EXT, WPD_MTP_TRANSFER_DATA_PID, requested);
+                    buffer.append(data, received, requested);
+                    if (received < requested) return buffer.bytes();
+                } finally {
+                    releaseAll(command, result);
+                }
+            }
+        }
+        throw new PtpException("WPD transfer interrupted");
+    }
+
+    private static byte[] endReadTransfer(Arena arena, MemorySegment device, String context) {
+        MemorySegment command = createValues(arena);
+        MemorySegment result = MemorySegment.NULL;
+        try {
+            setGuidValue(arena, command, WPD_COMMAND_CATEGORY, WPD_COMMON_CMD_CATEGORY_PID, WPD_CATEGORY_MTP_EXT);
+            setUnsignedIntegerValue(arena, command, WPD_COMMAND_CATEGORY, WPD_COMMON_CMD_ID_PID, CMD_END_TRANSFER);
+            setStringValue(arena, command, WPD_CATEGORY_MTP_EXT, WPD_MTP_TRANSFER_CONTEXT_PID, context);
+            result = sendDeviceCommand(arena, device, command);
+            return extractResponse(arena, result);
+        } finally {
+            releaseAll(command, result);
         }
     }
 
@@ -683,6 +661,7 @@ final class FfmWpdNative {
                 MemorySegment countSeg = arena.allocate(ValueLayout.JAVA_INT);
                 vtableCallInt(pColl, PDPVC_GetCount, arena, countSeg);
                 int n = countSeg.get(ValueLayout.JAVA_INT, 0);
+                if (n < 0 || n > 5) throw new PtpException("Invalid WPD response parameter count");
                 int[] resultParams = new int[n];
                 for (int i = 0; i < n; i++) {
                     MemorySegment pv = arena.allocate(PROPVARIANT_SIZE);
@@ -766,7 +745,7 @@ final class FfmWpdNative {
     }
 
     private static byte[] getBufferValue(Arena arena, MemorySegment pValues,
-                                          byte[] fmtid, int pid) {
+                                          byte[] fmtid, int pid, int requested) {
         MemorySegment pk = createPropertyKey(arena, fmtid, pid);
         MemorySegment ppBuf = arena.allocate(ValueLayout.ADDRESS);
         MemorySegment sizeSeg = arena.allocate(ValueLayout.JAVA_INT);
@@ -774,9 +753,12 @@ final class FfmWpdNative {
         MemorySegment bufPtr = ppBuf.get(ValueLayout.ADDRESS, 0);
         if (failed(hr) || MemorySegment.NULL.equals(bufPtr)) return new byte[0];
         int len = sizeSeg.get(ValueLayout.JAVA_INT, 0);
-        byte[] result = bufPtr.reinterpret(len).toArray(ValueLayout.JAVA_BYTE);
-        coTaskMemFree(bufPtr);
-        return result;
+        try {
+            WpdReadBuffer.checkNativeLength(len, requested);
+            return bufPtr.reinterpret(len).toArray(ValueLayout.JAVA_BYTE);
+        } finally {
+            coTaskMemFree(bufPtr);
+        }
     }
 
     private static void setIUnknownValue(Arena arena, MemorySegment pValues,
