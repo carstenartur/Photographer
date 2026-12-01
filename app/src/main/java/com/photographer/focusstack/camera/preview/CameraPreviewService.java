@@ -222,7 +222,7 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
             } finally {
                 try {
                     // A disconnected USB handle must be closed before discovery can reopen the camera.
-                    if ("disconnected".equals(failure) && "canon-usb".equals(CameraBackendTypes.canonical(feed.profile.backendType()))) {
+                    if (backend != null && "disconnected".equals(failure) && "canon-usb".equals(CameraBackendTypes.canonical(feed.profile.backendType()))) {
                         factory.evict(feed.profile.id());
                     }
                 } finally {

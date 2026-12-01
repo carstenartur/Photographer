@@ -4,6 +4,7 @@ import com.photographer.focusstack.camera.exception.CameraAuthenticationExceptio
 import com.photographer.focusstack.camera.exception.CameraException;
 import com.photographer.focusstack.camera.exception.CameraNotFoundException;
 import com.photographer.focusstack.camera.exception.CameraProfileAlreadyExistsException;
+import com.photographer.focusstack.camera.exception.CameraProfileChangedException;
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.camera.exception.CameraServiceUnavailableException;
 import com.photographer.focusstack.camera.session.CameraSessionConflictException;
@@ -26,6 +27,13 @@ import java.util.stream.Collectors;
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
+
+    @ExceptionHandler(CameraProfileChangedException.class)
+    public ProblemDetail handleProfileChanged(CameraProfileChangedException failure) {
+        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, failure.getMessage());
+        problem.setTitle("Camera Profile Changed");
+        return problem;
+    }
 
     @ExceptionHandler(CameraProfileAlreadyExistsException.class)
     public ProblemDetail handleProfileAlreadyExists(CameraProfileAlreadyExistsException failure) {

@@ -84,7 +84,7 @@ public final class DirectCameraControlExecutor {
         Objects.requireNonNull(operation, "operation");
         CameraProfile profile = profileService.getProfile(profileId);
         try (CameraSessionLease ignored = acquire(profile)) {
-            return operation.get();
+            return profileService.whileCurrent(profile, operation);
         }
     }
 

@@ -29,6 +29,27 @@ import static org.mockito.Mockito.when;
 
 class CameraBackendFactoryLifecycleTest {
 
+    @Test void staleSnapshotCannotDisplaceTheCurrentCachedTransport() {
+        var old = profile("camera","http://old.local");
+        var current = profile("camera","http://current.local");
+        var repository = mock(com.photographer.focusstack.camera.repository.CameraProfileRepository.class);
+        when(repository.currentSnapshot("camera")).thenReturn(Optional.of(current));
+        var transportFactory = mock(CcapiRestTemplateFactory.class);
+        var fingerprint = fingerprint("http://current.local:80", false, 1, 0);
+        when(transportFactory.fingerprint(any(),any())).thenReturn(fingerprint);
+        var handle = transport(mock(CloseableHttpClient.class),"synthetic");
+        when(transportFactory.createWithFingerprint(any(),any())).thenReturn(new CcapiTransportCreation(handle,fingerprint));
+        var factory = new CameraBackendFactory(0,0,0,0,0,emptyRegistry(),transportFactory,
+                new com.photographer.focusstack.camera.service.CameraProfileService(repository));
+        var currentBackend = factory.getBackend(current);
+        assertThrows(com.photographer.focusstack.camera.exception.CameraProfileChangedException.class,
+                () -> factory.getBackend(old));
+        verify(transportFactory,never()).fingerprint(org.mockito.ArgumentMatchers.eq(old),any());
+        assertSame(currentBackend,factory.getBackend(current));
+        assertFalse(handle.isClosed());
+        factory.close();
+    }
+
     @org.junit.jupiter.params.ParameterizedTest
     @org.junit.jupiter.params.provider.CsvSource({
             "camera.local/ccapi, http://camera.local:8080/ccapi",
@@ -309,7 +330,10 @@ class CameraBackendFactoryLifecycleTest {
     private static CameraBackendFactory factory(
             CameraBackendRegistry registry,
             CcapiRestTemplateFactory transportFactory) {
-        return new CameraBackendFactory(0, 0, 0, 0, 0, registry, transportFactory);
+        var profiles = mock(com.photographer.focusstack.camera.service.CameraProfileService.class);
+        when(profiles.whileCurrent(any(),any())).thenAnswer(call ->
+                call.<java.util.function.Supplier<?>>getArgument(1).get());
+        return new CameraBackendFactory(0, 0, 0, 0, 0, registry, transportFactory, profiles);
     }
 
     private static CameraBackendRegistry emptyRegistry() {

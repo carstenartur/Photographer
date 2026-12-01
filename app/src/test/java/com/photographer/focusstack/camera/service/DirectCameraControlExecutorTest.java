@@ -23,9 +23,30 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DirectCameraControlExecutorTest {
+
+    @Test void staleProfileLeaseCannotRunEvictionAfterIdWasRebound() {
+        var old = profile("camera","old.local");
+        var current = profile("camera","current.local");
+        var repository = mock(com.photographer.focusstack.camera.repository.CameraProfileRepository.class);
+        var profiles = new CameraProfileService(repository);
+        when(repository.findById("camera")).thenReturn(java.util.Optional.of(
+                com.photographer.focusstack.camera.entity.CameraProfileEntity.fromRecord(old)));
+        when(repository.currentSnapshot("camera")).thenReturn(java.util.Optional.of(current));
+        var factory = mock(CameraBackendFactory.class);
+        var leases = manager();
+        var executor = executor(profiles,factory,leases);
+        try (var active = leases.acquire(new CameraLeaseRequest(CameraLeaseKey.fromCcapiProfile(current),
+                CameraWorkflowType.LIVE_VIEW,"preview","viewer",Duration.ofMinutes(5)))) {
+            assertThatThrownBy(() -> executor.withProfileLeaseVoid("camera", () -> factory.evict("camera")))
+                    .hasMessage("Camera profile changed during acquisition");
+            verifyNoInteractions(factory);
+            assertThat(leases.metrics().activeLeases()).isOne();
+        }
+    }
 
     @Test
     void activeWorkflowBlocksCaptureBeforeBackendResolution() {

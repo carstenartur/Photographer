@@ -1,6 +1,7 @@
 package com.photographer.focusstack.camera.backend;
 
 import com.photographer.focusstack.app.config.CcapiAuthenticationProperties;
+import com.photographer.focusstack.camera.service.CameraProfileService;
 import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.model.CameraProfile;
 import com.photographer.focusstack.plugin.CameraBackendPlugin;
@@ -40,6 +41,7 @@ public class CameraBackendFactory {
 
     private static final Logger log = LoggerFactory.getLogger(CameraBackendFactory.class);
 
+    private final CameraProfileService profiles;
     private final long mockDelayMs;
     private final int simulateTimeoutAfterFrames;
     private final int simulateDisconnectAfterFrames;
@@ -62,7 +64,9 @@ public class CameraBackendFactory {
             @Value("${camera.mock.simulate-empty-frame-at:0}") int simulateEmptyFrameAt,
             @Value("${camera.mock.simulate-movement-at:0}") int simulateMovementAt,
             CameraBackendRegistry cameraBackendRegistry,
-            CcapiRestTemplateFactory ccapiRestTemplateFactory) {
+            CcapiRestTemplateFactory ccapiRestTemplateFactory,
+            CameraProfileService profiles) {
+        this.profiles = profiles;
         this.mockDelayMs = mockDelayMs;
         this.simulateTimeoutAfterFrames = simulateTimeoutAfterFrames;
         this.simulateDisconnectAfterFrames = simulateDisconnectAfterFrames;
@@ -81,6 +85,10 @@ public class CameraBackendFactory {
      */
     public CameraBackend getBackend(CameraProfile profile) {
         Objects.requireNonNull(profile, "profile");
+        return profiles.whileCurrent(profile, () -> resolveCurrent(profile));
+    }
+
+    private CameraBackend resolveCurrent(CameraProfile profile) {
         if ("canon-usb".equals(CameraBackendTypes.canonical(profile.backendType()))) {
             synchronized (usbProfiles) {
                 if (usb != null && !usb.isTransportOpen()) closeUsb();
