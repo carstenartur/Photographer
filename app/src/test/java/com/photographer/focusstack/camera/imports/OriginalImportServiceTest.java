@@ -92,7 +92,10 @@ class OriginalImportServiceTest {
 
     @Test void sameImportRediscoversClosedUsbTransportOnRetry() throws Exception {
         var profile = new com.photographer.focusstack.common.model.CameraProfile("camera","USB","canon-usb",null,1,1,0.1);
-        var factory = new com.photographer.focusstack.camera.backend.CameraBackendFactory(0,0,0,0,0,mock(),mock());
+        var repository = mock(com.photographer.focusstack.camera.repository.CameraProfileRepository.class);
+        when(repository.currentSnapshot("camera")).thenReturn(java.util.Optional.of(profile));
+        var profiles = new com.photographer.focusstack.camera.service.CameraProfileService(repository);
+        var factory = new com.photographer.focusstack.camera.backend.CameraBackendFactory(0,0,0,0,0,mock(),mock(),profiles);
         var first = mock(com.photographer.ptp.backend.PtpCameraBackend.class, RETURNS_DEEP_STUBS);
         var next = mock(com.photographer.ptp.backend.PtpCameraBackend.class, RETURNS_DEEP_STUBS);
         var firstOpen = new java.util.concurrent.atomic.AtomicBoolean(true);
