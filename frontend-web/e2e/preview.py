@@ -42,7 +42,7 @@ def check_preview(browser, page, url, password, profile_id, captures=None):
         _sign_in(display, password)
         expect(display.get_by_text('640 × 480', exact=False)).to_be_visible(timeout=20000)
         display.get_by_label('Crop aspect').select_option('1:1')
-        display.get_by_label('Grid', exact=True).select_option('Thirds')
+        display.get_by_label('Grid').select_option('Thirds')
         for width, height in [(1280, 850), (390, 844)]:
             display.set_viewport_size({'width': width, 'height': height})
             display.wait_for_function("""() => {
