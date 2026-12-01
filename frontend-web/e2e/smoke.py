@@ -362,7 +362,7 @@ def run(image, captures, artifacts, *, jar=None, java='java', chromium=None):
             proxy={'server': 'http://127.0.0.1:9', 'bypass': '127.0.0.1,localhost'},
             args=['--disable-background-networking', '--disable-component-update', '--disable-sync',
                   '--no-first-run', '--disable-domain-reliability', '--metrics-recording-only',
-                  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost'])
+                  '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'])
         browser = LocalOnlyBrowser(launched, url)
         context = browser.new_context(viewport={'width': 1152, 'height': 810}, locale='en-US')
         page = context.new_page()
