@@ -3,7 +3,6 @@ package com.photographer.focusstack.cr3.imageio;
 import com.photographer.focusstack.cr3.bmff.Cmp1Box;
 import com.photographer.focusstack.cr3.bmff.Iad1Box;
 import com.photographer.focusstack.cr3.container.Cr3Container;
-import com.photographer.focusstack.cr3.container.Cr3Track;
 import com.photographer.focusstack.cr3.metadata.Cr3ColorData;
 
 /**
@@ -41,12 +40,8 @@ public record Cr3SensorCalibration(Cmp1Box compression, Iad1Box geometry, ColorD
     }
 
     static Cr3SensorCalibration from(Cr3Container container, Cr3ColorData color) {
-        for (Cr3Track track : container.tracks()) {
-            if (track.type() == Cr3Track.TrackType.CRX_BIG || track.type() == Cr3Track.TrackType.CRX_RAW) {
-                return track.cmp1() == null ? null
-                        : new Cr3SensorCalibration(track.cmp1(), track.iad1(), ColorData.from(color));
-            }
-        }
-        return null;
+        var track = container.primaryRawTrack();
+        return track == null || track.cmp1() == null ? null
+                : new Cr3SensorCalibration(track.cmp1(), track.iad1(), ColorData.from(color));
     }
 }

@@ -16,6 +16,7 @@ public final class PtpConstants {
     public static final int OP_GET_OBJECT_HANDLES    = 0x1007;
     public static final int OP_GET_OBJECT_INFO       = 0x1008;
     public static final int OP_GET_OBJECT            = 0x1009;
+    public static final int OP_GET_PARTIAL_OBJECT    = 0x101B;
     public static final int OP_GET_THUMB             = 0x100A;
     public static final int OP_DELETE_OBJECT          = 0x100B;
     public static final int OP_INITIATE_CAPTURE      = 0x100E;

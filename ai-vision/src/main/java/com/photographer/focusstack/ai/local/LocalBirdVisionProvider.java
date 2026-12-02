@@ -188,6 +188,7 @@ public final class LocalBirdVisionProvider implements VisionProvider, AutoClosea
                 return;
             }
             environment = OrtEnvironment.getEnvironment();
+            environment.setTelemetry(false);
             session = createSession(bytes);
         } catch (IOException | OrtException | RuntimeException | LinkageError e) {
             closeSession(session);

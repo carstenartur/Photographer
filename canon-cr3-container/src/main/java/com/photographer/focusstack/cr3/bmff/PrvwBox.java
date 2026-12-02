@@ -20,6 +20,9 @@ public record PrvwBox(int width, int height, byte[] jpegData) {
         input.readShort();          // unknown (1)
         int jpegSize = input.readInt();
 
+        if (jpegSize < 0 || jpegSize > 32 * 1024 * 1024) {
+            throw new IOException("Embedded JPEG exceeds the supported 32 MiB limit");
+        }
         long currentPos = input.getStreamPosition();
         long available = box.offset() + box.size() - currentPos;
         int readSize = (int) Math.min(jpegSize, available);

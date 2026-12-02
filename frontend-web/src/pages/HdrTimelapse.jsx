@@ -123,7 +123,7 @@ export default function HdrTimelapse() {
         </button>
       </div>
 
-      <p>Capture sequences are experimental. EV steps are recorded as metadata. HDR merging and video export are under development.</p>
+      <p>Exposure brackets set and verify the camera’s available EV values, then restore its original setting. Canon CCAPI requires P, Av or Tv mode. Unsupported cameras are rejected before capture. HDR merging and video export are under development.</p>
       {error && <p className="error">{error}</p>}
 
       {showForm && (

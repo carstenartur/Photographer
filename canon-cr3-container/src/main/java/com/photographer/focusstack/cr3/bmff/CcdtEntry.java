@@ -16,6 +16,7 @@ public record CcdtEntry(long imageType, int dualPixelFlag, int trakIndex) {
         if (!"CCDT".equals(ccdtBox.type())) {
             throw new IllegalArgumentException("Expected CCDT box, got: " + ccdtBox.type());
         }
+        if (ccdtBox.dataSize() < 16) throw new IOException("Truncated CCDT descriptor");
         input.seek(ccdtBox.dataOffset());
         long imageType = input.readLong();
         int dualPixelFlag = input.readInt();

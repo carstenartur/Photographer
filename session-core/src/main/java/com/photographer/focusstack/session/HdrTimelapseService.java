@@ -1,6 +1,8 @@
 package com.photographer.focusstack.session;
 
 import com.photographer.focusstack.capture.BracketCaptureService;
+import com.photographer.focusstack.capture.ExposureRestoreException;
+import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.model.BracketSet;
 import com.photographer.focusstack.common.model.CaptureFrame;
 import com.photographer.focusstack.common.model.CaptureSession;
@@ -43,6 +45,7 @@ public class HdrTimelapseService {
 
     private static final Logger log = LoggerFactory.getLogger(HdrTimelapseService.class);
     private static final int SESSION_LOCK_STRIPES = 64;
+    private static final long MAX_MERGE_INPUT_BYTES = 256L * 1024 * 1024;
 
     @FunctionalInterface
     public interface Sleeper {
@@ -135,7 +138,8 @@ public class HdrTimelapseService {
                     settings.cameraProfileId(), CameraSessionPurpose.HDR_TIMELAPSE, sessionId);
             try {
                 return new PreparedCapture(
-                        new BracketCaptureService(backendSession.backend()), backendSession::close);
+                        new BracketCaptureService(backendSession.backend(),
+                                capture -> retainOriginal(sessionId, capture), settings.saveRaw()), backendSession::close);
             } catch (RuntimeException failure) {
                 backendSession.close();
                 throw failure;
@@ -170,6 +174,24 @@ public class HdrTimelapseService {
 
         log.info("Created HDR timelapse session: {}", sessionId);
         return session;
+    }
+
+    private CaptureResult retainOriginal(String sessionId, CaptureResult capture) {
+        byte[] data = capture.imageData();
+        if (data == null || data.length == 0 || data.length > 128 * 1024 * 1024) {
+            throw new SessionException("The captured original is unavailable or exceeds the transfer limit");
+        }
+        String originalName = capture.fileName() == null ? "capture.bin"
+                : capture.fileName().replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (originalName.length() > 120) originalName = originalName.substring(originalName.length() - 120);
+        String name = UUID.randomUUID() + "_" + originalName;
+        try {
+            var path = storage.storeFile(sessionId, "frames/" + name, data);
+            return new CaptureResult(capture.imageId(), name, path.toString(), capture.capturedAt(),
+                    capture.focusPosition(), data.length, data);
+        } catch (IOException failure) {
+            throw new SessionException("The captured original could not be retained", failure);
+        }
     }
 
     public void validateStartable(String sessionId) {
@@ -247,46 +269,17 @@ public class HdrTimelapseService {
                 }
 
                 int startIndex = interval * settings.bracketCount();
-                BracketSet bracketSet = execution.capture.service().captureBracket(
-                        sessionId, settings.bracketCount(), settings.evStep(), startIndex);
+                BracketSet bracketSet = backendProvider == null
+                        ? execution.capture.service().captureBracket(
+                                sessionId, settings.bracketCount(), settings.evStep(), startIndex)
+                        : execution.capture.service().captureBracket(
+                                sessionId, settings.bracketCount(), settings.evStep(), startIndex, execution::stopRequested);
 
                 for (CaptureFrame frame : bracketSet.frames()) {
                     frameIds.add(frame.frameId());
                 }
 
-                List<byte[]> bracketImages = new ArrayList<>();
-                List<Double> evOffsets = new ArrayList<>();
-                for (CaptureFrame frame : bracketSet.frames()) {
-                    try {
-                        byte[] data = storage.readFile(sessionId, "frames/" + frame.fileName());
-                        if (data.length == 0) {
-                            break;
-                        }
-                        bracketImages.add(data);
-                    } catch (IOException e) {
-                        log.debug("No stored frame data for bracket {}", bracketSet.bracketSetId());
-                        break;
-                    }
-                    evOffsets.add(frame.exposureValue());
-                }
-
-                String hdrResultPath = null;
-                if (!bracketImages.isEmpty() && bracketImages.size() == bracketSet.frames().size()) {
-                    byte[] hdrResult = hdrProcessor.merge(bracketImages, evOffsets);
-                    if (settings.tonemapEnabled() && hdrResult.length > 0) {
-                        hdrResult = tonemapper.tonemap(hdrResult, 2.2);
-                    }
-                    if (hdrResult.length > 0) {
-                        String resultPath = "brackets/hdr_" + bracketSet.bracketSetId() + ".jpg";
-                        try {
-                            storage.storeFile(sessionId, resultPath, hdrResult);
-                            hdrResultPath = resultPath;
-                        } catch (IOException e) {
-                            log.warn("Failed to store HDR result for bracket {}: {}",
-                                    bracketSet.bracketSetId(), e.getMessage());
-                        }
-                    }
-                }
+                String hdrResultPath = mergeBracket(sessionId, bracketSet, settings.tonemapEnabled());
 
                 BracketSet bracketWithHdr = new BracketSet(
                         bracketSet.bracketSetId(), bracketSet.sessionId(),
@@ -323,7 +316,7 @@ public class HdrTimelapseService {
 
         } catch (Exception e) {
             log.error("HDR timelapse session {} failed: {}", sessionId, e.getMessage(), e);
-            SessionStatus status = execution.stopRequested()
+            SessionStatus status = execution.stopRequested() && !ExposureRestoreException.occurred(e)
                     ? SessionStatus.CANCELLED : SessionStatus.FAILED;
             CaptureSession failed = new CaptureSession(
                     sessionId, source.type(), status,
@@ -332,6 +325,50 @@ public class HdrTimelapseService {
                     source.metadata());
             storeTerminalIfCurrent(execution, failed);
             return getSession(sessionId);
+        }
+    }
+
+    private String mergeBracket(String sessionId, BracketSet bracketSet, boolean tonemapEnabled) {
+        if (!hdrProcessor.supportsMerging() || bracketSet.frames().isEmpty()) return null;
+
+        List<Integer> sizes = new ArrayList<>();
+        List<byte[]> images = new ArrayList<>();
+        List<Double> offsets = new ArrayList<>();
+        try {
+            long total = 0;
+            for (CaptureFrame frame : bracketSet.frames()) {
+                long size = storage.fileSize(sessionId, "frames/" + frame.fileName());
+                if (size <= 0) return null;
+                if (size > MAX_MERGE_INPUT_BYTES - total) {
+                    throw new SessionException("HDR merge inputs exceed the 256 MiB limit; captured originals are retained");
+                }
+                total += size;
+                sizes.add((int) size);
+            }
+            // Preflight every input before allocating, then guard each read against growth.
+            for (int index = 0; index < bracketSet.frames().size(); index++) {
+                CaptureFrame frame = bracketSet.frames().get(index);
+                int size = sizes.get(index);
+                byte[] image = storage.readFile(sessionId, "frames/" + frame.fileName(), size);
+                if (image.length != size) throw new IOException("Stored original changed before merging");
+                images.add(image);
+                offsets.add(frame.exposureValue());
+            }
+        } catch (IOException failure) {
+            log.debug("Stored frame data is unavailable for bracket {}", bracketSet.bracketSetId());
+            return null;
+        }
+
+        byte[] result = hdrProcessor.merge(images, offsets);
+        if (tonemapEnabled && result.length > 0) result = tonemapper.tonemap(result, 2.2);
+        if (result.length == 0) return null;
+        String resultPath = "brackets/hdr_" + bracketSet.bracketSetId() + ".jpg";
+        try {
+            storage.storeFile(sessionId, resultPath, result);
+            return resultPath;
+        } catch (IOException failure) {
+            log.warn("Failed to store HDR result for bracket {}: {}", bracketSet.bracketSetId(), failure.getMessage());
+            return null;
         }
     }
 
@@ -462,6 +499,9 @@ public class HdrTimelapseService {
     }
 
     private static String safeFailure(Throwable failure) {
+        if (ExposureRestoreException.occurred(failure)) {
+            return "The camera's original exposure could not be restored. Check its exposure settings before another capture.";
+        }
         String message = failure.getMessage();
         return message == null || message.isBlank()
                 ? failure.getClass().getSimpleName()

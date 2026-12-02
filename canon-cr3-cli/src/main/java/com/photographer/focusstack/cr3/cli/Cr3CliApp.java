@@ -54,6 +54,7 @@ import java.util.concurrent.Callable;
         exitCodeOnInvalidInput = 1,
         description = {
                 "Command-line debug tool for Canon CR3 files.",
+                "list-tracks FILE | list-frames FILE [TRACK] | export-frames FILE TRACK FIRST LAST FORMAT DIRECTORY",
                 "Exit codes: 0=success, 1=usage error, 2=file-not-found, 3=decode/runtime error."
         })
 public final class Cr3CliApp implements Callable<Integer> {
@@ -132,6 +133,8 @@ public final class Cr3CliApp implements Callable<Integer> {
         }
 
         switch (command) {
+            case "list-frames", "list-tracks", "export-frames" ->
+                    FrameCommands.run(command, Path.of(filePath), mergedArgs);
             case "info" -> showInfo(filePath);
             case "boxes" -> showBoxes(filePath);
             case "dump-box-tree" -> dumpBoxTree(filePath);

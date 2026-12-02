@@ -345,6 +345,27 @@
       "productionDecision": "Enable the measured single-tile V2 profile with bounded per-plane rows and a shared byte quantization map.",
       "missingRunMetadataReason": "Executed locally. The artifact digest identifies the per-file comparison summary.",
       "status": "complete"
+    },
+    {
+      "id": "RG8",
+      "title": "Selection of recorded RAW track and sample extents",
+      "issue": 476,
+      "sourceIds": [
+        "SRC-004",
+        "SRC-017",
+        "SRC-020"
+      ],
+      "oneChangedVariable": "Address the existing sensor codec by a recorded track/sample extent.",
+      "fixedInputs": "Project synthetic control and pinned EOS R original 4667 and shot-specific native PGM hashes.",
+      "implementationScope": "Test-scope comparison of unmodified native codec for both recorded EOS R tracks.",
+      "commit": "5273341a695915a2b432d475c106bdc787c11648",
+      "workflowRun": null,
+      "artifactDigest": "sha256:54b0bcae4786bd2db2988af69102b2273672bb728a176a71d95ccd5f5f1a034e",
+      "durableReport": "docs/cr3-results/2026-12-01-raw-samples/README.md",
+      "verdict": "SUPPORTED: both 4352×2850 rasters match the independent u16be hashes.",
+      "productionDecision": "Resolve ISO BMFF sample extents, support the observed CCDT secondary role, and keep secondary access explicit.",
+      "missingRunMetadataReason": "Executed locally with Java 25. Fixture manifest identifies both original extents and expected hashes.",
+      "status": "complete"
     }
   ]
 }

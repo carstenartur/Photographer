@@ -75,6 +75,20 @@ public class FfmWpdPtpTransport implements PtpTransport {
         byte[] result = FfmWpdNative.sendCommand(pDevice, request.code(),
                 extractParams(request), null, true);
 
+        return decodeData(request, result);
+    }
+
+    @Override public boolean supportsBoundedReceive() { return true; }
+
+    @Override public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
+        if (maxPayload < 0 || maxPayload > PtpTransport.maximumReceiveBudget(request.code())) throw new IllegalArgumentException("Invalid WPD receive budget");
+        checkOpen();
+        var result = FfmWpdNative.readCommand(pDevice, request.code(), extractParams(request), maxPayload);
+        var response = decodeData(request, result.header()).response();
+        return new DataResponse(result.payload(), response);
+    }
+
+    private static DataResponse decodeData(PtpContainer request, byte[] result) {
         // FfmWpdNative returns: [4-byte response code][4-byte param count][params...][data...]
         if (result == null || result.length < 8) {
             PtpContainer resp = PtpContainer.createResponse(PtpConstants.RC_GENERAL_ERROR, 0);
@@ -84,14 +98,15 @@ public class FfmWpdPtpTransport implements PtpTransport {
         ByteBuffer buf = ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN);
         int responseCode = buf.getInt();
         int paramCount = buf.getInt();
-        int[] params = new int[paramCount];
-        for (int i = 0; i < paramCount; i++) {
-            params[i] = buf.getInt();
+        if (paramCount < 0 || paramCount > 5 || paramCount > buf.remaining()/4) {
+            throw new PtpException("Invalid WPD response parameters");
         }
+        int[] params = new int[paramCount];
+        for (int i = 0; i < paramCount; i++) params[i] = buf.getInt();
         byte[] data = new byte[buf.remaining()];
         buf.get(data);
 
-        PtpContainer resp = PtpContainer.createResponse(responseCode, 0, params);
+        PtpContainer resp = PtpContainer.createResponse(responseCode, request.transactionId(), params);
         return new DataResponse(data, resp);
     }
 

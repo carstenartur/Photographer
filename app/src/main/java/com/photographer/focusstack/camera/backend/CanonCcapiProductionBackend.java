@@ -11,6 +11,8 @@ import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CameraStatusProvider;
 import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.camera.ExposureInfo;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingCapabilities;
@@ -19,6 +21,7 @@ import com.photographer.focusstack.common.camera.NativeFocusBracketingRequest;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingSession;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingTransportException;
 import com.photographer.focusstack.common.camera.Operation;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
 import com.photographer.focusstack.common.camera.ProcessingCaptureProvider;
 import com.photographer.focusstack.common.device.BatteryInfo;
 import com.photographer.focusstack.common.device.StorageInfo;
@@ -47,7 +50,8 @@ final class CanonCcapiProductionBackend implements
         CameraStatusProvider,
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
-        CameraMediaProvider {
+        ExposureCompensationProvider,
+        CameraMediaProvider, OriginalMediaProvider {
 
     private static final Set<HttpMethod> SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);
     private static final String SCROLL_SUFFIX = "/shooting/liveview/scroll";
@@ -57,7 +61,9 @@ final class CanonCcapiProductionBackend implements
     private final CcapiLiveViewClient liveViewClient;
     private final CanonCcapiScrollLiveViewReader scrollLiveViewReader;
     private final CanonCcapiMediaClient mediaClient;
+    private final String originalSourceIdentity;
     private final CanonCcapiMonitoringClient monitoringClient;
+    private final CanonCcapiExposureClient exposureClient;
 
     CanonCcapiProductionBackend(String profileId, String baseUrl, RestTemplate restTemplate) {
         this(profileId, baseUrl, restTemplate,
@@ -73,6 +79,7 @@ final class CanonCcapiProductionBackend implements
         Objects.requireNonNull(baseUrl, "baseUrl");
         Objects.requireNonNull(restTemplate, "restTemplate");
         this.delegate = new CanonCcapiNativeFocusBracketingBackend(baseUrl, restTemplate);
+        this.exposureClient = new CanonCcapiExposureClient(profileId, restTemplate, delegate::endpointCatalog);
         this.liveViewClient = new CcapiLiveViewClient(
                 profileId,
                 restTemplate,
@@ -81,6 +88,7 @@ final class CanonCcapiProductionBackend implements
                 delegate::ccapiPost);
         this.scrollLiveViewReader = Objects.requireNonNull(
                 scrollLiveViewReader, "scrollLiveViewReader");
+        this.originalSourceIdentity = com.photographer.focusstack.camera.session.CameraLeaseKey.fromCcapiLocation(baseUrl).redactedId();
         this.mediaClient = new CanonCcapiMediaClient(
                 profileId,
                 baseUrl,
@@ -173,6 +181,16 @@ final class CanonCcapiProductionBackend implements
     @Override
     public ExposureInfo getExposureInfo() {
         return delegate.getExposureInfo();
+    }
+
+    @Override
+    public ExposureCompensationState getExposureCompensation() {
+        return exposureClient.getExposureCompensation();
+    }
+
+    @Override
+    public void setExposureCompensation(double ev) {
+        exposureClient.setExposureCompensation(ev);
     }
 
     @Override
@@ -307,6 +325,24 @@ final class CanonCcapiProductionBackend implements
                     "native focus-bracketing session belongs to another backend");
         }
         owned.trigger(() -> CanonCcapiNativeSequenceTrigger.trigger(delegate));
+    }
+
+    @Override public String originalSourceIdentity() { return originalSourceIdentity; }
+
+    @Override public Catalog listOriginals() { return mediaClient.listOriginals(null); }
+
+    @Override public Catalog listOriginals(Cursor after) { return mediaClient.listOriginals(after); }
+
+    @Override
+    public Item inspectOriginal(Item listed) {
+        return mediaClient.inspectOriginal(listed);
+    }
+
+    @Override
+    public Chunk readOriginal(Item item, long offset, int limit) {
+        CameraMediaReference ref = new CameraMediaReference(item.card(), item.key(), item.name(), null, "original");
+        MediaChunk chunk = downloadMedia(ref, offset, limit);
+        return new Chunk(chunk.offset(), chunk.data(), chunk.totalSize(), chunk.complete());
     }
 
     @Override

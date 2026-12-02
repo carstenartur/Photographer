@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import PreviewStage from '../components/liveview/PreviewStage';
+import { aspects, defaultGuides, readPresets } from '../components/liveview/geometry';
+
+function CameraDisplay({ id }) {
+  const [enabled,setEnabled] = useState(true);
+  const [guides,setGuides] = useState(defaultGuides);
+  const [presets,setPresets] = useState(() => readPresets(id));
+  const [name,setName] = useState('');
+  const [reference,setReference] = useState('');
+  const [message,setMessage] = useState('');
+  const fileInput = useRef(null);
+  const referenceUrls = useRef(new Set());
+  const selection = useRef(0);
+
+  useEffect(() => {
+    const urls = referenceUrls.current;
+    return () => {
+      urls.forEach(url => URL.revokeObjectURL(url));
+      urls.clear();
+    };
+  },[]);
+
+  function change(key,value) { setGuides(old => ({ ...old,[key]:value })); }
+
+  function discardReference() {
+    selection.current++;
+    referenceUrls.current.forEach(url => URL.revokeObjectURL(url));
+    referenceUrls.current.clear();
+    setReference('');
+    fileInput.current.value = '';
+  }
+  async function loadReference(file) {
+    if (!file) return;
+    discardReference();
+    const version = selection.current;
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 20*1024*1024) {
+      setMessage('Choose a JPEG, PNG or WebP up to 20 MiB.');
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    referenceUrls.current.add(url);
+    const img = new Image();
+    img.src = url;
+    try {
+      await img.decode();
+      if (version === selection.current && referenceUrls.current.has(url)) { setReference(url); setMessage(''); }
+    } catch {
+      if (version === selection.current && referenceUrls.current.has(url)) {
+        discardReference();
+        setMessage('The reference image could not be decoded.');
+      }
+    }
+  }
+  function save() {
+    const title = name.trim();
+    if (!title) return;
+    const updated = [...presets.filter(p => p.name !== title),{ ...guides, name:title }];
+    if (updated.length > 20) { setMessage('This camera already has 20 saved presets. Reuse an existing name.'); return; }
+    try {
+      localStorage.setItem('camera-guides:' + id,JSON.stringify(updated));
+      setPresets(updated);
+      setMessage('Preset saved.');
+    } catch { setMessage('This browser could not save the preset.'); }
+  }
+  function selectPreset(title) {
+    const preset = presets.find(p => p.name === title);
+    if (!preset) return;
+    const {name: savedName,...settings} = preset;
+    setName(savedName);
+    setGuides(settings);
+  }
+
+  return <section className="camera-live">
+    <Link to="/cameras">Cameras</Link>
+    <header className="camera-live-heading"><div><h1>Live view</h1><p>{id}</p></div>
+      <button type="button" onClick={() => setEnabled(!enabled)}>{enabled ? 'Stop preview' : 'Start preview'}</button>
+    </header>
+    <PreviewStage id={id} enabled={enabled} guides={guides} reference={reference}/>
+    <div className="camera-live-controls">
+      <fieldset><legend>Framing guides</legend>
+        <label>Crop aspect <select value={guides.aspect} onChange={e => change('aspect',e.target.value)}>
+          {aspects.map(a => <option key={a}>{a}</option>)}</select></label>
+        <label>Grid <select value={guides.grid} onChange={e => change('grid',e.target.value)}>
+          {['None','Thirds','Center'].map(g => <option key={g}>{g}</option>)}</select></label>
+        <label>Safe margin <select value={guides.safe} onChange={e => change('safe',Number(e.target.value))}>
+          {[0,5,10].map(n => <option key={n} value={n}>{n}%</option>)}</select></label>
+        <label><input type="checkbox" checked={guides.portrait} onChange={e => change('portrait',e.target.checked)}/> Portrait eye line</label>
+        <button type="button" onClick={() => setGuides(defaultGuides)}>Reset guides</button>
+      </fieldset>
+      <fieldset><legend>Reference image</legend>
+        <label>Local reference <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp"
+          onChange={e => void loadReference(e.target.files?.[0])}/></label>
+        <label>Opacity · {guides.opacity}% <input type="range" min="0" max="100" value={guides.opacity}
+          onChange={e => change('opacity',Number(e.target.value))}/></label>
+        {reference && <button type="button" onClick={discardReference}>Remove reference</button>}
+      </fieldset>
+      <fieldset><legend>Display presets</legend>
+        <label>Saved presets <select value="" onChange={e => selectPreset(e.target.value)}>
+          <option value="">Choose a preset</option>{presets.map(p => <option key={p.name}>{p.name}</option>)}</select></label>
+        <label>Preset name <input maxLength={60} value={name} onChange={e => setName(e.target.value)}/></label>
+        <button type="button" disabled={!name.trim()} onClick={save}>Save preset</button>
+      </fieldset>
+    </div>
+    {message && <p role="status">{message}</p>}
+    <a href={'/obs?' + new URLSearchParams({camera:id})} target="_blank" rel="noreferrer">Open OBS source</a>
+  </section>;
+}
+
+export default function CameraLiveView() {
+  const {id} = useParams();
+  return <CameraDisplay key={id} id={id}/>;
+}

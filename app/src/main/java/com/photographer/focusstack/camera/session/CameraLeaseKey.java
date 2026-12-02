@@ -1,6 +1,7 @@
 package com.photographer.focusstack.camera.session;
 
 import com.photographer.focusstack.common.model.CameraProfile;
+import com.photographer.focusstack.camera.backend.CameraBackendTypes;
 
 import java.net.IDN;
 import java.net.Inet6Address;
@@ -42,7 +43,7 @@ public final class CameraLeaseKey {
     public static CameraLeaseKey fromCcapiProfile(CameraProfile profile) {
         Objects.requireNonNull(profile, "profile");
         if (profile.backendType() == null
-                || !"canon-ccapi".equals(profile.backendType().trim().toLowerCase(Locale.ROOT))) {
+                || !"canon-ccapi".equals(CameraBackendTypes.canonical(profile.backendType()))) {
             throw new IllegalArgumentException("Camera profile is not a canon-ccapi profile");
         }
         return fromCcapiLocation(profile.host());

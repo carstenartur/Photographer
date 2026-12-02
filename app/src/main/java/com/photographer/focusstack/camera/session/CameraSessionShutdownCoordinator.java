@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -33,6 +34,7 @@ public final class CameraSessionShutdownCoordinator {
     private final FaceOrbitService faceOrbit;
     private final AstroModeService astroMode;
     private final LocalBirdObserverService birdObserver;
+    private final List<CameraShutdownParticipant> participants;
     private final Duration timeout;
     private final Duration pollInterval;
     private final LongSupplier nanoTime;
@@ -47,10 +49,11 @@ public final class CameraSessionShutdownCoordinator {
   FaceOrbitService faceOrbit,
   AstroModeService astroMode,
   LocalBirdObserverService birdObserver,
+  List<CameraShutdownParticipant> participants,
   @Value("${camera.session-lease.shutdown-timeout:PT30S}") Duration timeout,
   @Value("${camera.session-lease.shutdown-poll-interval:PT0.05S}") Duration pollInterval) {
         this(leaseManager, stackingJobs, hdrTimelapse, faceOrbit, astroMode, birdObserver,
-      timeout, pollInterval, System::nanoTime,
+      participants, timeout, pollInterval, System::nanoTime,
       Thread::sleep);
     }
 
@@ -65,6 +68,23 @@ public final class CameraSessionShutdownCoordinator {
   Duration pollInterval,
   LongSupplier nanoTime,
   Waiter waiter) {
+        this(leaseManager, stackingJobs, hdrTimelapse, faceOrbit, astroMode, birdObserver,
+                List.of(), timeout, pollInterval, nanoTime, waiter);
+    }
+
+    CameraSessionShutdownCoordinator(
+  CameraSessionLeaseManager leaseManager,
+  StackingJobService stackingJobs,
+  HdrTimelapseService hdrTimelapse,
+  FaceOrbitService faceOrbit,
+  AstroModeService astroMode,
+  LocalBirdObserverService birdObserver,
+  List<CameraShutdownParticipant> participants,
+  Duration timeout,
+  Duration pollInterval,
+  LongSupplier nanoTime,
+  Waiter waiter) {
+        this.participants = List.copyOf(participants);
         this.leaseManager = Objects.requireNonNull(leaseManager, "leaseManager");
         this.stackingJobs = Objects.requireNonNull(stackingJobs, "stackingJobs");
         this.hdrTimelapse = Objects.requireNonNull(hdrTimelapse, "hdrTimelapse");
@@ -92,6 +112,7 @@ public final class CameraSessionShutdownCoordinator {
         faceOrbit.requestCameraShutdown();
         astroMode.requestCameraShutdown();
         birdObserver.requestCameraShutdown();
+        participants.forEach(CameraShutdownParticipant::requestCameraShutdown);
 
         long deadline = Math.addExact(nanoTime.getAsLong(), timeout.toNanos());
         while (true) {
@@ -120,7 +141,8 @@ public final class CameraSessionShutdownCoordinator {
       + hdrTimelapse.activeCameraExecutions()
       + faceOrbit.activeCameraExecutions()
       + astroMode.activeCameraExecutions()
-      + birdObserver.activeCameraExecutions();
+      + birdObserver.activeCameraExecutions()
+      + participants.stream().mapToInt(CameraShutdownParticipant::activeCameraExecutions).sum();
     }
 
     private static Duration positive(Duration value, String name) {

@@ -13,6 +13,23 @@ The first run downloads build dependencies, the base images and the pinned brows
 
 CI reuses the Docker smoke image by passing `--image focusstack:test`. A failed run writes a screenshot, Playwright trace and application log in `target/browser-smoke/`. The trace can contain the generated credentials for the disposable test instance. Open the trace with `target/browser-venv/bin/python -m playwright show-trace target/browser-smoke/trace.zip`. Pass `--captures target/browser-guide` to refresh the source screenshots for the user guide. The ordinary unit suite continues to run through `npm test` in `frontend-web`.
 
+## Packaged local application
+
+After packaging the frontend and application with Maven, the same scenarios can run without Docker:
+
+```sh
+target/browser-venv/bin/python frontend-web/e2e/smoke.py \
+  --jar app/target/focusstack.jar --captures target/browser-guide
+```
+
+Use `--java /path/to/java` and `--chromium /path/to/chromium` to select installed executables. Java must support the packaged application's Java 25 classes. This mode starts a separate Java process with the persistent `local` profile and a temporary data root, from a different working directory. It restarts the process and verifies that camera profiles, completed recipe history and original bytes survive. The temporary instance and its credentials are removed after the test.
+
+Browser HTTP and WebSocket routes are restricted to the exact test application's origin in every context, including the independent OBS session. Chromium background networking, component updates and sync are disabled; a closed loopback proxy denies non-loopback egress outside page routes. No external browser request is required by the scenarios. A page request to another origin fails acceptance. This browser restriction does not replace the application's own offline inference and telemetry settings.
+
+Both modes exercise guided preview geometry, an independently authenticated two-camera OBS source, the capture conflict while OBS owns the camera, and lease release when the sources close. A recipe is saved and run through the real UI with three acknowledged mock exposures, three distinct originals, verified download hashes and restoration to the starting exposure. Desktop and phone layouts are checked.
+
+Local mode additionally serves the existing tiny `raw-frames/control.cr3` fixture through a loopback CCAPI test camera. The application's normal discovery, card listing, range transfer, original verification and RAW APIs are exercised without intercepting browser responses. It verifies byte-identical original download, primary frame selection, exact encoded sample export, a TIFF range ZIP and independent secondary-track selection. The fixture is constructed test data; this does not qualify camera RAW Burst or Dual Pixel hardware behavior.
+
 ## Bird observer screenshots and assertions
 
 The bird scenario uses the packaged React interface, Spring Boot endpoints, bundled local bird detector, and built-in mock camera. It does not intercept or replace API responses, inject detection boxes, or edit the rendered interface. No hardware camera is contacted.

@@ -33,22 +33,27 @@ public final class Cr3MetadataReader {
         metadata.setCameraMake("Canon");
 
         // Set sensor dimensions and bit depth from RAW track if available
-        for (var track : container.tracks()) {
-            if (track.type() == Cr3Track.TrackType.CRX_RAW
-                    || track.type() == Cr3Track.TrackType.CRX_BIG) {
-                metadata.setSensorWidth(track.width());
-                metadata.setSensorHeight(track.height());
-                if (track.cmp1() != null) {
-                    metadata.setBitDepth(track.cmp1().bitsPerSample());
-                }
-                if (track.iad1() != null) {
-                    var geometry = track.iad1().toSensorCropGeometry(track.width(), track.height());
-                    metadata.setActiveAreaLeft(geometry.activeLeft());
-                    metadata.setActiveAreaTop(geometry.activeTop());
-                    metadata.setActiveAreaRight(geometry.activeRight());
-                    metadata.setActiveAreaBottom(geometry.activeBottom());
-                }
-                break;
+        var track = container.primaryRawTrack();
+        if (track == null) {
+            // Metadata-only callers can supply a sensor description without encoded samples.
+            // This does not make that description an addressable image or resolve ambiguous roles.
+            var descriptions = container.tracks().stream().filter(candidate ->
+                    candidate.type() == Cr3Track.TrackType.CRX_RAW
+                            || candidate.type() == Cr3Track.TrackType.CRX_BIG).toList();
+            if (descriptions.size() == 1) track = descriptions.getFirst();
+        }
+        if (track != null) {
+            metadata.setSensorWidth(track.width());
+            metadata.setSensorHeight(track.height());
+            if (track.cmp1() != null) {
+                metadata.setBitDepth(track.cmp1().bitsPerSample());
+            }
+            if (track.iad1() != null) {
+                var geometry = track.iad1().toSensorCropGeometry(track.width(), track.height());
+                metadata.setActiveAreaLeft(geometry.activeLeft());
+                metadata.setActiveAreaTop(geometry.activeTop());
+                metadata.setActiveAreaRight(geometry.activeRight());
+                metadata.setActiveAreaBottom(geometry.activeBottom());
             }
         }
 

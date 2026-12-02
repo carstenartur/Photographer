@@ -68,20 +68,7 @@ public final class Cr3ColorImporter implements PlugIn {
         }
         int width = source.getWidth();
         int height = source.getHeight();
-        short[][] planes = contiguousPlanes(source);
-        if (planes == null) {
-            planes = new short[3][Math.multiplyExact(width, height)];
-            int[] row = new int[width];
-            for (int band = 0; band < planes.length; band++) {
-                for (int y = 0; y < height; y++) {
-                    source.getSamples(source.getMinX(), source.getMinY() + y, width, 1, band, row);
-                    for (int x = 0; x < width; x++) {
-                        planes[band][y * width + x] = (short) row[x];
-                    }
-                }
-            }
-        }
-
+        short[][] planes = ownedPlanes(source);
         var stack = new ImageStack(width, height);
         for (int band = 0; band < planes.length; band++) {
             stack.addSlice(CHANNELS[band], planes[band]);
@@ -99,6 +86,25 @@ public final class Cr3ColorImporter implements PlugIn {
         }
         image.setDisplayRange(0, 65535);
         return image;
+    }
+
+    static short[][] ownedPlanes(Raster source) {
+        int width = source.getWidth(), height = source.getHeight();
+        short[][] planes = contiguousPlanes(source);
+        if (planes == null) {
+            planes = new short[3][Math.multiplyExact(width, height)];
+            int[] row = new int[width];
+            for (int band = 0; band < planes.length; band++) {
+                for (int y = 0; y < height; y++) {
+                    source.getSamples(source.getMinX(), source.getMinY() + y, width, 1, band, row);
+                    for (int x = 0; x < width; x++) {
+                        planes[band][y * width + x] = (short) row[x];
+                    }
+                }
+            }
+        }
+
+        return planes;
     }
 
     private static short[][] contiguousPlanes(Raster source) {

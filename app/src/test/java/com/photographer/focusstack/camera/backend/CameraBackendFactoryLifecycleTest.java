@@ -29,6 +29,73 @@ import static org.mockito.Mockito.when;
 
 class CameraBackendFactoryLifecycleTest {
 
+    @Test void staleSnapshotCannotDisplaceTheCurrentCachedTransport() {
+        // A persisted profile can have the same ID that profile-less Astro historically synthesized.
+        var old = profile("astro-default","http://old.local");
+        var current = profile("astro-default","http://current.local");
+        var repository = mock(com.photographer.focusstack.camera.repository.CameraProfileRepository.class);
+        when(repository.currentSnapshot(current.id())).thenReturn(Optional.of(current));
+        var transportFactory = mock(CcapiRestTemplateFactory.class);
+        var fingerprint = fingerprint("http://current.local:80", false, 1, 0);
+        when(transportFactory.fingerprint(any(),any())).thenReturn(fingerprint);
+        var handle = transport(mock(CloseableHttpClient.class),"synthetic");
+        when(transportFactory.createWithFingerprint(any(),any())).thenReturn(new CcapiTransportCreation(handle,fingerprint));
+        var factory = new CameraBackendFactory(0,0,0,0,0,emptyRegistry(),transportFactory,
+                new com.photographer.focusstack.camera.service.CameraProfileService(repository));
+        var currentBackend = factory.getBackend(current);
+        factory.createMockBackend();
+        assertThrows(com.photographer.focusstack.camera.exception.CameraProfileChangedException.class,
+                () -> factory.getBackend(old));
+        verify(transportFactory,never()).fingerprint(org.mockito.ArgumentMatchers.eq(old),any());
+        assertSame(currentBackend,factory.getBackend(current));
+        assertFalse(handle.isClosed());
+        factory.close();
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({
+            "camera.local/ccapi, http://camera.local:8080/ccapi",
+            "camera.local:8088/ccapi, http://camera.local:8088/ccapi",
+            "[::1]/ccapi, http://[::1]:8080/ccapi"
+    })
+    void transportUsesTheSameImplicitPortAsTheLeaseForBareCameraLocations(String location, URI expected) {
+        var transport = mock(CcapiRestTemplateFactory.class);
+        var factory = factory(emptyRegistry(),transport);
+        var legacy = new CameraProfile("legacy","Legacy","ccapi",location,1,3,0);
+        when(transport.fingerprint(any(),any())).thenThrow(new IllegalStateException("stop before opening"));
+        assertThrows(IllegalStateException.class, () -> factory.getBackend(legacy));
+        verify(transport).fingerprint(legacy,expected);
+    }
+
+    @Test void unregisteredTypeNeverResolvesACcapiTransport() {
+        var transport = mock(CcapiRestTemplateFactory.class);
+        var factory = factory(emptyRegistry(),transport);
+        var unknown = new CameraProfile("alias","Alias","other","camera.local",1,3,0);
+        assertThrows(IllegalArgumentException.class, () -> factory.getBackend(unknown));
+        org.mockito.Mockito.verifyNoInteractions(transport);
+    }
+
+    @Test
+    void usbProfilesReuseTheFirstDeviceUntilEvictionOrShutdown() {
+        var factory = factory(emptyRegistry(), mock(CcapiRestTemplateFactory.class));
+        var camera = mock(com.photographer.ptp.session.PtpCamera.class, org.mockito.Mockito.RETURNS_DEEP_STUBS);
+        when(camera.getSession().getTransport().isOpen()).thenReturn(true);
+        var backend = new com.photographer.ptp.backend.PtpCameraBackend(camera);
+        var first = new CameraProfile("a","A","canon-usb",null,1,1,0.1);
+        var alias = new CameraProfile("b","B","canon-usb",null,1,1,0.1);
+        try (var scanner = org.mockito.Mockito.mockStatic(com.photographer.ptp.backend.PtpCameraBackendFactory.class)) {
+            scanner.when(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend).thenReturn(backend);
+            assertSame(factory.getBackend(first), factory.getBackend(alias));
+            scanner.verify(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend, times(1));
+            factory.evict("b");
+            verify(camera).close();
+            factory.getBackend(first);
+            scanner.verify(com.photographer.ptp.backend.PtpCameraBackendFactory::createUsbBackend, times(2));
+            factory.close();
+            verify(camera,times(2)).close();
+        }
+    }
+
     @Test
     void evictionClosesTheProfileTransportAndClearsItsPasswordCopy() throws Exception {
         CameraBackendRegistry registry = emptyRegistry();
@@ -265,7 +332,10 @@ class CameraBackendFactoryLifecycleTest {
     private static CameraBackendFactory factory(
             CameraBackendRegistry registry,
             CcapiRestTemplateFactory transportFactory) {
-        return new CameraBackendFactory(0, 0, 0, 0, 0, registry, transportFactory);
+        var profiles = mock(com.photographer.focusstack.camera.service.CameraProfileService.class);
+        when(profiles.whileCurrent(any(),any())).thenAnswer(call ->
+                call.<java.util.function.Supplier<?>>getArgument(1).get());
+        return new CameraBackendFactory(0, 0, 0, 0, 0, registry, transportFactory, profiles);
     }
 
     private static CameraBackendRegistry emptyRegistry() {

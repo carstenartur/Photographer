@@ -1,10 +1,12 @@
 package com.photographer.focusstack.camera.backend;
 
 import com.photographer.focusstack.app.config.CcapiAuthenticationProperties;
+import com.photographer.focusstack.camera.service.CameraProfileService;
 import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.model.CameraProfile;
 import com.photographer.focusstack.plugin.CameraBackendPlugin;
 import com.photographer.ptp.backend.PtpCameraBackendFactory;
+import com.photographer.ptp.backend.PtpCameraBackend;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,10 +15,8 @@ import org.springframework.stereotype.Component;
 
 import java.net.URI;
 import java.nio.file.Path;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -41,6 +41,7 @@ public class CameraBackendFactory {
 
     private static final Logger log = LoggerFactory.getLogger(CameraBackendFactory.class);
 
+    private final CameraProfileService profiles;
     private final long mockDelayMs;
     private final int simulateTimeoutAfterFrames;
     private final int simulateDisconnectAfterFrames;
@@ -52,6 +53,10 @@ public class CameraBackendFactory {
     /** Cache backends together with their transport identity and owned cleanup action. */
     private final Map<String, CachedBackend> cache = new ConcurrentHashMap<>();
 
+    // Current USB discovery always opens the first physical Canon device.
+    private final java.util.Set<String> usbProfiles = new java.util.HashSet<>();
+    private PtpCameraBackend usb;
+
     public CameraBackendFactory(
             @Value("${camera.mock.delay-ms:50}") long mockDelayMs,
             @Value("${camera.mock.simulate-timeout-after-frames:0}") int simulateTimeoutAfterFrames,
@@ -59,7 +64,9 @@ public class CameraBackendFactory {
             @Value("${camera.mock.simulate-empty-frame-at:0}") int simulateEmptyFrameAt,
             @Value("${camera.mock.simulate-movement-at:0}") int simulateMovementAt,
             CameraBackendRegistry cameraBackendRegistry,
-            CcapiRestTemplateFactory ccapiRestTemplateFactory) {
+            CcapiRestTemplateFactory ccapiRestTemplateFactory,
+            CameraProfileService profiles) {
+        this.profiles = profiles;
         this.mockDelayMs = mockDelayMs;
         this.simulateTimeoutAfterFrames = simulateTimeoutAfterFrames;
         this.simulateDisconnectAfterFrames = simulateDisconnectAfterFrames;
@@ -78,6 +85,24 @@ public class CameraBackendFactory {
      */
     public CameraBackend getBackend(CameraProfile profile) {
         Objects.requireNonNull(profile, "profile");
+        return profiles.whileCurrent(profile, () -> resolveCurrent(profile));
+    }
+
+    /** Creates an independent simulator with the configured mock delay and failure modes. */
+    public MockCameraBackend createMockBackend() {
+        return new MockCameraBackend(mockDelayMs, simulateTimeoutAfterFrames,
+                simulateDisconnectAfterFrames, simulateEmptyFrameAt, simulateMovementAt);
+    }
+
+    private CameraBackend resolveCurrent(CameraProfile profile) {
+        if ("canon-usb".equals(CameraBackendTypes.canonical(profile.backendType()))) {
+            synchronized (usbProfiles) {
+                if (usb != null && !usb.isTransportOpen()) closeUsb();
+                if (usb == null) usb = PtpCameraBackendFactory.createUsbBackend();
+                usbProfiles.add(profile.id());
+                return usb;
+            }
+        }
         BackendFingerprint desiredFingerprint = fingerprint(profile);
         AtomicReference<CachedBackend> retired = new AtomicReference<>();
 
@@ -99,8 +124,20 @@ public class CameraBackendFactory {
         return selected.backend();
     }
 
+    /** Distinct profiles can share a CCAPI feed only for the same unauthenticated transport. */
+    public boolean shareUnauthenticatedCcapiTransport(CameraProfile left, CameraProfile right) {
+        if (!"canon-ccapi".equals(CameraBackendTypes.canonical(left.backendType()))
+                || !"canon-ccapi".equals(CameraBackendTypes.canonical(right.backendType()))) return false;
+        BackendFingerprint first = fingerprint(left);
+        return first.credentialState() != null && !first.credentialState().credentialsConfigured()
+                && first.equals(fingerprint(right));
+    }
+
     /** Removes and closes a cached backend so later access creates a fresh transport. */
     public void evict(String profileId) {
+        synchronized (usbProfiles) {
+            if (usbProfiles.contains(profileId)) closeUsb();
+        }
         CachedBackend removed = cache.remove(profileId);
         if (removed != null) {
             closeSafely(profileId, removed);
@@ -110,39 +147,44 @@ public class CameraBackendFactory {
     /** Releases all per-profile HTTP clients and credential copies during shutdown. */
     @PreDestroy
     public void close() {
+        synchronized (usbProfiles) { closeUsb(); }
         cache.forEach(this::closeSafely);
         cache.clear();
     }
 
+    /** Caller holds the USB monitor. An alias eviction releases the physical session for rediscovery. */
+    private void closeUsb() {
+        if (usb == null) return;
+        try {
+            usb.getCamera().close();
+        } finally {
+            usb = null;
+            usbProfiles.clear();
+        }
+    }
+
     private BackendFingerprint fingerprint(CameraProfile profile) {
-        String type = normalizedType(profile.backendType());
+        String type = CameraBackendTypes.canonical(profile.backendType());
         if ("mock".equals(type) || "canon-usb".equals(type)) {
             return BackendFingerprint.unmanaged(type, "");
         }
         if ("folder".equals(type)) {
             return BackendFingerprint.unmanaged(type, normalizedFolder(profile).toString());
         }
-        if (cameraBackendRegistry.findByType(type).isPresent()) {
-            return BackendFingerprint.unmanaged(type, "plugin");
+        if ("canon-ccapi".equals(type)) {
+            return BackendFingerprint.ccapi(type, ccapiRestTemplateFactory.fingerprint(profile, ccapiBaseUri(profile)));
         }
-
-        URI baseUri = ccapiBaseUri(profile);
-        CcapiTransportFingerprint ccapiFingerprint =
-                ccapiRestTemplateFactory.fingerprint(profile, baseUri);
-        return BackendFingerprint.ccapi(type, ccapiFingerprint);
+        if (cameraBackendRegistry.findByType(type).isPresent()) return BackendFingerprint.unmanaged(type, "plugin");
+        throw new IllegalArgumentException("Unknown camera backend type");
     }
 
     private CachedBackend createBackend(
             CameraProfile profile,
             BackendFingerprint plannedFingerprint) {
-        String type = normalizedType(profile.backendType());
+        String type = CameraBackendTypes.canonical(profile.backendType());
         if ("mock".equals(type)) {
             log.info("Creating MockCameraBackend for profile '{}' ({})", profile.name(), profile.id());
-            return CachedBackend.unmanaged(
-                    new MockCameraBackend(mockDelayMs, simulateTimeoutAfterFrames,
-                            simulateDisconnectAfterFrames, simulateEmptyFrameAt,
-                            simulateMovementAt),
-                    plannedFingerprint);
+            return CachedBackend.unmanaged(createMockBackend(), plannedFingerprint);
         }
         if ("folder".equals(type)) {
             Path folderPath = normalizedFolder(profile);
@@ -155,17 +197,12 @@ public class CameraBackendFactory {
                     new FolderCameraBackend(folderPath), plannedFingerprint);
         }
 
-        if ("canon-usb".equals(type)) {
-            log.info("Creating PtpCameraBackend (USB) for profile '{}' ({})", profile.name(), profile.id());
-            return CachedBackend.unmanaged(
-                    PtpCameraBackendFactory.createUsbBackend(), plannedFingerprint);
-        }
-
-        Optional<CameraBackendPlugin> pluginBackend = cameraBackendRegistry.findByType(type);
-        if (pluginBackend.isPresent()) {
+        if (!"canon-ccapi".equals(type)) {
+            CameraBackendPlugin pluginBackend = cameraBackendRegistry.findByType(type)
+                    .orElseThrow(() -> new IllegalArgumentException("Camera backend plugin is unavailable"));
             log.info("Using external CameraBackendPlugin '{}' for profile '{}' ({})",
                     type, profile.name(), profile.id());
-            return CachedBackend.unmanaged(pluginBackend.get(), plannedFingerprint);
+            return CachedBackend.unmanaged(pluginBackend, plannedFingerprint);
         }
 
         CcapiTransportCreation creation =
@@ -187,13 +224,6 @@ public class CameraBackendFactory {
         }
     }
 
-    private static String normalizedType(String backendType) {
-        if (backendType == null || backendType.isBlank()) {
-            throw new IllegalArgumentException("Camera backend type is required");
-        }
-        return backendType.trim().toLowerCase(Locale.ROOT);
-    }
-
     private static Path normalizedFolder(CameraProfile profile) {
         String path = profile.host();
         if (path == null || path.isBlank()) {
@@ -211,11 +241,13 @@ public class CameraBackendFactory {
                     "Profile '" + profile.name() + "': host is required for canon-ccapi");
         }
         String trimmed = host.trim();
-        String value = trimmed.regionMatches(true, 0, "http://", 0, 7)
-                || trimmed.regionMatches(true, 0, "https://", 0, 8)
-                ? trimmed
-                : "http://" + trimmed + ":8080";
-        return CcapiRestTemplateFactory.normalizeBaseUri(URI.create(value));
+        boolean explicitScheme = trimmed.contains("://");
+        URI uri = URI.create(explicitScheme ? trimmed : "http://" + trimmed);
+        if (!explicitScheme && uri.getPort() < 0) {
+            // Apply the camera default to the authority, never to the path.
+            uri = org.springframework.web.util.UriComponentsBuilder.fromUri(uri).port(8080).build(true).toUri();
+        }
+        return CcapiRestTemplateFactory.normalizeBaseUri(uri);
     }
 
     private void closeSafely(String profileId, CachedBackend cachedBackend) {

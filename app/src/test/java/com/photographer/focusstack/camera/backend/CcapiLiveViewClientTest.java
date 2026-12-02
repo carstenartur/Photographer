@@ -39,6 +39,22 @@ class CcapiLiveViewClientTest {
     private static final String FLIP_100 = CONTROL_100 + "/flip";
 
     @Test
+    void interruptedReadinessAfterAcknowledgedStartRestoresOffBeforeReturning() {
+        var poster = new RecordingPoster();
+        var client = new CcapiLiveViewClient(PROFILE, mock(RestTemplate.class),
+                () -> endpoints("/ccapi/ver100/shooting/liveview", CONTROL_100), Map::of,
+                poster, Duration.ofMillis(500), unused -> { throw new InterruptedException("detached"); });
+        try {
+            assertThatThrownBy(() -> client.start("medium")).isInstanceOf(CameraOperationException.class);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(poster.bodyStrings()).containsExactly(
+                    "{\"liveviewsize\":\"medium\",\"cameradisplay\":\"on\"}",
+                    "{\"liveviewsize\":\"off\",\"cameradisplay\":\"on\"}");
+            assertThat(client.state()).isEqualTo(CcapiLiveViewClient.State.STOPPED);
+        } finally { Thread.interrupted(); }
+    }
+
+    @Test
     void mapsAdvertisedCanonTransportsToVendorNeutralModes() {
         Fixture fixture = fixture(
                 endpoints(
@@ -88,7 +104,7 @@ class CcapiLiveViewClientTest {
         assertThatThrownBy(fixture.client::getFrame)
                 .isInstanceOfSatisfying(CameraOperationException.class,
                         failure -> assertThat(failure.reason()).isEqualTo(METHOD_NOT_ALLOWED));
-        verify(fixture.restTemplate, never()).getForObject(FLIP_100, byte[].class);
+        verify(fixture.restTemplate, never()).execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
         assertThat(fixture.poster.bodies).isEmpty();
     }
 
@@ -100,7 +116,7 @@ class CcapiLiveViewClientTest {
                         "/ccapi/ver100/shooting/liveview/flip", FLIP_100),
                 Map.of());
         byte[] jpeg = {(byte) 0xff, (byte) 0xd8, 1};
-        when(fixture.restTemplate.getForObject(FLIP_100, byte[].class)).thenReturn(jpeg);
+        when(fixture.restTemplate.execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY)).thenReturn(jpeg);
 
         LiveViewFrame first = fixture.client.getFrame();
         LiveViewFrame second = fixture.client.getFrame();
@@ -127,19 +143,19 @@ class CcapiLiveViewClientTest {
                         "/ccapi/ver110/shooting/liveview", Set.of(HttpMethod.POST),
                         "/ccapi/ver100/shooting/liveview/flip", Set.of(HttpMethod.GET),
                         "/ccapi/ver110/shooting/liveview/flip", Set.of(HttpMethod.POST)));
-        when(fixture.restTemplate.getForObject(FLIP_100, byte[].class))
+        when(fixture.restTemplate.execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY))
                 .thenReturn(new byte[]{1});
 
         fixture.client.getFrame();
 
-        verify(fixture.restTemplate).getForObject(FLIP_100, byte[].class);
-        verify(fixture.restTemplate, never()).getForObject(flip110, byte[].class);
+        verify(fixture.restTemplate).execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
+        verify(fixture.restTemplate, never()).execute(flip110, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
     }
 
     @Test
     void restartsExactlyOnceWhenCameraReportsLiveViewNotStarted() {
         Fixture fixture = standardFixture();
-        when(fixture.restTemplate.getForObject(FLIP_100, byte[].class))
+        when(fixture.restTemplate.execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY))
                 .thenThrow(unavailable(LIVE_VIEW_NOT_STARTED, "Live view not started"))
                 .thenReturn(new byte[]{7});
 
@@ -155,7 +171,7 @@ class CcapiLiveViewClientTest {
     @Test
     void doesNotMisclassifyDeviceBusyAsAStartCorrection() {
         Fixture fixture = standardFixture();
-        when(fixture.restTemplate.getForObject(FLIP_100, byte[].class))
+        when(fixture.restTemplate.execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY))
                 .thenThrow(unavailable(DEVICE_BUSY, "Device busy"));
 
         assertThatThrownBy(fixture.client::getFrame)
@@ -169,7 +185,7 @@ class CcapiLiveViewClientTest {
     void treatsAlreadyStartedAndNotStartedAsIdempotentLifecycleResults() {
         Fixture fixture = standardFixture();
         fixture.poster.failNext(operation(ALREADY_STARTED));
-        when(fixture.restTemplate.getForObject(FLIP_100, byte[].class))
+        when(fixture.restTemplate.execute(FLIP_100, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY))
                 .thenReturn(new byte[]{3});
 
         assertThat(fixture.client.getFrame().data()).containsExactly(3);

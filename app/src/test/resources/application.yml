@@ -2,8 +2,12 @@
 camera:
   mock:
     enabled: true
+  original-import:
+    root: ${java.io.tmpdir}/photographer-test-originals-${random.uuid}
 
 focusstack:
+  recipes:
+    root: ${java.io.tmpdir}/photographer-test-recipes-${random.uuid}
   storage:
     images-dir: ${java.io.tmpdir}/focusstack-test-images
   security:

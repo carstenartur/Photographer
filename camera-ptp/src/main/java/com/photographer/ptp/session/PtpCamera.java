@@ -71,9 +71,9 @@ public class PtpCamera implements AutoCloseable {
     }
 
     public PtpCamera(PtpTransport transport, Config config) {
-        this.transport = transport;
         this.config = config;
         this.session = new PtpSession(transport);
+        this.transport = session.getTransport();
         this.eventLoop = new EventLoop(session);
     }
 
@@ -609,7 +609,20 @@ public class PtpCamera implements AutoCloseable {
         try {
             // Canon EOS requires enabling EVF mode first, then routing output to PC
             setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 1);
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_PC);
+            try {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_PC);
+            } catch (RuntimeException failure) {
+                // Mode changed before the second property failed. Restore both settings under the same ownership.
+                boolean interrupted = Thread.interrupted();
+                try {
+                    stopLiveView();
+                } catch (RuntimeException cleanupFailure) {
+                    failure.addSuppressed(cleanupFailure);
+                } finally {
+                    if (interrupted) Thread.currentThread().interrupt();
+                }
+                throw failure;
+            }
         } finally {
             eventLoop.resume();
         }
@@ -622,9 +635,12 @@ public class PtpCamera implements AutoCloseable {
         }
         eventLoop.suspend();
         try {
-            PtpTransport.DataResponse dr = session.executeReceiveData(
-                    CanonConstants.OC_EOS_GET_LIVEVIEW_DATA, 0x00100000);
-            return CanonLiveViewDecoder.extractJpeg(dr.data());
+            var request = PtpContainer.createCommand(CanonConstants.OC_EOS_GET_LIVEVIEW_DATA,
+                    session.nextTransactionId(), 0x00100000);
+            // The payload also carries Canon EVF metadata around the encoded image.
+            var result = transport.executeReceiveBounded(request, 9 * 1024 * 1024);
+            if (!result.response().isOk()) throw new PtpException("Camera declined live view frame");
+            return CanonLiveViewDecoder.extractJpeg(result.data());
         } finally {
             eventLoop.resume();
         }
@@ -634,8 +650,11 @@ public class PtpCamera implements AutoCloseable {
         if (!isCanon) return;
         eventLoop.suspend();
         try {
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_TFT);
-            setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 0);
+            try {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_OUTPUT, CanonConstants.EVF_OUTPUT_TFT);
+            } finally {
+                setCanonProperty(CanonConstants.DPC_EOS_EVF_MODE, 0);
+            }
         } finally {
             eventLoop.resume();
         }
@@ -797,6 +816,16 @@ public class PtpCamera implements AutoCloseable {
     }
 
     // ── Storage ──
+
+    public <T> T withOriginalReader(java.util.function.Function<PtpOriginalReader, T> operation) {
+        var reader = new PtpOriginalReader(session, deviceInfo);
+        eventLoop.suspend();
+        try {
+            return operation.apply(reader);
+        } finally {
+            eventLoop.resume();
+        }
+    }
 
     public List<StorageEntry> listImages() {
         eventLoop.suspend();

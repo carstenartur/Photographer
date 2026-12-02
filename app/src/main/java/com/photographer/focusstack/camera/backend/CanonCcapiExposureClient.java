@@ -1,0 +1,120 @@
+package com.photographer.focusstack.camera.backend;
+
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
+import com.photographer.focusstack.camera.exception.CameraOperationException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+final class CanonCcapiExposureClient implements ExposureCompensationProvider {
+    private static final String EXPOSURE = "/shooting/settings/exposure";
+    private static final Pattern EV = Pattern.compile("([+-]?)(\\d{1,2})(?:\\.(\\d{1,3})|_(\\d)/(\\d))?");
+    private final String profileId;
+    private final RestTemplate rest;
+    private final Supplier<CcapiEndpointCatalog> catalog;
+    private final ObjectMapper json = new ObjectMapper();
+
+    CanonCcapiExposureClient(String profileId, RestTemplate rest, Supplier<CcapiEndpointCatalog> catalog) {
+        this.profileId = profileId;
+        this.rest = rest;
+        this.catalog = catalog;
+    }
+
+    public ExposureCompensationState getExposureCompensation() {
+        var snapshot = read();
+        return new ExposureCompensationState(snapshot.current(), snapshot.values().keySet().stream().toList());
+    }
+
+    public void setExposureCompensation(double ev) {
+        var snapshot = read();
+        String wireValue = snapshot.values().entrySet().stream()
+                .filter(entry -> ExposureCompensationState.matches(entry.getKey(), ev))
+                .map(Map.Entry::getValue).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Requested EV is not supported by the camera"));
+        request(snapshot.url(), HttpMethod.PUT, Map.of("value", wireValue));
+    }
+
+    private Snapshot read() {
+        var endpoints = catalog.get();
+        var exposure = endpoints.findOperation(EXPOSURE, Set.of(HttpMethod.GET, HttpMethod.PUT), false)
+                .orElseThrow(() -> new UnsupportedOperationException("Writable exposure compensation is unavailable"));
+        var mode = endpoints.findOperation("/shooting/settings/shootingmodedial", Set.of(HttpMethod.GET), false)
+                .or(() -> endpoints.findOperation("/shooting/settings/shootingmode", Set.of(HttpMethod.GET), false))
+                .orElseThrow(() -> new UnsupportedOperationException("The exposure mode cannot be verified"));
+        String modeValue = request(mode.url(), HttpMethod.GET, null).path("value").asText("").toLowerCase(Locale.ROOT);
+        if (!Set.of("p", "av", "tv").contains(modeValue)) {
+            throw new UnsupportedOperationException("Exposure recipes require P, Av or Tv mode");
+        }
+        JsonNode response = request(exposure.url(), HttpMethod.GET, null);
+        JsonNode ability = response.path("ability");
+        if (!ability.isArray() || ability.isEmpty() || ability.size() > 256 || !response.path("value").isTextual()) {
+            throw rejected();
+        }
+        try {
+            Map<Double, String> values = new LinkedHashMap<>();
+            for (JsonNode entry : ability) {
+                if (!entry.isTextual()) throw rejected();
+                values.putIfAbsent(parseEv(entry.asText()), entry.asText());
+            }
+            double current = parseEv(response.path("value").asText());
+            return new Snapshot(exposure.url(), current, values);
+        } catch (IllegalArgumentException malformed) {
+            throw rejected();
+        }
+    }
+
+    private JsonNode request(String url, HttpMethod method, Map<String, String> body) {
+        try {
+            JsonNode response = rest.execute(url, method, request -> {
+                request.getHeaders().setAccept(java.util.List.of(MediaType.APPLICATION_JSON));
+                if (body != null) {
+                    request.getHeaders().setContentType(MediaType.APPLICATION_JSON);
+                    request.getBody().write(json.writeValueAsBytes(body));
+                }
+            }, result -> {
+                byte[] data = result.getBody().readNBytes(16_385);
+                if (data.length > 16_384) throw rejected();
+                return data.length == 0 ? json.createObjectNode() : json.readTree(data);
+            });
+            if (response == null || !response.isObject()) throw rejected();
+            return response;
+        } catch (CameraOperationException typed) {
+            throw typed;
+        } catch (RestClientException failure) {
+            throw rejected();
+        }
+    }
+
+    static double parseEv(String value) {
+        var match = EV.matcher(value == null ? "" : value);
+        if (!match.matches()) throw new IllegalArgumentException("Invalid EV value");
+        double magnitude = Integer.parseInt(match.group(2));
+        if (match.group(3) != null) magnitude += Double.parseDouble("0." + match.group(3));
+        if (match.group(4) != null) {
+            int numerator = Integer.parseInt(match.group(4));
+            int denominator = Integer.parseInt(match.group(5));
+            if ((denominator != 2 && denominator != 3) || numerator == 0 || numerator >= denominator) {
+                throw new IllegalArgumentException("Invalid EV fraction");
+            }
+            magnitude += (double) numerator / denominator;
+        }
+        if (magnitude > 20) throw new IllegalArgumentException("Invalid EV range");
+        return "-".equals(match.group(1)) ? -magnitude : magnitude;
+    }
+
+    private CameraOperationException rejected() {
+        return new CameraOperationException(profileId, CameraOperationException.Reason.CAMERA_REJECTED, null);
+    }
+
+    private record Snapshot(String url, double current, Map<Double, String> values) { }
+}

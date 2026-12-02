@@ -308,6 +308,22 @@
         "algorithm": "sha256",
         "digest": "The fixture registry pins each original CR3 and native PGM. The fixture preparer pins the DNGLab executable."
       }
+    },
+    {
+      "id": "SRC-020",
+      "class": "black-box-reference",
+      "title": "EOS R crop Dual Pixel RAW camera original and independent native mosaics",
+      "citation": "CC0 1.0 camera submission 4667, https://raw.pixls.us/json/getrepository.php and https://raw.pixls.us/getfile.php/4667/nice/Canon%20-%20EOS%20R%20-%203:2.CR3 . Sensor references from the compiled Debian libraw-bin 0.21.4-2+deb13u1 unprocessed_raw with shots 0 and 1.",
+      "verifiedDate": "2026-12-01",
+      "permittedUse": "Inspect recorded CCDT, sample tables, CMP1 and extents. Compare each selected native raster with its pinned black-box output.",
+      "prohibitedUse": "No external implementation source or proprietary optical interpretation. No camera burst claim.",
+      "repositoryEvidence": [
+        "docs/cr3-results/2026-12-01-raw-samples/README.md"
+      ],
+      "integrity": {
+        "algorithm": "sha256",
+        "digest": "08ae87dd40cf051d2073d0eb2309548297ce8780e0d956bd766fe36dc561d7d1"
+      }
     }
   ]
 }

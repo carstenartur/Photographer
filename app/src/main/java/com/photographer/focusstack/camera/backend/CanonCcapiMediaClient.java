@@ -2,6 +2,8 @@ package com.photographer.focusstack.camera.backend;
 
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.common.camera.CameraMediaProvider;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.photographer.focusstack.common.camera.CameraMediaReference;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -47,6 +49,7 @@ import static com.photographer.focusstack.camera.exception.CameraOperationExcept
  */
 final class CanonCcapiMediaClient {
 
+    private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern VERSION_PATTERN = Pattern.compile("(?:^|/)ver(\\d+)(?:/|$)");
     private static final Pattern MEDIA_PATH_PATTERN =
             Pattern.compile("^/ccapi/ver\\d+/contents/.+\\.[^/]+$");
@@ -82,10 +85,13 @@ final class CanonCcapiMediaClient {
         List<DirectoryQuery> directories = new ArrayList<>();
         boolean directoryLimitReached = false;
 
+        if (storages.size() > 32) throw rejected(null);
         storageLoop:
         for (String storage : storages) {
+            requireDescendant(contents, storage);
             checkCancelled();
             for (String directory : listPaths(resolveCameraValue(storage).toString())) {
+                requireDescendant(storage, directory);
                 for (String format : cameraFormats(query.formats())) {
                     if (directories.size() >= MAX_DIRECTORIES) {
                         directoryLimitReached = true;
@@ -119,6 +125,8 @@ final class CanonCcapiMediaClient {
                 String url = queryUrl(directory.directoryValue(), directory.format(),
                         "list", page);
                 for (String value : listPaths(url)) {
+                    requireDescendant(directory.directoryValue(), value);
+                    if (!MEDIA_PATH_PATTERN.matcher(resolveCameraValue(value).getPath()).matches()) throw rejected(null);
                     CameraMediaReference reference = reference(value);
                     if (!requestedFormat(reference.format(), query.formats())) {
                         continue;
@@ -136,6 +144,85 @@ final class CanonCcapiMediaClient {
 
         return new CameraMediaProvider.MediaPage(
                 List.copyOf(references.values()), totalAvailable, truncated);
+    }
+
+    /** Snapshot card/directory names once; page counts and object lists are fetched on demand. */
+    private static final class ContentsCursor implements OriginalMediaProvider.Cursor {
+        final List<String> cards;
+        int card;
+        List<String> folders;
+        int folder, page = 1, pages, offset;
+
+        ContentsCursor(List<String> cards) { this.cards = cards; }
+        ContentsCursor(ContentsCursor original) {
+            cards = original.cards;
+            card = original.card;
+            folders = original.folders;
+            folder = original.folder;
+            page = original.page;
+            pages = original.pages;
+            offset = original.offset;
+        }
+
+        void nextFolder() {
+            folder++;
+            page = 1;
+            pages = offset = 0;
+            if (folder >= folders.size()) nextCard();
+        }
+
+        void nextCard() {
+            card++;
+            folder = 0;
+            folders = null;
+        }
+    }
+
+    OriginalMediaProvider.Catalog listOriginals(OriginalMediaProvider.Cursor after) {
+        String contents = CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId);
+        ContentsCursor cursor = after == null ? new ContentsCursor(listPaths(contents))
+                : new ContentsCursor((ContentsCursor) after);
+        if (cursor.cards.size() > 32) throw rejected(null);
+        var items = new ArrayList<OriginalMediaProvider.Item>();
+        // Empty directories/cards may span calls. Each returned cursor always advances.
+        for (int step = 0; step < 8 && cursor.card < cursor.cards.size() && items.isEmpty(); step++) {
+            String card = cursor.cards.get(cursor.card);
+            requireDescendant(contents, card);
+            if (cursor.folders == null) cursor.folders = listPaths(resolveCameraValue(card).toString());
+            if (cursor.folders.isEmpty()) {
+                cursor.nextCard();
+                continue;
+            }
+            String folder = cursor.folders.get(cursor.folder);
+            requireDescendant(card, folder);
+            if (cursor.pages == 0) {
+                DirectoryQuery count = count(folder, "all");
+                cursor.pages = Math.max(count.pageNumber(), count.contentsNumber() > 0 ? 1 : 0);
+                if (cursor.pages == 0) {
+                    cursor.nextFolder();
+                    continue;
+                }
+            }
+            List<String> values = listPaths(queryUrl(folder, "all", "list", cursor.page));
+            int end = Math.min(values.size(), cursor.offset + OriginalMediaProvider.MAX_ITEMS);
+            for (int i = cursor.offset; i < end; i++) {
+                String value = values.get(i);
+                requireDescendant(folder, value);
+                String path = resolveCameraValue(value).getPath();
+                if (!MEDIA_PATH_PATTERN.matcher(path).matches()) throw rejected(null);
+                CameraMediaReference ref = reference(value);
+                String cardPath = resolveCameraValue(card).getPath().replaceFirst("/+$", "");
+                items.add(new OriginalMediaProvider.Item(ref.relativePath(), ref.storage(),
+                        path.substring(cardPath.length() + 1, path.lastIndexOf('/')), ref.fileName(), null, ""));
+            }
+            cursor.offset = end;
+            if (end == values.size()) {
+                cursor.offset = 0;
+                if (cursor.page == cursor.pages) cursor.nextFolder();
+                else cursor.page++;
+            }
+        }
+        return new OriginalMediaProvider.Catalog(items, false, cursor.card < cursor.cards.size() ? cursor : null);
     }
 
     CameraMediaProvider.MediaChunk downloadMedia(
@@ -217,10 +304,34 @@ final class CanonCcapiMediaClient {
         }
     }
 
+    private void requireDescendant(String parent, String child) {
+        String prefix = resolveCameraValue(parent).getPath().replaceFirst("/+$", "") + "/";
+        if (!resolveCameraValue(child).getPath().startsWith(prefix)) throw rejected(null);
+    }
+
+    OriginalMediaProvider.Item inspectOriginal(OriginalMediaProvider.Item item) {
+        URI uri = resolveCameraValue(item.key());
+        requireDescendant(CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId), item.key());
+        if (!MEDIA_PATH_PATTERN.matcher(uri.getPath()).matches()) throw rejected(null);
+        Map<?, ?> info = metadata(appendQuery(uri.toString(), "kind=info"));
+        Object size = info.get("filesize");
+        if (!(size instanceof Number number) || number.longValue() <= 0) throw rejected(null);
+        String revision = info.get("lastmodifieddate") instanceof String date ? date : "";
+        return new OriginalMediaProvider.Item(item.key(), item.card(), item.folder(), item.name(),
+                number.longValue(), revision);
+    }
+
+    private Map<?, ?> metadata(String url) {
+        return restTemplate.execute(URI.create(url), HttpMethod.GET, null, response -> {
+            BoundedBytes bytes = readBounded(response.getBody(), 1024 * 1024);
+            if (bytes.overflow()) throw rejected(null);
+            return JSON.readValue(bytes.data(), Map.class);
+        });
+    }
+
     private DirectoryQuery count(String directoryValue, String format) {
         String url = queryUrl(directoryValue, format, "number", null);
-        @SuppressWarnings("unchecked")
-        Map<String, Object> response = restTemplate.getForObject(url, Map.class);
+        Map<?, ?> response = metadata(url);
         int contentsNumber = nonNegativeInt(
                 response == null ? null : response.get("contentsnumber"));
         int pageNumber = nonNegativeInt(
@@ -228,10 +339,9 @@ final class CanonCcapiMediaClient {
         return new DirectoryQuery(directoryValue, format, contentsNumber, pageNumber);
     }
 
-    @SuppressWarnings("unchecked")
     private List<String> listPaths(String url) {
         checkCancelled();
-        Map<String, Object> response = restTemplate.getForObject(url, Map.class);
+        Map<?, ?> response = metadata(url);
         if (response == null) {
             return List.of();
         }
@@ -552,9 +662,7 @@ final class CanonCcapiMediaClient {
             if (read < 0) {
                 break;
             }
-            if (read == 0) {
-                continue;
-            }
+            if (read == 0) throw rejected(null);
             output.write(buffer, 0, read);
             if (output.size() > maxBytes) {
                 overflow = true;

@@ -39,7 +39,7 @@ public record CtboBox(List<CtboEntry> entries) {
         // Each entry: 4 (index) + 8 (offset) + 8 (size) = 20 bytes
         final int entrySize = 20;
         long available = dataSize - 4; // subtract the 4 bytes already read for count
-        int maxEntries = (int) (available / entrySize);
+        long maxEntries = Math.min(4096, available / entrySize);
         if (count < 0 || count > maxEntries) {
             throw new IllegalArgumentException(
                     "CTBO entry count %d exceeds available payload (%d bytes for %d max entries)"

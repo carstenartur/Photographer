@@ -1,0 +1,30 @@
+# Persistent single-machine profile used by the portable launchers.
+server:
+  address: 127.0.0.1
+spring:
+  datasource:
+    url: jdbc:h2:file:${PHOTOGRAPHER_DATA_DIR:./data}/database/photographer;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
+  jpa:
+    properties:
+      hibernate:
+        search:
+          backend:
+            directory:
+              type: local-heap
+focusstack:
+  storage:
+    images-dir: ${PHOTOGRAPHER_DATA_DIR:./data}/images
+    search-index-dir: ${PHOTOGRAPHER_DATA_DIR:./data}/search-index
+  sessions:
+    base-dir: ${PHOTOGRAPHER_DATA_DIR:./data}/sessions
+  recipes:
+    root: ${PHOTOGRAPHER_DATA_DIR:./data}/recipes
+camera:
+  original-import:
+    root: ${PHOTOGRAPHER_DATA_DIR:./data}/originals
+astro:
+  data-dir: ${PHOTOGRAPHER_DATA_DIR:./data}/astro-sessions
+observer:
+  local-bird:
+    output-directory: ${PHOTOGRAPHER_DATA_DIR:./data}/observer

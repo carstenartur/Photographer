@@ -314,6 +314,74 @@ class CanonCcapiMediaClientTest {
     }
 
     @Test
+    void refusesPersistedSelectionIfContentsEndpointIsNoLongerAdvertised() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        var client = client(http, Map.of());
+        var item = new com.photographer.focusstack.common.camera.OriginalMediaProvider.Item(
+                "/ccapi/ver100/contents/card/dir/file.CR3", "card", "dir", "file.CR3", 42L, "old");
+        CameraOperationException error = assertThrows(CameraOperationException.class, () -> client.inspectOriginal(item));
+        assertEquals(CameraOperationException.Reason.ENDPOINT_NOT_FOUND, error.reason());
+        server.verify();
+    }
+
+    @Test
+    void continuesAtAdvertisedSecondPageAfter256ItemsWithoutRetraversingStorage() {
+        var http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        String contents = BASE_URL + "/ccapi/ver100/contents";
+        String storage = contents + "/sd";
+        String dir = storage + "/100CANON";
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", contents, "get", true))));
+        server.expect(requestTo(contents)).andRespond(withSuccess("{\"path\":[\"" + storage + "\"]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(storage)).andRespond(withSuccess("{\"path\":[\"" + dir + "\"]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(dir + "?type=all&kind=number")).andRespond(withSuccess(
+                "{\"contentsnumber\":257,\"pagenumber\":2}", MediaType.APPLICATION_JSON));
+        String files = java.util.stream.IntStream.rangeClosed(1, 256)
+                .mapToObj(n -> "\"" + dir + "/" + n + ".CR3\"").collect(java.util.stream.Collectors.joining(","));
+        server.expect(requestTo(dir + "?type=all&kind=list&page=1"))
+                .andRespond(withSuccess("{\"path\":[" + files + "]}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(dir + "?type=all&kind=list&page=2"))
+                .andRespond(withSuccess("{\"path\":[\"" + dir + "/257.CR3\"]}", MediaType.APPLICATION_JSON));
+        var page = client.listOriginals(null);
+        assertEquals(256, page.items().size());
+        var next = client.listOriginals(page.next());
+        assertEquals("257.CR3", next.items().getFirst().name());
+        assertEquals(null, next.next());
+        server.verify();
+    }
+
+    @Test
+    void pinsSizeAndModificationDateAndReadsTheUnqualifiedMainRepresentation() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", BASE_URL + "/ccapi/ver100/contents", "get", true))));
+        String path = "/ccapi/ver100/contents/card/100CANON/IMG.CR3";
+        server.expect(requestTo(BASE_URL + path + "?kind=info"))
+                .andRespond(withSuccess("{\"filesize\":4,\"lastmodifieddate\":\"20261101T100000\"}", MediaType.APPLICATION_JSON));
+        server.expect(requestTo(BASE_URL + path)).andExpect(header("Range", "bytes=0-3"))
+                .andRespond(withSuccess(new byte[]{1, 2, 3, 4}, MediaType.APPLICATION_OCTET_STREAM));
+        var selected = client.inspectOriginal(new com.photographer.focusstack.common.camera.OriginalMediaProvider.Item(
+                path, "card", "100CANON", "IMG.CR3", null, ""));
+        assertEquals(4L, selected.size());
+        assertEquals("20261101T100000", selected.revision());
+        assertArrayEquals(new byte[]{1, 2, 3, 4}, client.downloadMedia(reference(path), 0, 4).data());
+        server.verify();
+    }
+
+    @Test
+    void rejectsListedDirectoryFromUnrelatedSameOriginEndpointBeforeContactingIt() {
+        RestTemplate http = new RestTemplate();
+        var server = MockRestServiceServer.bindTo(http).build();
+        String contents = BASE_URL + "/ccapi/ver100/contents";
+        server.expect(requestTo(contents)).andRespond(withSuccess(
+                "{\"path\":[\"/ccapi/ver100/shooting/settings\"]}", MediaType.APPLICATION_JSON));
+        var client = client(http, Map.of("ver100", List.of(Map.of("url", contents, "get", true))));
+        assertThrows(CameraOperationException.class, () -> client.listMedia(CameraMediaProvider.MediaQuery.bounded(10)));
+        server.verify();
+    }
+
+    @Test
     void interruptedCallerGetsCancellationWithoutDisconnectionSemantics() {
         RestTemplate restTemplate = new RestTemplate();
         Thread.currentThread().interrupt();

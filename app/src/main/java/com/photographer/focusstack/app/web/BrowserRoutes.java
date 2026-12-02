@@ -12,6 +12,9 @@ public class BrowserRoutes implements WebMvcConfigurer {
 
     public static final List<String> PATHS = List.of(
             "/cameras", "/jobs", "/jobs/{id}", "/gallery", "/hdr-timelapse", "/face-orbit",
+            "/cameras/{id}/live-view", "/cameras/{id}/diagnostics", "/cameras/{cameraId}/imports",
+            "/imports", "/capture-recipes",
+            "/imports/{id}/raw", "/capture-recipes/runs/{runId}/frames/{frameId}",
             "/observer", "/observer/events", "/observer/events/{id}", "/observer/gallery",
             "/observer/statistics", "/observer/settings", "/astro", "/plugins", "/integrations/fresnel");
 

@@ -4,8 +4,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 /**
  * File-system based implementation of SessionStorage.
@@ -57,6 +60,30 @@ public class FileSessionStorage implements SessionStorage {
         Path sessionDir = validateSessionPath(sessionId);
         Path filePath = validateFilePath(sessionDir, fileName);
         return Files.readAllBytes(filePath);
+    }
+
+    @Override
+    public long fileSize(String sessionId, String fileName) throws IOException {
+        return Files.size(validateFilePath(validateSessionPath(sessionId), fileName));
+    }
+
+    @Override
+    public byte[] readFile(String sessionId, String fileName, int maxBytes) throws IOException {
+        if (maxBytes < 0) throw new IllegalArgumentException("File read limit must not be negative");
+        Path filePath = validateFilePath(validateSessionPath(sessionId), fileName);
+        try (var channel = FileChannel.open(filePath, StandardOpenOption.READ)) {
+            long size = channel.size();
+            if (size > maxBytes) throw new IOException("Stored file exceeds the read limit");
+            byte[] data = new byte[(int) size];
+            ByteBuffer target = ByteBuffer.wrap(data);
+            while (target.hasRemaining()) {
+                if (channel.read(target) < 0) throw new IOException("Stored file changed during reading");
+            }
+            if (channel.read(ByteBuffer.allocate(1)) >= 0) {
+                throw new IOException("Stored file changed during reading");
+            }
+            return data;
+        }
     }
 
     @Override

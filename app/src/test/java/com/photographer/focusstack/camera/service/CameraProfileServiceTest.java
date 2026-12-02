@@ -39,7 +39,7 @@ class CameraProfileServiceTest {
                 "cam-1", "Test Camera", "mock", "localhost", 10, 30, 0.1);
         CameraProfileEntity entity = CameraProfileEntity.fromRecord(profile);
 
-        when(repository.save(any(CameraProfileEntity.class))).thenReturn(entity);
+        when(repository.insert(any(CameraProfileEntity.class))).thenReturn(entity);
         when(repository.findById("cam-1")).thenReturn(Optional.of(entity));
 
         service.createProfile(profile);
@@ -111,7 +111,7 @@ class CameraProfileServiceTest {
                 "cam-1", "Test Camera", "mock", "localhost", 10, 30, 0.1);
         CameraProfileEntity entity = CameraProfileEntity.fromRecord(profile);
 
-        when(repository.save(any(CameraProfileEntity.class))).thenReturn(entity);
+        when(repository.insert(any(CameraProfileEntity.class))).thenReturn(entity);
 
         CameraProfile created = service.createProfile(profile);
         assertNotNull(created);

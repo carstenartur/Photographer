@@ -132,6 +132,7 @@ class PtpCameraTest {
     void liveView() {
         camera.startLiveView();
         byte[] frame = camera.getLiveViewFrame();
+        assertEquals(9 * 1024 * 1024, transport.liveViewReceiveLimit());
         assertNotNull(frame);
         assertTrue(frame.length > 0);
         // Should start with JPEG SOI

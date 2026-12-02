@@ -40,10 +40,19 @@ public final class Cr3Parser {
      * @throws IOException if the container cannot be read
      */
     public static Cr3Container parse(ImageInputStream input) throws Cr3FormatException, IOException {
+        return parse(input, false);
+    }
+
+    /** Server-side RAW inspection omits embedded cover bytes and their unrelated CTBO table. */
+    public static Cr3Container parseSensorTracks(ImageInputStream input) throws Cr3FormatException, IOException {
+        return parse(input, true);
+    }
+
+    private static Cr3Container parse(ImageInputStream input, boolean sensorOnly) throws IOException, Cr3FormatException {
         input.setByteOrder(ByteOrder.BIG_ENDIAN);
 
         long origin = input.getStreamPosition();
-        List<IsoBox> boxes = IsoBmffReader.readBoxes(input, origin, input.length());
+        List<IsoBox> boxes = IsoBmffReader.readBoxes(input, origin, input.length(), sensorOnly ? 1024 : 65_536);
         if (boxes.isEmpty()) {
             throw new Cr3FormatException("No boxes found in file");
         }
@@ -86,19 +95,20 @@ public final class Cr3Parser {
         IsoBox cctpIso = moovBox.findDescendant("CCTP");
         if (cctpIso != null) {
             try { cctpBox = CctpBox.parse(input, cctpIso); } catch (IOException | RuntimeException e) {
+                cctpBox = new CctpBox(List.of()); // A malformed descriptor table cannot establish sensor roles.
                 LOG.warn("Failed to parse CCTP box", e);
             }
         }
 
         IsoBox ctboIso = moovBox.findDescendant("CTBO");
-        if (ctboIso != null) {
+        if (!sensorOnly && ctboIso != null) {
             try { ctboBox = CtboBox.parse(input, ctboIso, origin); } catch (IOException | RuntimeException e) {
                 LOG.warn("Failed to parse CTBO box", e);
             }
         }
 
         IsoBox thmbIso = moovBox.findDescendant("THMB");
-        if (thmbIso != null) {
+        if (!sensorOnly && thmbIso != null) {
             try { thmbBox = ThmbBox.parse(input, thmbIso); } catch (IOException | RuntimeException e) {
                 LOG.warn("Failed to parse THMB box", e);
             }
@@ -108,7 +118,7 @@ public final class Cr3Parser {
         // IsoBmffReader now identifies the Canon PRVW UUID (EA F4 2B 5E...) and correctly
         // skips the 8-byte Canon header before the PRVW child box, so findChild("PRVW") works.
         for (IsoBox box : boxes) {
-            if ("uuid".equals(box.type())) {
+            if (!sensorOnly && "uuid".equals(box.type())) {
                 IsoBox prvwChild = box.findChild("PRVW");
                 if (prvwChild != null) {
                     try { prvwBox = PrvwBox.parse(input, prvwChild); }
@@ -120,7 +130,7 @@ public final class Cr3Parser {
             }
         }
 
-        List<Cr3Track> tracks = parseTracks(input, moovBox, mdatBox, cctpBox, origin);
+        List<Cr3Track> tracks = parseTracks(input, moovBox, boxes.stream().filter(b -> "mdat".equals(b.type())).toList(), cctpBox, origin, sensorOnly ? 4096 : Cr3SampleTable.MAX_SAMPLES);
 
         return new Cr3Container(ftypBox, moovBox, mdatBox, boxes, tracks,
                 cncvBox, cctpBox, ctboBox, thmbBox, prvwBox);
@@ -167,16 +177,18 @@ public final class Cr3Parser {
         }
     }
 
-    private static List<Cr3Track> parseTracks(ImageInputStream input, IsoBox moovBox, IsoBox mdatBox,
-                                               CctpBox cctpBox, long origin) throws IOException {
+    private static List<Cr3Track> parseTracks(ImageInputStream input, IsoBox moovBox, List<IsoBox> media,
+                                               CctpBox cctpBox, long origin, int remaining) throws IOException {
         List<Cr3Track> tracks = new ArrayList<>();
         int trackIndex = 0;
 
         for (IsoBox child : moovBox.children()) {
             if ("trak".equals(child.type())) {
-                Cr3Track track = parseTrack(input, child, trackIndex, mdatBox, cctpBox, origin);
+                if (trackIndex >= 256) throw new IOException("CR3 track count exceeds supported limit");
+                Cr3Track track = parseTrack(input, child, trackIndex, media, cctpBox, origin, remaining);
                 if (track != null) {
                     tracks.add(track);
+                    remaining -= track.sampleCount();
                 }
                 trackIndex++;
             }
@@ -186,7 +198,7 @@ public final class Cr3Parser {
     }
 
     private static Cr3Track parseTrack(ImageInputStream input, IsoBox trakBox, int index,
-                                        IsoBox mdatBox, CctpBox cctpBox, long origin) throws IOException {
+                                        List<IsoBox> media, CctpBox cctpBox, long origin, int remaining) throws IOException {
         IsoBox mdiaBox = trakBox.findChild("mdia");
         if (mdiaBox == null) { LOG.warn("Track {} has no mdia box", index); return null; }
 
@@ -200,23 +212,27 @@ public final class Cr3Parser {
         int width = 0;
         int height = 0;
         String codecType = "";
+        boolean jpegChild = false;
         Cmp1Box cmp1Box = null;
         Iad1Box iad1Box = null;
 
         if (stsdBox != null) {
-            // stsd: FullBox (4 bytes version/flags) + 4 bytes entry count before entries
-            long stsdDataOffset = stsdBox.dataOffset() + 8;
-            input.seek(stsdDataOffset);
-
-            if (stsdBox.dataSize() > 16) {
-                int entrySize = input.readInt();
+            if (stsdBox.dataSize() < 8) throw new IOException("Truncated sample description");
+            input.seek(stsdBox.dataOffset());
+            if (input.readInt() != 0) throw new IOException("Unsupported sample description version");
+            long count = input.readUnsignedInt();
+            if (count > 0) {
+                if (stsdBox.dataSize() < 24) throw new IOException("Truncated sample entry");
+                long entrySize = input.readUnsignedInt();
+                if (entrySize < 16 || entrySize > stsdBox.dataSize() - 8) {
+                    throw new IOException("Invalid sample description extent");
+                }
                 byte[] entryType = new byte[4];
                 input.readFully(entryType);
                 codecType = new String(entryType, java.nio.charset.StandardCharsets.US_ASCII);
-
-                input.skipBytes(8); // 6 reserved + 2 data ref index
-
-                if ("CRAW".equals(codecType) || codecType.startsWith("jpeg") || codecType.startsWith("JPEG")) {
+                input.skipBytes(8);
+                if ("CRAW".equals(codecType) || codecType.equalsIgnoreCase("jpeg")) {
+                    if (entrySize < 36) throw new IOException("Truncated visual sample entry");
                     input.skipBytes(16);
                     width = input.readUnsignedShort();
                     height = input.readUnsignedShort();
@@ -224,7 +240,8 @@ public final class Cr3Parser {
 
                 if ("CRAW".equals(codecType)) {
                     IsoBox crawBox = stsdBox.findChild("CRAW");
-                    if (crawBox != null) {
+                    if (crawBox != null && crawBox.offset() == stsdBox.dataOffset() + 8) {
+                        jpegChild = crawBox.findChild("JPEG") != null || crawBox.findChild("jpeg") != null;
                         IsoBox cmp1Iso = crawBox.findChild("CMP1");
                         if (cmp1Iso != null) {
                             try { cmp1Box = Cmp1Box.parse(input, cmp1Iso); } catch (IOException | RuntimeException e) {
@@ -245,44 +262,11 @@ public final class Cr3Parser {
             }
         }
 
-        // Project the first chunk offset and first sample size for the single-sample layout.
-        long dataOffset = 0;
-        IsoBox stcoBox = stblBox.findChild("stco");
-        IsoBox co64Box = stblBox.findChild("co64");
-        if (co64Box != null) {
-            input.seek(co64Box.dataOffset() + 4);
-            int entryCount = input.readInt();
-            if (entryCount > 0) dataOffset = input.readLong();
-        } else if (stcoBox != null) {
-            input.seek(stcoBox.dataOffset() + 4);
-            int entryCount = input.readInt();
-            if (entryCount > 0) dataOffset = Integer.toUnsignedLong(input.readInt());
-        }
-
-        if (dataOffset < 0) {
-            throw new IOException("CR3 chunk offset exceeds the stream address range");
-        }
-        if (dataOffset > 0) {
-            try {
-                dataOffset = Math.addExact(origin, dataOffset);
-            } catch (ArithmeticException ex) {
-                throw new IOException("CR3 chunk offset exceeds the stream address range", ex);
-            }
-        }
-        long dataSize = 0;
-        IsoBox stszBox = stblBox.findChild("stsz");
-        if (stszBox != null) {
-            input.seek(stszBox.dataOffset() + 4);
-            long sampleSize = Integer.toUnsignedLong(input.readInt());
-            int sampleCount = input.readInt();
-            if (sampleSize > 0) {
-                dataSize = sampleSize;
-            } else if (sampleCount > 0) {
-                dataSize = Integer.toUnsignedLong(input.readInt());
-            }
-        }
-
-        Cr3Track.TrackType type = determineTrackType(index, codecType, cctpBox);
+        var samples = Cr3SampleTable.read(input, stblBox, media, origin, remaining);
+        if (!samples.isEmpty() && codecType.isEmpty()) throw new IOException("Missing sample description");
+        var first = samples.isEmpty() ? new Cr3Sample(0, 0, -1, -1) : samples.getFirst();
+        long timeScale = Cr3SampleTable.timeScale(input, mdiaBox.findChild("mdhd"));
+        Cr3Track.TrackType type = determineTrackType(index, codecType, cmp1Box, jpegChild, cctpBox);
 
         CompressionMode compressionMode;
         if (cmp1Box != null) {
@@ -291,48 +275,38 @@ public final class Cr3Parser {
             compressionMode = determineCompressionMode(codecType);
         }
 
-        if (dataOffset > 0 && dataSize > 0 && mdatBox.size() > 0) {
-            long mdatStart = mdatBox.dataOffset();
-            long mdatEnd = mdatBox.offset() + mdatBox.size();
-            long trackEnd = dataOffset + dataSize;
-            if (dataOffset < mdatStart || trackEnd > mdatEnd) {
-                LOG.warn("Track {} data range [{}, {}) falls outside mdat [{}, {})",
-                        index, dataOffset, trackEnd, mdatStart, mdatEnd);
-            }
-        }
-
-        return new Cr3Track(index, type, dataOffset, dataSize, width, height, codecType,
-                compressionMode, cmp1Box, iad1Box);
+        return new Cr3Track(index, type, first.offset(), first.size(), width, height, codecType,
+                compressionMode, cmp1Box, iad1Box, samples, timeScale);
     }
 
-    private static Cr3Track.TrackType determineTrackType(int index, String codecType, CctpBox cctpBox) {
-        // Use CCDT if available (1-based trakIndex, 0-based index)
-        if (cctpBox != null) {
-            for (CcdtEntry entry : cctpBox.entries()) {
-                if (entry.trakIndex() == index + 1) {
-                    return switch ((int) entry.imageType()) {
-                        case 0 -> Cr3Track.TrackType.CRX_BIG;
-                        case 1 -> Cr3Track.TrackType.CRX_SMALL;
-                        case 2 -> Cr3Track.TrackType.JPEG_BIG;
-                        case 4 -> Cr3Track.TrackType.CRX_DUAL_PIXEL;
-                        // imageType=16 (0x10): used by Canon PowerShot G5X Mark II and similar
-                        // compact cameras — large JPEG preview embedded in mdat (CRAW box with JPEG child)
-                        case 16 -> Cr3Track.TrackType.JPEG_BIG;
-                        default -> Cr3Track.TrackType.UNKNOWN;
-                    };
-                }
+    private static Cr3Track.TrackType determineTrackType(int index, String codec, Cmp1Box cmp1,
+                                                          boolean jpegChild, CctpBox descriptors) {
+        boolean jpeg = jpegChild || codec.equalsIgnoreCase("jpeg");
+        boolean sensor = "CRAW".equals(codec) && cmp1 != null && !jpeg;
+        CcdtEntry declared = null;
+        if (descriptors != null) {
+            for (var entry : descriptors.entries()) {
+                if (entry.trakIndex() != index + 1) continue;
+                if (declared != null && !declared.equals(entry)) return Cr3Track.TrackType.UNKNOWN;
+                declared = entry;
             }
         }
-
-        // Fallback: heuristic based on index and codec
-        if ("CRAW".equals(codecType)) {
-            return index >= 3 ? Cr3Track.TrackType.CRX_HDR_RAW : Cr3Track.TrackType.CRX_RAW;
+        if (declared != null) {
+            if (declared.imageType() < 0 || declared.imageType() > Integer.MAX_VALUE) return Cr3Track.TrackType.UNKNOWN;
+            return switch ((int) declared.imageType()) {
+                case 0 -> sensor ? Cr3Track.TrackType.CRX_BIG : Cr3Track.TrackType.UNKNOWN;
+                case 1 -> sensor ? Cr3Track.TrackType.CRX_SMALL : Cr3Track.TrackType.UNKNOWN;
+                case 2, 16 -> jpeg ? Cr3Track.TrackType.JPEG_BIG : Cr3Track.TrackType.UNKNOWN;
+                case 4 -> sensor ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
+                case 256 -> sensor && declared.dualPixelFlag() == 1
+                        ? Cr3Track.TrackType.CRX_DUAL_PIXEL : Cr3Track.TrackType.UNKNOWN;
+                default -> Cr3Track.TrackType.UNKNOWN;
+            };
         }
-        return switch (index) {
-            case 0 -> Cr3Track.TrackType.JPEG_THUMBNAIL;
-            case 1 -> Cr3Track.TrackType.JPEG_PREVIEW;
-            default -> Cr3Track.TrackType.UNKNOWN;
-        };
+        if (sensor && descriptors == null) return Cr3Track.TrackType.CRX_RAW;
+        if (!jpeg) return Cr3Track.TrackType.UNKNOWN;
+        if (jpegChild) return Cr3Track.TrackType.JPEG_BIG;
+        return index == 0 ? Cr3Track.TrackType.JPEG_THUMBNAIL : Cr3Track.TrackType.JPEG_PREVIEW;
     }
 
     private static CompressionMode determineCompressionMode(String codecType) {

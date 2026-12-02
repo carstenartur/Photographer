@@ -1,5 +1,9 @@
 package com.photographer.ptp.usb;
 
+import com.photographer.ptp.canon.CanonConstants;
+
+import com.photographer.focusstack.common.camera.CapturePayload;
+
 import com.photographer.ptp.core.PtpContainer;
 import com.photographer.ptp.core.PtpException;
 
@@ -20,6 +24,23 @@ public interface PtpTransport extends AutoCloseable {
 
     /** Sends an operation request and receives data + response. */
     DataResponse executeReceiveData(PtpContainer request) throws PtpException;
+
+    /** Full-object capture has a separate budget. Keep EVF, metadata and partial reads at their smaller ceiling. */
+    static int maximumReceiveBudget(int operation) {
+        return switch (operation) {
+            case com.photographer.ptp.core.PtpConstants.OP_GET_OBJECT,
+                    CanonConstants.OC_EOS_GET_OBJECT ->
+                    CapturePayload.MAX_BYTES;
+            default -> 9 * 1024 * 1024;
+        };
+    }
+
+    /** True only when the receive bound is enforced before allocating the data container. */
+    default boolean supportsBoundedReceive() { return false; }
+
+    default DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
+        throw new UnsupportedOperationException("Bounded PTP receive unavailable");
+    }
 
     /** Reads an event from the interrupt endpoint (blocking with timeout). */
     PtpContainer readEvent(long timeoutMs) throws PtpException;

@@ -12,6 +12,14 @@ public record HdrSettings(
         @JsonProperty("saveRaw") boolean saveRaw,
         @JsonProperty("tonemapEnabled") boolean tonemapEnabled
 ) {
+    public HdrSettings {
+        if (intervalSeconds < 0 || intervalSeconds > 3600 || bracketCount < 1 || bracketCount > 31
+                || totalIntervals < 1 || (long) totalIntervals * bracketCount > 1000
+                || !Double.isFinite(evStep) || evStep < 0 || evStep > 10) {
+            throw new IllegalArgumentException("Invalid HDR capture settings");
+        }
+    }
+
     public static HdrSettings defaults() {
         return new HdrSettings(null, 10, 3, 1.0, 100, false, true);
     }

@@ -48,7 +48,7 @@ class CanonCcapiProductionLiveViewTest {
                 any(HttpEntity.class),
                 eq(String.class)))
                 .thenReturn(ResponseEntity.ok("{}"));
-        when(restTemplate.getForObject(FLIP, byte[].class))
+        when(restTemplate.execute(FLIP, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY))
                 .thenReturn(new byte[]{(byte) 0xff, (byte) 0xd8, 5});
         CanonCcapiProductionBackend backend = new CanonCcapiProductionBackend(
                 PROFILE, BASE, restTemplate);
@@ -125,7 +125,7 @@ class CanonCcapiProductionLiveViewTest {
 
         verify(scrollReader).nextFrame(SCROLL);
         verify(scrollReader).stop();
-        verify(restTemplate, never()).getForObject(FLIP, byte[].class);
+        verify(restTemplate, never()).execute(FLIP, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
     }
 
     @Test
@@ -140,7 +140,7 @@ class CanonCcapiProductionLiveViewTest {
         assertThatThrownBy(backend::getLiveView)
                 .isInstanceOfSatisfying(CameraOperationException.class,
                         failure -> assertThat(failure.reason()).isEqualTo(METHOD_NOT_ALLOWED));
-        verify(restTemplate, never()).getForObject(FLIP, byte[].class);
+        verify(restTemplate, never()).execute(FLIP, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
         verify(restTemplate, never()).exchange(
                 eq(CONTROL),
                 eq(HttpMethod.POST),
@@ -169,7 +169,7 @@ class CanonCcapiProductionLiveViewTest {
                 });
         assertThat(backend.supports(Operation.LIVE_VIEW)).isFalse();
         assertThatThrownBy(backend::getLiveView).isInstanceOf(CameraOperationException.class);
-        verify(restTemplate, never()).getForObject(BASE + nested + "/flip", byte[].class);
+        verify(restTemplate, never()).execute(BASE + nested + "/flip", HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
         verify(restTemplate, never()).exchange(eq(BASE + nested), eq(HttpMethod.POST),
                 any(HttpEntity.class), eq(String.class));
     }
@@ -185,7 +185,7 @@ class CanonCcapiProductionLiveViewTest {
         assertThat(backend.supports(Operation.LIVE_VIEW)).isFalse();
         assertThatThrownBy(backend::getLiveView).isInstanceOfSatisfying(CameraOperationException.class,
                 failure -> assertThat(failure.reason()).isEqualTo(METHOD_NOT_ALLOWED));
-        verify(restTemplate, never()).getForObject(FLIP, byte[].class);
+        verify(restTemplate, never()).execute(FLIP, HttpMethod.GET, null, CcapiLiveViewClient.FRAME_BODY);
         verify(restTemplate, never()).exchange(eq(CONTROL), eq(HttpMethod.POST),
                 any(HttpEntity.class), eq(String.class));
     }

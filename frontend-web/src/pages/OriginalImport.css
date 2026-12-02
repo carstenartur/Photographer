@@ -1,0 +1,7 @@
+.original-import { max-width: 64rem; margin: 0 auto; padding: 1.5rem; }
+.original-import section { margin-block: 1.5rem; }
+.original-import ul { list-style: none; margin: 1rem 0; padding: 0; }
+.original-import li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid currentColor; padding: .8rem 0; overflow-wrap: anywhere; }
+.original-import li p { margin: .35rem 0; }
+.original-import .oi-controls { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin-top: .5rem; }
+.original-import img { display: block; max-width: 100%; max-height: 65vh; margin-block: .75rem; }

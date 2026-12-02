@@ -254,6 +254,9 @@ public final class TiffIfdParser {
         var directory = ByteBuffer.allocate(completeEntries * IFD_ENTRY_BYTES).order(input.getByteOrder());
         input.readFully(directory.array());
         long afterDirectory = input.getStreamPosition();
+        // Different tags can refer to the same external bytes. Bound their combined decoded
+        // values as well as each tag's extent so aliases cannot multiply retained arrays.
+        long remainingValueBytes = 512 * 1024;
         while (directory.hasRemaining()) {
             int tagId = Short.toUnsignedInt(directory.getShort());
             int dataType = Short.toUnsignedInt(directory.getShort());
@@ -263,6 +266,14 @@ public final class TiffIfdParser {
                 // A final inline value leaves the caller just after its descriptor.
                 input.seek(afterDirectory);
             }
+            long estimatedValueBytes = switch (dataType) {
+                case TYPE_SHORT -> count <= 8192 ? count * Integer.BYTES : 0;
+                case TYPE_ASCII -> count <= MAX_ASCII_STRING_LENGTH ? count * 2 : 0;
+                case TYPE_RATIONAL, TYPE_SRATIONAL -> count <= 20 ? count * 16 : 0;
+                default -> 0;
+            };
+            if (estimatedValueBytes > remainingValueBytes) throw new IOException("TIFF tag data exceeds metadata limit");
+            remainingValueBytes -= estimatedValueBytes;
             TagValue value = readTagValue(input, tagId, dataType, count, valueOrOffset,
                     boxDataOffset, boxDataSize);
             if (value != null) {

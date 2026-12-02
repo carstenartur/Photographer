@@ -22,6 +22,46 @@ class CanonCcapiScrollLiveViewReaderTest {
     private static final String URL =
             "http://camera.example/ccapi/ver110/shooting/liveview/scroll";
 
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    void cannotReleaseOwnerWhileCancelledScrollGetIsStillInsideTransport(boolean interrupt) throws Exception {
+        var entered = new CountDownLatch(1);
+        var cancelled = new CountDownLatch(1);
+        var unblock = new CountDownLatch(1);
+        var released = new CountDownLatch(1);
+        var failure = new java.util.concurrent.atomic.AtomicReference<CameraOperationException>();
+        var requests = new AtomicInteger();
+        var transport = new CanonCcapiScrollLiveViewReader.Transport() {
+            @Override public void read(String url, CanonCcapiScrollLiveViewReader.StreamHandler handler) {
+                requests.incrementAndGet();
+                entered.countDown();
+                while (unblock.getCount() > 0) {
+                    try { unblock.await(); } catch (InterruptedException ignored) { /* native GET remains active */ }
+                }
+            }
+            @Override public void cancel(String url) { cancelled.countDown(); }
+        };
+        var reader = new CanonCcapiScrollLiveViewReader(PROFILE, transport,
+                interrupt ? Duration.ofSeconds(10) : Duration.ofMillis(50), Duration.ofMillis(20));
+        var owner = Thread.ofVirtual().start(() -> {
+            try { reader.nextFrame(URL); }
+            catch (CameraOperationException stopped) { failure.set(stopped); }
+            finally { reader.stop(); released.countDown(); }
+        });
+        try {
+            assertThat(entered.await(2, TimeUnit.SECONDS)).isTrue();
+            if (interrupt) owner.interrupt();
+            assertThat(cancelled.await(2, TimeUnit.SECONDS)).isTrue();
+            assertThat(released.await(150,TimeUnit.MILLISECONDS)).isFalse();
+            assertThat(reader.active()).isTrue();
+            assertThatThrownBy(() -> reader.nextFrame(URL)).isInstanceOf(CameraOperationException.class);
+            assertThat(requests).hasValue(1);
+        } finally { unblock.countDown(); }
+        assertThat(released.await(2,TimeUnit.SECONDS)).isTrue();
+        assertThat(failure.get().reason()).isEqualTo(interrupt ? CameraOperationException.Reason.CANCELLED : TIMEOUT);
+        assertThat(reader.active()).isFalse();
+    }
+
     @Test
     void parsesJpegAcrossArbitraryReadsAndCancelsRemoteOperationOnce() {
         byte[] expected = jpeg(3, 2, 0x21);

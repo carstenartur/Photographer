@@ -8,6 +8,7 @@ import com.photographer.focusstack.common.camera.CameraInfo;
 import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CapturedImageFormat;
 import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.CapturePayload;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.Operation;
@@ -742,13 +743,15 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
                 if (newest != null && isNewerThan(newest.entry().datetime(), preNewestDatetime)) {
                     String imageUrl = dcimUrl + "/" + newest.folderName()
                             + "/" + newest.entry().name();
-                    byte[] data = restTemplate.getForObject(imageUrl, byte[].class);
+                    byte[] data = readCapture(imageUrl);
                     if (data != null && data.length > 0) {
                         String fileName = newest.entry().name();
                         log.info("Downloaded {} bytes from camera storage", data.length);
                         return new DownloadResult(fileName, data);
                     }
                 }
+            } catch (CapturePayload.TooLarge oversized) {
+                throw oversized;
             } catch (Exception e) {
                 log.debug("Error while polling SD card for new image: {}", e.getClass().getSimpleName());
             }
@@ -918,9 +921,17 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
         return contentsUrl + "/" + location.folderName() + "/" + location.entry().name();
     }
 
+    private byte[] readCapture(String url) {
+        return restTemplate.execute(URI.create(url), HttpMethod.GET, null, response -> {
+            long length = response.getHeaders().getContentLength();
+            if (length > CapturePayload.MAX_BYTES) throw new CapturePayload.TooLarge();
+            return CapturePayload.read(response.getBody(), length);
+        });
+    }
+
     private DownloadResult downloadProcessingCandidate(String url) {
         try {
-            byte[] data = restTemplate.getForObject(url, byte[].class);
+            byte[] data = readCapture(url);
             return data == null || data.length == 0
                     ? null : new DownloadResult(extractFileNameFromUrl(url), data);
         } catch (RestClientException exception) {
@@ -983,7 +994,7 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
                     for (String contentUrl : contentUrls) {
                         String fullUrl = contentUrl.startsWith("http") ? contentUrl : baseUrl + contentUrl;
                         try {
-                            byte[] data = restTemplate.getForObject(fullUrl, byte[].class);
+                            byte[] data = readCapture(fullUrl);
                             if (data != null && data.length > 0) {
                                 String fileName = extractFileNameFromUrl(fullUrl);
                                 log.info("Downloaded {} bytes via event polling", data.length);

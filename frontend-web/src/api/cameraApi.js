@@ -34,6 +34,10 @@ export function getCameraInfo(id) {
   return request(`/cameras/${id}/info`);
 }
 
+export function getCameraCapabilities(id, options) {
+  return request(`/cameras/${encodeURIComponent(id)}/capabilities`, options);
+}
+
 export function getLiveView(id) {
   return request(`/cameras/${id}/liveview`);
 }

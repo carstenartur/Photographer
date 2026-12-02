@@ -226,18 +226,22 @@ public class FrameDataStore {
 
     /** Removes a frame from cache and disk storage. */
     public void remove(String imageId) {
+        try {
+            discard(imageId);
+        } catch (IOException exception) {
+            log.warn("Failed to remove frame {} from disk: {}", imageId, exception.getMessage());
+        }
+    }
+
+    /** Removes an unpublished frame, reporting cleanup failure to a recovery journal. */
+    public void discard(String imageId) throws IOException {
         FramePaths paths = framePaths(imageId);
         if (paths == null) {
             return;
         }
         cache.invalidate(imageId);
-        try {
-            Files.deleteIfExists(paths.image());
-            Files.deleteIfExists(paths.metadata());
-        } catch (IOException exception) {
-            log.warn("Failed to remove frame {} from disk: {}",
-                    imageId, exception.getMessage());
-        }
+        Files.deleteIfExists(paths.image());
+        Files.deleteIfExists(paths.metadata());
     }
 
     private FrameEntry loadFromDisk(String imageId, FramePaths paths) {
