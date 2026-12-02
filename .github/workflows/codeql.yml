@@ -17,6 +17,7 @@ jobs:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    cache-mode: read
     permissions:
       contents: read
       security-events: write
@@ -35,10 +36,14 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+          # Share the product build's dependency cache without five competing writers.
+          cache: maven
+          cache-dependency-path: pom.xml
+          cache-read-only: true
 
       - name: Run CodeQL through Maven
         run: >-
-          mvn -B --no-transfer-progress -N -P codeql verify
+          python3 scripts/run_maven_with_retry.py -B --no-transfer-progress -N -P codeql verify
           -Dcodeql.languages=${{ matrix.language }}
 
       - name: Upload CodeQL results
