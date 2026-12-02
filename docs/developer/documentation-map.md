@@ -79,6 +79,7 @@ Local documentation does not become a supported external API merely because a Ja
 |---|---|---|
 | `docs/api.md` | canonical | Maintained REST overview without duplicating generated OpenAPI output. |
 | `docs/camera-setup.md` | canonical | Hardware/connection setup; support claims require evidence. |
+| `docs/camera-extension/**` | canonical | Experimental extension protocol, Java/native development workflow, source provenance and explicit hardware porting prerequisites. |
 | `docs/quickstart.md` | canonical | Concise user/operator quickstart. |
 | `docs/cr3-maven-central.md` | canonical | Git-backed Maven distribution, optional Central publication and independent consumer verification. |
 | `docs/reference-pipeline.md` | canonical | Independent CR3 reference-sidecar generation and validation. |

@@ -16,6 +16,7 @@ COPY plugin-api/pom.xml plugin-api/pom.xml
 COPY capture-core/pom.xml capture-core/pom.xml
 COPY storage/pom.xml storage/pom.xml
 COPY camera-ptp/pom.xml camera-ptp/pom.xml
+COPY camera-extension/pom.xml camera-extension/pom.xml
 COPY hdr-core/pom.xml hdr-core/pom.xml
 COPY video-core/pom.xml video-core/pom.xml
 COPY face-analysis-core/pom.xml face-analysis-core/pom.xml

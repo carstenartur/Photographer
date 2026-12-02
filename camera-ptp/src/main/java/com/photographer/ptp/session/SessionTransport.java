@@ -4,6 +4,7 @@ import com.photographer.ptp.core.PtpContainer;
 import com.photographer.ptp.core.PtpException;
 import com.photographer.ptp.usb.PtpTransport;
 
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
 
@@ -36,6 +37,20 @@ final class SessionTransport implements PtpTransport {
         finally { release(); }
     }
 
+    <T> T callBefore(long deadlineNanos, Supplier<T> operation) {
+        try {
+            long remaining = deadlineNanos - System.nanoTime();
+            if (remaining <= 0 || !ownership.tryLock(remaining, TimeUnit.NANOSECONDS)) {
+                throw new PtpException("Deadline expired waiting for PTP transaction ownership");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new PtpException("Camera operation interrupted before transport access", interrupted);
+        }
+        try { return operation.get(); }
+        finally { release(); }
+    }
+
     @Override public PtpContainer execute(PtpContainer request) {
         return call(() -> delegate.execute(request));
     }
@@ -50,6 +65,24 @@ final class SessionTransport implements PtpTransport {
 
     @Override public DataResponse executeReceiveBounded(PtpContainer request, int maxPayload) {
         return call(() -> delegate.executeReceiveBounded(request,maxPayload));
+    }
+
+    @Override public boolean supportsDeadlineIo() { return delegate.supportsDeadlineIo(); }
+
+    @Override public PtpContainer executeBounded(PtpContainer request, long deadlineNanos) {
+        return callBefore(deadlineNanos, () -> delegate.executeBounded(request, deadlineNanos));
+    }
+
+    @Override public PtpContainer executeWithDataBounded(
+            PtpContainer request, byte[] data, int maxPayload, long deadlineNanos) {
+        return callBefore(deadlineNanos,
+                () -> delegate.executeWithDataBounded(request, data, maxPayload, deadlineNanos));
+    }
+
+    @Override public DataResponse executeReceiveBounded(
+            PtpContainer request, int maxPayload, long deadlineNanos) {
+        return callBefore(deadlineNanos,
+                () -> delegate.executeReceiveBounded(request, maxPayload, deadlineNanos));
     }
 
     @Override public PtpContainer readEvent(long timeoutMs) {

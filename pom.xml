@@ -63,6 +63,7 @@
         <module>capture-core</module>
         <module>storage</module>
         <module>camera-ptp</module>
+        <module>camera-extension</module>
         <module>hdr-core</module>
         <module>video-core</module>
         <module>face-analysis-core</module>

@@ -9,6 +9,8 @@ import com.photographer.ptp.usb.PtpTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.nio.BufferUnderflowException;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -17,11 +19,13 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class PtpSession implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(PtpSession.class);
+    private static final int BOUNDED_DEVICE_INFO_BYTES = 64 * 1024;
+    private static final Duration MAX_BOUNDED_TIMEOUT = Duration.ofMinutes(2);
 
     private final SessionTransport transport;
     private final AtomicInteger transactionId = new AtomicInteger(1);
     private int sessionId;
-    private boolean open;
+    private volatile boolean open;
 
     public PtpSession(PtpTransport transport) {
         this.transport = transport instanceof SessionTransport owned ? owned : new SessionTransport(transport);
@@ -68,6 +72,102 @@ public class PtpSession implements AutoCloseable {
         PtpTransport.DataResponse dr = executeReceiveData(PtpConstants.OP_GET_DEVICE_INFO);
         PtpOperationResponse.from(dr.response()).checkOk();
         return PtpDeviceInfo.parse(dr.data());
+    }
+
+    /** Opens a session using only deadline-aware I/O. */
+    public void openBounded(Duration timeout) {
+        long deadlineNanos = deadline(timeout);
+        transport.callBefore(deadlineNanos, () -> {
+            if (open) throw new PtpException("PTP session is already open on this owner");
+            sessionId = 1;
+            PtpContainer command = PtpContainer.createCommand(PtpConstants.OP_OPEN_SESSION, 0, sessionId);
+            checkResponse(command, transport.executeBounded(command, deadlineNanos));
+            transactionId.set(1);
+            open = true;
+            return null;
+        });
+    }
+
+    /** Closes a session opened for a deadline-aware client. */
+    public void closeBounded(Duration timeout) {
+        long deadlineNanos = deadline(timeout);
+        transport.callBefore(deadlineNanos, () -> {
+            if (open) {
+                open = false;
+                if (transport.isOpen()) {
+                    PtpContainer command = PtpContainer.createCommand(PtpConstants.OP_CLOSE_SESSION, nextTransactionId());
+                    checkResponse(command, transport.executeBounded(command, deadlineNanos));
+                }
+            }
+            return null;
+        });
+    }
+
+    /** Reads standard GetDeviceInfo with a bounded data phase. */
+    public PtpDeviceInfo getDeviceInfoBounded(Duration timeout) {
+        long deadlineNanos = deadline(timeout);
+        return transport.callBefore(deadlineNanos, () -> {
+            requireOpen();
+            PtpContainer command = PtpContainer.createCommand(PtpConstants.OP_GET_DEVICE_INFO, nextTransactionId());
+            PtpTransport.DataResponse response =
+                    transport.executeReceiveBounded(command, BOUNDED_DEVICE_INFO_BYTES, deadlineNanos);
+            checkResponse(command, response.response());
+            if (response.data().length > BOUNDED_DEVICE_INFO_BYTES) {
+                throw new PtpException("PTP DeviceInfo exceeds the bounded receive size");
+            }
+            try {
+                return PtpDeviceInfo.parseForVendorOperations(response.data());
+            } catch (BufferUnderflowException malformed) {
+                throw new PtpException("Truncated PTP DeviceInfo", malformed);
+            }
+        });
+    }
+
+    /** Performs a data-out/data-in request exchange under one ownership boundary and one deadline. */
+    public byte[] exchangeBounded(int sendOperation, int receiveOperation, byte[] request,
+                                  int maxPayload, Duration timeout) {
+        if (!PtpConstants.isVendorOperation(sendOperation)
+                || !PtpConstants.isVendorOperation(receiveOperation) || sendOperation == receiveOperation) {
+            throw new IllegalArgumentException("Expected two distinct vendor PTP operations");
+        }
+        if (maxPayload < 1 || request.length < 1 || request.length > maxPayload
+                || maxPayload > PtpTransport.maximumReceiveBudget(receiveOperation)) {
+            throw new IllegalArgumentException("Invalid bounded PTP exchange size");
+        }
+        long deadlineNanos = deadline(timeout);
+        return transport.callBefore(deadlineNanos, () -> {
+            requireOpen();
+            PtpContainer send = PtpContainer.createCommand(sendOperation, nextTransactionId());
+            checkResponse(send, transport.executeWithDataBounded(send, request, maxPayload, deadlineNanos));
+            PtpContainer receive = PtpContainer.createCommand(receiveOperation, nextTransactionId());
+            PtpTransport.DataResponse reply = transport.executeReceiveBounded(receive, maxPayload, deadlineNanos);
+            checkResponse(receive, reply.response());
+            if (reply.data().length > maxPayload) {
+                throw new PtpException("PTP data exceeds the bounded receive size");
+            }
+            return reply.data();
+        });
+    }
+
+    private long deadline(Duration timeout) {
+        if (timeout.isNegative() || timeout.isZero() || timeout.compareTo(MAX_BOUNDED_TIMEOUT) > 0) {
+            throw new IllegalArgumentException("PTP timeout must be positive and at most two minutes");
+        }
+        if (!transport.supportsDeadlineIo()) {
+            throw new PtpException("Transport lacks deadline-aware PTP I/O");
+        }
+        return System.nanoTime() + timeout.toNanos();
+    }
+
+    private void requireOpen() {
+        if (!open || !transport.isOpen()) throw new PtpException("PTP session is not open");
+    }
+
+    private static void checkResponse(PtpContainer command, PtpContainer response) {
+        if (command.transactionId() != response.transactionId()) {
+            throw new PtpException("PTP response transaction does not match the request");
+        }
+        PtpOperationResponse.from(response).checkOk();
     }
 
     /** Gets storage IDs. */

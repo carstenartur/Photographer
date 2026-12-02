@@ -11,6 +11,7 @@ The root Maven reactor is the authoritative module list. This chapter classifies
 | `capture-core` | Bracket and sequence capture abstractions | Framework-light domain library. |
 | `storage` | Session storage abstraction and file implementation | Framework-light library; not the relational JPA layer. |
 | `camera-ptp` | Clean-room PTP/USB protocol, Canon extensions, session/backend adapters | Reusable camera transport library; hardware compatibility remains model-dependent. |
+| `camera-extension` | Java package/client/CLI for an independently specified extension protocol; optional native loader development tools | Experimental, separate from the application; POSIX reference execution only, no stock-camera bootstrap or verified G5 X II port. |
 | `hdr-core` | HDR processing and tonemapping ports/implementations | Domain library. |
 | `video-core` | Video encoder contract and test/development implementations | Domain/port library; external encoder support must be documented per implementation. |
 | `face-analysis-core` | Face-analysis contract and implementations | Domain library. |

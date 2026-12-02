@@ -25,6 +25,7 @@ Photographer controls compatible Canon cameras via CCAPI and USB/PTP. Its React 
 | Review the CR3 reader and writer provenance | [Reviewer guide](docs/cleanroom/reviewer-guide.md) |
 | Find the stable release and check its downloads | [Photographer 0.1.8](docs/releases/0.1.8.md) · [Downloads](https://github.com/carstenartur/Photographer/releases/tag/v0.1.8) |
 | Build or extend Photographer | [Developer manual](docs/developer/index.md) · [Project verification](docs/developer/testing.md) |
+| Develop independently authored camera-side modules | [Experimental Java client and native loader](docs/camera-extension/README.md) — development reference only; no G5 X II firmware port |
 
 ![Mock camera profile showing the generated live view, battery level and camera settings](docs/screenshots/mock-camera.webp)
 

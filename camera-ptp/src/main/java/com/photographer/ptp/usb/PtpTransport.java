@@ -42,6 +42,24 @@ public interface PtpTransport extends AutoCloseable {
         throw new UnsupportedOperationException("Bounded PTP receive unavailable");
     }
 
+    /** True when command, data-out and data-in transfers honor a shared absolute deadline. */
+    default boolean supportsDeadlineIo() { return false; }
+
+    /** Executes a command without a data phase before a System.nanoTime() deadline. */
+    default PtpContainer executeBounded(PtpContainer request, long deadlineNanos) {
+        throw new UnsupportedOperationException("Deadline-aware PTP commands unavailable");
+    }
+
+    /** Checks the data length before writing and bounds the complete data-out transaction. */
+    default PtpContainer executeWithDataBounded(PtpContainer request, byte[] data, int maxPayload, long deadlineNanos) {
+        throw new UnsupportedOperationException("Bounded PTP write unavailable");
+    }
+
+    /** Bounds input size before allocation and all I/O by the supplied deadline. */
+    default DataResponse executeReceiveBounded(PtpContainer request, int maxPayload, long deadlineNanos) {
+        throw new UnsupportedOperationException("Deadline-aware PTP receive unavailable");
+    }
+
     /** Reads an event from the interrupt endpoint (blocking with timeout). */
     PtpContainer readEvent(long timeoutMs) throws PtpException;
 

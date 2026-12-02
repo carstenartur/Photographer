@@ -91,6 +91,24 @@ mvn -B verify -pl app -am \
 
 Use `clean` when a test depends on generated resources or when stale reactor output could mask a source change.
 
+## Camera extension development
+
+The Java extension client builds without a C compiler:
+
+```bash
+mvn -B -pl camera-extension -am verify
+```
+
+The explicit native profile builds the C core and POSIX reference runtime, runs native unit/lifecycle checks and runs Java integration tests against a real loaded shared library:
+
+```bash
+mvn -B -pl camera-extension -am -Pcamera-extension-native verify
+```
+
+It requires Python 3 and a POSIX C compiler. CI activates the same profile with `bash scripts/verify-product.sh -Pcamera-extension-native`; the default application build remains Java-only. `ARM_CC` optionally selects an ARM cross-compiler for a freestanding compile check. That check does not produce installable Canon firmware.
+
+These tests prove the project-owned protocol and reference module lifecycle. USB camera execution, the initial G5 X II startup path and WLAN runtime support still require the [hardware porting evidence](../camera-extension/g5x2-porting.md). See the [development workflow](../camera-extension/README.md) for actual CLI commands and failure reconciliation.
+
 ## Testcontainers
 
 Application integration tests use Testcontainers for PostgreSQL. They require a working Docker daemon but not GitHub Actions.

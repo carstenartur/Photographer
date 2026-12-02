@@ -24,6 +24,11 @@ public final class PtpConstants {
     public static final int OP_GET_DEVICE_PROP_VALUE = 0x1015;
     public static final int OP_SET_DEVICE_PROP_VALUE = 0x1016;
 
+    /** Whether the value is a vendor-extended PTP OperationCode. */
+    public static boolean isVendorOperation(int code) {
+        return code >= 0x9000 && code <= 0x9FFF;
+    }
+
     // Container Types
     public static final int CONTAINER_COMMAND  = 1;
     public static final int CONTAINER_DATA     = 2;

@@ -10,6 +10,10 @@ This file records cross-project follow-up and preserves pointers for old links. 
 
 The [capability guide](docs/ccapi-capabilities.md) describes endpoint and method selection. The [native focus-bracketing guide](docs/native-focus-bracketing.md) covers transport preflight and strategy selection. The remaining [model and firmware checks](docs/manual-todo.md#ccapi-hardware-evidence) and [native sequence acceptance](docs/manual-todo.md#native-focus-bracketing-on-hardware) require a connected camera.
 
+### Independent camera extensions
+
+The [experimental Java client and native reference runtime](docs/camera-extension/README.md) provide package transfer and lifecycle development. A usable G5 X II port still requires the [recorded hardware prerequisites](docs/camera-extension/g5x2-porting.md): a reproducible initial execution path for an exact firmware version, platform memory/linking and safe-stop hooks, key provisioning, and physical USB/WLAN endpoint evidence. No installable camera package is available. These are implementation dependencies, not merely pending tests.
+
 
 ### CR3 / CRX
 

@@ -43,6 +43,10 @@ public class PtpTypeReader {
      * followed by UCS-2LE characters.
      */
     public String readPtpString() {
+        return readPtpString(false);
+    }
+
+    String readPtpString(boolean requireTerminator) {
         int numChars = readInt8();
         if (numChars == 0) {
             return "";
@@ -50,8 +54,13 @@ public class PtpTypeReader {
         char[] chars = new char[numChars - 1]; // exclude null terminator
         for (int i = 0; i < numChars - 1; i++) {
             chars[i] = (char) readInt16();
+            if (requireTerminator && chars[i] == 0) {
+                throw new PtpException("PTP string contains a premature terminator");
+            }
         }
-        readInt16(); // consume null terminator
+        if (readInt16() != 0 && requireTerminator) {
+            throw new PtpException("PTP string is missing its terminator");
+        }
         return new String(chars);
     }
 
@@ -72,6 +81,9 @@ public class PtpTypeReader {
      */
     public int[] readUInt16Array() {
         int count = readInt32();
+        if (count < 0 || count > buffer.remaining() / Short.BYTES) {
+            throw new PtpException("PTP array length exceeds available data");
+        }
         int[] result = new int[count];
         for (int i = 0; i < count; i++) {
             result[i] = readInt16();

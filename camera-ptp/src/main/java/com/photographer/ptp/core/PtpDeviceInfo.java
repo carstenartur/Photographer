@@ -24,11 +24,20 @@ public record PtpDeviceInfo(
      * Parses DeviceInfo from raw PTP data bytes.
      */
     public static PtpDeviceInfo parse(byte[] data) {
+        return parse(data, false);
+    }
+
+    /** Parses a descriptor whose vendor string will gate access to advertised operations. */
+    public static PtpDeviceInfo parseForVendorOperations(byte[] data) {
+        return parse(data, true);
+    }
+
+    private static PtpDeviceInfo parse(byte[] data, boolean requireVendorTerminator) {
         PtpTypeReader reader = new PtpTypeReader(data);
         int standardVersion = reader.readInt16();
         int vendorExtensionId = reader.readInt32();
         int vendorExtensionVersion = reader.readInt16();
-        String vendorExtensionDesc = reader.readPtpString();
+        String vendorExtensionDesc = reader.readPtpString(requireVendorTerminator);
         int functionalMode = reader.readInt16();
         int[] operationsSupported = reader.readUInt16Array();
         int[] eventsSupported = reader.readUInt16Array();
