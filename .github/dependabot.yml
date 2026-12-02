@@ -9,6 +9,13 @@ updates:
     directory: /frontend-web
     schedule:
       interval: weekly
+    # Keep ESLint compatible with eslint-plugin-jsx-a11y until it supports v10.
+    # Remove these entries after https://github.com/jsx-eslint/eslint-plugin-jsx-a11y/issues/1075 is resolved.
+    ignore:
+      - dependency-name: eslint
+        update-types: [version-update:semver-major]
+      - dependency-name: '@eslint/js'
+        update-types: [version-update:semver-major]
     groups:
       frontend-runtime:
         dependency-type: production

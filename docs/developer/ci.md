@@ -75,6 +75,21 @@ The other identifiers are `javascript-typescript`, `python`, `c-cpp` and `action
 The runner uses two threads and a 4096 MB CodeQL memory budget by default; override
 them with `-Dcodeql.threads` and `-Dcodeql.ram` when needed.
 
+The CodeQL jobs restore the product build's Maven dependency cache using the same
+root `pom.xml` key. They have read-only cache access, so the five language jobs do
+not publish incomplete dependency caches under the shared key.
+On a cache miss, Maven still resolves dependencies normally. CI wraps the same
+Maven command with the repository's bounded retry helper for transient transfer
+errors such as HTTP 429 or 503. To reproduce that invocation locally:
+
+```bash
+python3 scripts/run_maven_with_retry.py -B --no-transfer-progress -N -P codeql verify -Dcodeql.languages=java-kotlin
+```
+
+The helper makes at most three attempts, with a 45-second pause before each retry.
+Compilation errors, test failures, security findings and missing artifact versions
+remain failures; they are not retried.
+
 Use the normal project Maven/JDK installation and Python 3.12 or newer. The
 supported tool bundles cover
 glibc-based Linux on x64/ARM64 and macOS; Apple's ARM-based machines also need
