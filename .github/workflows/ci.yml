@@ -30,7 +30,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 2
-          sparse-checkout: .github/workflows
+          sparse-checkout: |
+            .github/workflows
+            scripts
 
       - name: Classify the changed paths
         id: paths
@@ -38,35 +40,9 @@ jobs:
         env:
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            # The first parent of the PR test merge is the base it was tested against.
-            git rev-parse --verify HEAD^2 >/dev/null
-            base=$(git rev-parse --verify HEAD^1)
-          else
-            base="$PUSH_BEFORE"
-          fi
-
-          docs_only=false
-          if [[ -n "$base" && ! "$base" =~ ^0+$ ]]; then
-            if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-              git fetch --no-tags --depth=1 origin "$base"
-            fi
-
-            changed_paths=$(mktemp)
-            trap 'rm -f "$changed_paths"' EXIT
-            git diff --name-only --no-renames -z "$base" HEAD -- > "$changed_paths"
-            docs_only=true
-            while IFS= read -r -d '' path; do
-              case "$path" in
-                # This Markdown file is a reference manifest consumed by CI.
-                docs/cr3-reference-manifest.md) docs_only=false; break ;;
-                docs/*.md|docs/screenshots/*.png|docs/screenshots/*.webp|README.md) ;;
-                *) docs_only=false; break ;;
-              esac
-            done < "$changed_paths"
-          fi
-          printf 'docs_only=%s\n' "$docs_only" >> "$GITHUB_OUTPUT"
-          printf 'Documentation-only change: %s\n' "$docs_only"
+          python3 scripts/ci_change_scope.py \
+            --event "$GITHUB_EVENT_NAME" --before "$PUSH_BEFORE" \
+            --fetch-missing | tee -a "$GITHUB_OUTPUT"
 
       - name: Check out the documentation and its link targets
         if: ${{ steps.paths.outputs.docs_only == 'true' }}
@@ -109,6 +85,7 @@ jobs:
       - name: Test repository utility scripts
         run: |
           python3 scripts/test_check_ci_results.py
+          python3 scripts/test_ci_change_scope.py
           python3 scripts/test_verify_cr3_research.py
           python3 scripts/test_compare_jmh.py
           python3 scripts/test_run_jmh_compare_refs.py
@@ -233,8 +210,8 @@ jobs:
           push: false
           load: true
           tags: focusstack:test
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          cache-from: type=gha,scope=photographer
+          cache-to: type=gha,scope=photographer,mode=max
 
       - name: Verify existing volume ownership remains compatible
         shell: bash

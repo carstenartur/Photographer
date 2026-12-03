@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1.7
-# NOTE: This Dockerfile uses BuildKit cache mounts (RUN --mount=type=cache).
-# BuildKit is the default builder in Docker 23.0+ and is always used by docker buildx.
-# If using an older Docker CLI, set DOCKER_BUILDKIT=1 before running docker build.
+# Keep Maven dependencies in build-stage layers so remote BuildKit caches can
+# restore them on fresh CI runners. Cache mounts are local to a builder and are
+# not included in the exported layer cache. The runtime stage copies only the JAR
+# and license, so Maven's repository does not become part of the runtime image.
 # Stage 1: Build — Maven (frontend-maven-plugin manages its own Node for React build)
 FROM maven:3.10.0-eclipse-temurin-27 AS build
 
@@ -40,8 +41,7 @@ COPY canon-cr3-cli/pom.xml canon-cr3-cli/pom.xml
 COPY canon-cr3-benchmark/pom.xml canon-cr3-benchmark/pom.xml
 
 # Download dependencies — retry up to 3 times to handle transient Maven Central failures
-RUN --mount=type=cache,target=/root/.m2 \
-    for i in 1 2 3; do \
+RUN for i in 1 2 3; do \
       mvn -B dependency:go-offline \
           -pl common-api,plugin-api,capture-core,storage,camera-ptp,hdr-core,video-core,face-analysis-core,face-profile-core,session-core,observer-core,ai-vision,astro-core,canon-cr3-core,canon-cr3-imageio,canon-cr3-cli,frontend-web,app -am \
           -DskipITs=true \
@@ -79,8 +79,7 @@ COPY frontend-web/ frontend-web/
 COPY app/src app/src
 
 # Build: compile all modules, build frontend, compile app, copy frontend into static/
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B clean package \
+RUN mvn -B clean package \
         -pl common-api,plugin-api,capture-core,storage,camera-ptp,hdr-core,video-core,face-analysis-core,face-profile-core,session-core,observer-core,ai-vision,astro-core,canon-cr3-core,canon-cr3-imageio,canon-cr3-cli,frontend-web,app -am \
         -DskipTests -DskipITs=true \
         -Djava.awt.headless=true \
