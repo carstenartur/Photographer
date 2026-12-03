@@ -5,6 +5,7 @@ This is the maintained implementation/research truth boundary. Module APIs and e
 ## Verified foundation
 
 - CR3 container parsing, CMP1/IAD1/CRX extraction and subband inventory work.
+- Validated unfragmented sample tables support indexed primary selection and explicit secondary selection within the [recorded qualification scope](#verified-raw-sample-and-secondary-track-selection).
 - The fixed lossless panel has manifest-bound external TIFF/PNG references.
 - Geometry, alignment, optical-black, per-plane, boundary and tile/plane completion diagnostics exist through the shared reference testkit.
 - RG4 and RG5 verify the complete native Bayer reconstruction for the measured V1 profiles.
@@ -93,6 +94,16 @@ recordings from nine models. All 369,019,808 Bayer values match the
 DNGLab and LibRaw black-box references, including APS-C crop and the EOS
 R50 electronic-shutter recording. [RG7 measurements](../cr3-results/2026-11-22-crx-adaptive/README.md)
 
+## Verified RAW sample and secondary-track selection
+
+[Issue #476](https://github.com/carstenartur/Photographer/issues/476) predeclared replacing the first-chunk/sample projection with validated track/sample addressing. [PR #477](https://github.com/carstenartur/Photographer/pull/477) integrated the selection APIs and adapters while retaining the existing CRX codec and default primary frame-zero behavior.
+
+The reader resolves fixed or variable `stsz`, `stsc` runs and exactly one of `stco` or `co64`, validates addressed chunks against their media boxes and exposes optional `stts` timing. Synthetic controls exercise three distinct primary frames, a secondary frame, interleaving, nonzero stream origins, region reads and rejected malformed tables. [Table validation](format.md#tracks-and-sample-ranges) · [Frame workflows and limits](frame-workflows.md)
+
+The registered CC0 Canon EOS R crop Dual Pixel RAW original, raw.pixls.us #4667, has one sample on each of zero-based tracks 2 and 4. The recorded run matched the predeclared encoded-sample and native-raster hashes for both tracks. A direct comparison with the registered LibRaw black-box sidecars found zero differing sites and zero maximum absolute error on each 4352 × 2850 mosaic: 24,806,400 sensor values in total. [Fixed inputs, provenance, hashes and replay command](../cr3-results/2026-12-01-raw-samples/README.md)
+
+`EosRSecondaryReferenceTest` requires the original file through `-Draw4667`; `-Draw4667Sidecars=true` additionally enables the site-by-site comparison with its PGM sidecars. Those external-reference cases are conditional, separate from the self-contained synthetic tests. Camera-created RAW Burst rolls, per-frame CTMD association and optical/refocusing interpretation of the additional sensor remain unqualified. These follow-up questions do not reopen the completed addressing experiment.
+
 ## Experimental lossless CR3 writing
 
 `Cr3Writer` and the ImageIO provider write native Bayer data according to the built-in EOS R, EOS RP, EOS M50 and PowerShot G5 X Mark II profiles. The profile supplies the full sensor dimensions, track layout and nominal calibration. Verification covers native-code round trips, DNGLab checksum comparisons and JPEG exports in LightCraft. The [format reference](format.md#lossless-writer-camera-profiles) gives the parameters and verification limits. The [ImageIO guide](imageio.md#write-a-lossless-cr3-using-a-camera-profile) shows the Java API.
@@ -102,6 +113,7 @@ R50 electronic-shutter recording. [RG7 measurements](../cr3-results/2026-11-22-c
 The verified product paths include the following functions.
 
 - container/track parsing and embedded JPEG extraction remain supported;
+- validated sample addressing, indexed primary reads, explicit secondary sensor reads and byte-exact encoded-sample export within the scope above;
 - structured metadata remains supported;
 - the standard ImageIO read develops RAW color on supported layouts, with explicit preview, thumbnail and metadata access;
 - native V1 lossless and one- or two-tile three-level C-RAW decoding on the measured layouts;
@@ -124,5 +136,6 @@ See [CR3 overview](index.md), [ImageIO](imageio.md) and [Decoder](decoder.md).
 - [D12 exact K bracket](../cr3-results/2026-07-20-D12-exact-k-bracket.md)
 - [D13 context and topology](../cr3-results/2026-07-20-D13-context-topology.md)
 - [RG1 LibRaw-guided first divergence](../cr3-results/2026-07-23-RG1-libraw-guided-first-divergence.md)
+- [Validated RAW sample addressing and EOS R secondary-track comparison](../cr3-results/2026-12-01-raw-samples/README.md)
 
 The curated chronology is in [Results](reports/index.md).
