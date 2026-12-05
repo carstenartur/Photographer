@@ -25,6 +25,22 @@ class DitherCalibrationPlannerTest {
         assertEquals("9/8", repeated.afterAdding().get(1).quality().worstSkyContrastVariance());
     }
 
+    @Test void ranksConnectedCandidatesByExactContrastEvenWithAnUnusedSensor() {
+        var shifts = List.of(at(0,0), at(0,0), at(1,0));
+        var candidates = List.of(at(0,0), at(1,0));
+        var complete = DitherCalibrationPlanner.evaluate(new Problem(2,1,Boundary.PERIODIC,null,shifts,candidates,false));
+        assertEquals("3/4", complete.measured().worstSkyContrastVariance());
+        assertEquals(List.of("2/3","1/2"), complete.afterAdding().stream()
+                .map(result -> result.quality().worstSkyContrastVariance()).toList());
+        assertEquals(List.of(1), complete.bestAdditionalIndices());
+        // One detector node disappears; two parallel measurement paths become one.
+        var masked = DitherCalibrationPlanner.evaluate(new Problem(2,1,Boundary.PERIODIC,List.of(0),shifts,candidates,false));
+        assertEquals("3/2", masked.measured().worstSkyContrastVariance());
+        assertEquals(List.of("4/3","1"), masked.afterAdding().stream()
+                .map(result -> result.quality().worstSkyContrastVariance()).toList());
+        assertEquals(List.of(1), masked.bestAdditionalIndices());
+    }
+
     @Test void cropAndExposureSpecificMasksChangeBothConnectivityAndCounts() {
         var frames = List.of(new Exposure(0,0,List.of(0)), at(1,0));
         var crop = DitherCalibrationPlanner.evaluate(new Problem(3, 1, Boundary.CROP, List.of(2), frames, List.of(), true));

@@ -13,11 +13,15 @@ curl --fail-with-body -u "$PHOTO_USER" \
   http://localhost:8080/api/v1/analysis/focus-coverage
 ```
 
+The Java 25 app builds the coverage sets from measured images. The versioned Regelsuche measurement core chooses the covering subset during the HTTP request. The executable app JAR includes the dependency for offline analysis.
+
 Each tile passes if any frame reaches the requested normalized ImageJ Laplacian-variance threshold. Select subject tiles with optional repeated `tiles` fields (zero-based row-major indices). Otherwise the entire grid is required. Calibrate the threshold against separately judged sharp and blurred examples for the subject, noise level and magnification. Flat backgrounds, highlights and amplified noise can be poor focus indicators.
 
 `coveredTilesPerPrefix` counts distinct passing ROI tiles after each input frame. `firstCoveredPrefixLength` is the earliest count of exposures at which coverage is complete. A null result lists the `unresolvedTiles`. Use the result as a stop advisory in a capture client. `selectedFrames` names a sufficient subset of the **entire supplied stack**, using zero-based indices. `greedyFrames` provides the simple largest-new-coverage baseline. `MINIMUM` certifies least cardinality under this tile rule. `SEARCH_LIMIT` returns a sufficient incumbent when the exact search budget expires. `UNCOVERED` means the supplied frames cannot cover the ROI at this threshold. Limits are 48 frames, 16,384 tiles, tile sides of 16–1,024 pixels and 1–100,000 search nodes (`maxSearchNodes`, default 10,000). This advisory does not actuate the camera.
 
 ## Registered dither planning
+
+Photographer builds the observation graph from registered frames, masks and candidate offsets. For connected sky cells, the shared Java 25 Regelsuche core computes the exact worst-case contrast variance as an effective resistance.
 
 Use **unwarped** detector exposures in capture order. For a completed Photographer astro session these are the ordered PNGs in its `frames` directory. The service accepts supported image files including processed CR3 RAW. The measurement endpoints require a decodable RAW plane for CR3, to keep coordinates consistent. The star detector uses a centered window of up to 2,048 × 2,048 decoded pixels for registration. The modeled detector patch can use any common crop inside the image. Specify hot-pixel and per-exposure exclusions relative to that patch.
 
