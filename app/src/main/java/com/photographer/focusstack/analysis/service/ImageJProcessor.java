@@ -133,11 +133,32 @@ public class ImageJProcessor {
             return new SharpnessMap(0, 0, blockSize, new double[0][0], 0.0);
         }
 
+        return createSharpnessMap(bp, blockSize);
+    }
+
+    /** Full decoded coordinate system for star registration. */
+    public BufferedImage registrationImage(byte[] bytes) {
+        ByteProcessor bp = readMeasurementFrame(bytes);
+        if (bp == null) throw new IllegalArgumentException("Unable to decode an astronomical exposure");
+        return bp.getBufferedImage();
+    }
+
+    /** Keeps actual decoded dimensions to reject unequal registered images sharing the same tile count. */
+    public FocusStackCoverage.FrameMap coverageMap(byte[] bytes, int blockSize) {
+        if (blockSize < 16 || blockSize > 1024) throw new IllegalArgumentException("blockSize must be in 16..1024");
+        ByteProcessor bp = readMeasurementFrame(bytes);
+        if (bp == null) throw new IllegalArgumentException("Unable to decode a focus-stack frame");
+        long cells = (long) Math.ceilDiv(bp.getWidth(), blockSize) * Math.ceilDiv(bp.getHeight(), blockSize);
+        if (cells > FocusStackCoverage.MAX_TILES) throw new IllegalArgumentException("Increase blockSize or crop the ROI");
+        return new FocusStackCoverage.FrameMap(bp.getWidth(), bp.getHeight(), createSharpnessMap(bp, blockSize));
+    }
+
+    private SharpnessMap createSharpnessMap(ByteProcessor bp, int blockSize) {
         int imgWidth = bp.getWidth();
         int imgHeight = bp.getHeight();
 
-        int blocksX = (imgWidth + blockSize - 1) / blockSize;
-        int blocksY = (imgHeight + blockSize - 1) / blockSize;
+        int blocksX = Math.ceilDiv(imgWidth, blockSize);
+        int blocksY = Math.ceilDiv(imgHeight, blockSize);
         double[][] scores = new double[blocksY][blocksX];
         double totalScore = 0.0;
         int blockCount = 0;
@@ -329,7 +350,7 @@ public class ImageJProcessor {
         }
         try {
             if (CapturedImageFormat.hasCr3Header(imageFileBytes)) {
-                return readCr3(imageFileBytes, maxEdge);
+                return readCr3(imageFileBytes, maxEdge, true);
             }
             BufferedImage bi = ImageIO.read(new ByteArrayInputStream(imageFileBytes));
             if (bi == null) {
@@ -343,23 +364,32 @@ public class ImageJProcessor {
         }
     }
 
-    private ByteProcessor readCr3(byte[] imageFileBytes, int maxEdge) throws Cr3Exception, IOException {
+    private ByteProcessor readMeasurementFrame(byte[] bytes) {
+        if (bytes != null && CapturedImageFormat.hasCr3Header(bytes)) {
+            try {
+                return readCr3(bytes, Integer.MAX_VALUE, false);
+            } catch (Cr3Exception | IOException e) {
+                throw new IllegalArgumentException("Cannot decode CR3 RAW in sensor coordinates", e);
+            }
+        }
+        return readAsByteProcessor(bytes);
+    }
+
+    private ByteProcessor readCr3(byte[] imageFileBytes, int maxEdge, boolean allowPreview) throws Cr3Exception, IOException {
         try (MemoryCacheImageInputStream iis =
                      new MemoryCacheImageInputStream(new ByteArrayInputStream(imageFileBytes))) {
             Cr3Decoder decoder = new Cr3Decoder();
             decoder.setInput(iis);
             Cr3DecodeOptions options = Cr3DecodeOptions.rawProcessed();
-            Rectangle bounds;
             try {
-                bounds = decoder.getRawProcessedBounds(options);
-            } catch (Cr3Exception exception) {
-                return readCr3Preview(decoder, maxEdge, exception);
-            }
-            long estimatedBytes = RawDecodeBudget.estimateRawBytes(bounds.width, bounds.height);
-            try (RawDecodeBudget.Lease lease = rawDecodeBudget.acquire(estimatedBytes, 1)) {
-                return toGrayscale(decoder.decode(options.maxWorkers(lease.workers())), maxEdge);
-            } catch (Cr3Exception | IOException exception) {
-                return readCr3Preview(decoder, maxEdge, exception);
+                Rectangle bounds = decoder.getRawProcessedBounds(options);
+                long estimatedBytes = RawDecodeBudget.estimateRawBytes(bounds.width, bounds.height);
+                try (RawDecodeBudget.Lease lease = rawDecodeBudget.acquire(estimatedBytes, 1)) {
+                    return toGrayscale(decoder.decode(options.maxWorkers(lease.workers())), maxEdge);
+                }
+            } catch (Cr3Exception | IOException e) {
+                if (!allowPreview) throw e;
+                return readCr3Preview(decoder, maxEdge, e);
             }
         }
     }

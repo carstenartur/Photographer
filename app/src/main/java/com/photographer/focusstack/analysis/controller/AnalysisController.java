@@ -4,6 +4,7 @@ import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.analysis.dto.AnalyzeRequest;
 import com.photographer.focusstack.analysis.dto.MotionResponse;
 import com.photographer.focusstack.analysis.dto.SharpnessResponse;
+import com.photographer.focusstack.analysis.service.FocusStackCoverage;
 import com.photographer.focusstack.analysis.service.ImageJProcessor;
 import com.photographer.focusstack.analysis.service.MotionDetector;
 import com.photographer.focusstack.analysis.service.SharpnessAnalyzer;
@@ -21,7 +22,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -120,6 +123,25 @@ public class AnalysisController {
         }
         SharpnessMap map = imageJProcessor.createSharpnessMap(image.getBytes(), blockSize);
         return ResponseEntity.ok(map);
+    }
+
+    @PostMapping(value = "/focus-coverage", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Measure spatial coverage and select a sufficient subset of an aligned focus stack")
+    public ResponseEntity<?> focusCoverage(@RequestPart("images") List<MultipartFile> images,
+            @RequestParam double threshold, @RequestParam(defaultValue = "64") int blockSize,
+            @RequestParam(required = false) List<Integer> tiles,
+            @RequestParam(defaultValue = "10000") int maxSearchNodes) throws IOException {
+        if (images.isEmpty() || images.size() > FocusStackCoverage.MAX_FRAMES)
+            return ResponseEntity.badRequest().body(Map.of("error", "Supply 1 to 48 registered images in acquisition order"));
+        if (images.stream().mapToLong(MultipartFile::getSize).sum() > 256L * 1024 * 1024)
+            return ResponseEntity.badRequest().body(Map.of("error", "Stack exceeds 256 MiB; crop or use fewer frames"));
+        try {
+            var maps = new ArrayList<FocusStackCoverage.FrameMap>(images.size());
+            for (MultipartFile image : images) maps.add(imageJProcessor.coverageMap(image.getBytes(), blockSize));
+            return ResponseEntity.ok(FocusStackCoverage.evaluate(maps, threshold, tiles, maxSearchNodes));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));
+        }
     }
 
     @GetMapping("/health")

@@ -16,6 +16,7 @@ Photographer controls compatible Canon cameras via CCAPI and USB/PTP. Its React 
 | What would you like to do? | Start here |
 |---|---|
 | Control a camera or try a focus stack without hardware | [Start the web application](docs/quickstart.md) · [Illustrated walkthrough](docs/web-interface.md) |
+| Find sufficient focus frames or compare registered astronomical dithers | [Measurement planning API and examples](docs/measurement-plans.md) |
 | Photograph a bird arriving at a feeder or perch | [Set up local bird detection](docs/web-interface.md#photograph-birds-at-a-fixed-location) · [Settings and operating limits](docs/developer/operations.md#local-bird-observer) |
 | Pair Fresnel and capture a measurement with a mock camera | [Pairing, capture and recovery](docs/fresnel-capture.md) |
 | Read CR3 or write lossless CR3 and Bayer DNG in Java | [ImageIO dependency and working examples](docs/cr3/imageio.md) · [Camera compatibility](docs/cr3/camera-coverage.md) |
