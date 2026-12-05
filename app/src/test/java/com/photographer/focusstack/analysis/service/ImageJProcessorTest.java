@@ -143,8 +143,10 @@ class ImageJProcessorTest {
         assertTrue(rawMap.width() > previewMap.width() && rawMap.height() > previewMap.height(),
                 "RAW analysis should use a larger grid than the embedded preview");
 
-        SharpnessMap constrained = new ImageJProcessor(new RawDecodeBudget(1, 1))
-                .createSharpnessMap(raw, blockSize);
+        var limited = new ImageJProcessor(new RawDecodeBudget(1, 1));
+        assertThrows(IllegalArgumentException.class, () -> limited.coverageMap(raw, blockSize));
+        assertThrows(IllegalArgumentException.class, () -> limited.registrationImage(raw));
+        SharpnessMap constrained = limited.createSharpnessMap(raw, blockSize);
         assertEquals(previewMap.width(), constrained.width());
         assertEquals(previewMap.height(), constrained.height());
         assertArrayEquals(previewMap.scores(), constrained.scores());
