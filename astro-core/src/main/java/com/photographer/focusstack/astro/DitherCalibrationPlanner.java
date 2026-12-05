@@ -1,10 +1,13 @@
 package com.photographer.focusstack.astro;
 
 import com.photographer.focusstack.common.model.FrameTransform;
+import de.regelsuche.measurement.EffectiveResistance;
+import de.regelsuche.measurement.Fraction;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
 import java.util.List;
+import java.util.stream.IntStream;
 
 /** Identifiability of additive sky + detector offsets under registered translations on one monochrome plane. */
 public final class DitherCalibrationPlanner {
@@ -86,22 +89,22 @@ public final class DitherCalibrationPlanner {
         List<Prepared> candidates = prepare(problem.candidateExposures(), bad, count);
         // Bound the cumulative dense rational solve work, independently of sparse connectivity.
         boolean variance = count <= 24 && (long) cases * 8 * count * count * count <= 12_000_000;
-        Quality current = measure(problem, measured, -1, null, variance);
+        Assessment current = measure(problem, measured, -1, null, variance);
         var dropped = new ArrayList<Quality>();
         if (problem.testLossOfOne()) {
-            for (int i = 0; i < frames; i++) dropped.add(measure(problem, measured, i, null, variance));
+            for (int i = 0; i < frames; i++) dropped.add(measure(problem, measured, i, null, variance).quality());
         }
         var additions = new ArrayList<Candidate>();
         var bestIndices = new ArrayList<Integer>();
-        Quality best = null;
+        Assessment best = null;
         for (int i = 0; i < candidates.size(); i++) {
-            Quality q = measure(problem, measured, -1, candidates.get(i), variance);
-            additions.add(new Candidate(i, q));
+            Assessment q = measure(problem, measured, -1, candidates.get(i), variance);
+            additions.add(new Candidate(i, q.quality()));
             int order = best == null ? -1 : compare(q, best);
             if (order < 0) { bestIndices.clear(); best = q; }
             if (order <= 0) bestIndices.add(i);
         }
-        return new Report(current, dropped, additions, bestIndices);
+        return new Report(current.quality(), dropped, additions, bestIndices);
     }
 
     private record Prepared(Exposure exposure, BitSet excluded) {}
@@ -125,7 +128,16 @@ public final class DitherCalibrationPlanner {
         return mask;
     }
 
-    private static Quality measure(Problem p, List<Prepared> exposures, int omitted, Prepared extra, boolean exact) {
+    // Keep the exact result typed for candidate selection and render it at the existing public boundary.
+    private record Assessment(Quality quality, Fraction contrast) {
+        Assessment(int missing, int gauges, long unresolved, long observations,
+                Fraction contrast, String status) {
+            this(new Quality(missing, gauges, unresolved, observations,
+                    contrast == null ? null : contrast.toString(), status), contrast);
+        }
+    }
+
+    private static Assessment measure(Problem p, List<Prepared> exposures, int omitted, Prepared extra, boolean exact) {
         int cells = p.width() * p.height();
         var graph = new Graph(cells, exact);
         for (int i = 0; i < exposures.size(); i++) if (i != omitted) graph.add(p, exposures.get(i));
@@ -133,13 +145,13 @@ public final class DitherCalibrationPlanner {
         return graph.quality();
     }
 
-    private static int compare(Quality a, Quality b) {
-        int unresolved = Long.compare(a.unresolvedSkyPairs(), b.unresolvedSkyPairs());
+    private static int compare(Assessment a, Assessment b) {
+        int unresolved = Long.compare(a.quality().unresolvedSkyPairs(), b.quality().unresolvedSkyPairs());
         if (unresolved != 0) return unresolved;
-        int missing = Integer.compare(a.missingSkyCells(), b.missingSkyCells());
+        int missing = Integer.compare(a.quality().missingSkyCells(), b.quality().missingSkyCells());
         if (missing != 0) return missing;
-        if (a.worstSkyContrastVariance() != null && b.worstSkyContrastVariance() != null) {
-            return SkyContrastVariance.compare(a.worstSkyContrastVariance(), b.worstSkyContrastVariance());
+        if (a.contrast() != null && b.contrast() != null) {
+            return a.contrast().compareTo(b.contrast());
         }
         return 0;
     }
@@ -198,7 +210,7 @@ public final class DitherCalibrationPlanner {
             }
         }
 
-        Quality quality() {
+        Assessment quality() {
             int[] groupSizes = new int[parents.length];
             int missing = 0, gauges = 0;
             long unresolved = (long) cells * (cells - 1) / 2;
@@ -208,9 +220,10 @@ public final class DitherCalibrationPlanner {
                 if (groupSizes[group] == 0) gauges++;
                 unresolved -= groupSizes[group]++;
             }
-            if (missing != 0 || gauges != 1) return new Quality(missing, gauges, unresolved, observations, null, "UNIDENTIFIABLE");
-            if (laplacian == null) return new Quality(0, 1, 0, observations, null, "EXACT_SOLVE_LIMIT");
-            return new Quality(0, 1, 0, observations, SkyContrastVariance.worst(laplacian, observed, cells), "EXACT");
+            if (missing != 0 || gauges != 1) return new Assessment(missing, gauges, unresolved, observations, null, "UNIDENTIFIABLE");
+            if (laplacian == null) return new Assessment(0, 1, 0, observations, null, "EXACT_SOLVE_LIMIT");
+            int[] sky = IntStream.range(cells, 2 * cells).toArray();
+            return new Assessment(0, 1, 0, observations, EffectiveResistance.maximum(laplacian, sky), "EXACT");
         }
     }
 }

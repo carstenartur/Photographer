@@ -58,6 +58,14 @@ class FocusStackCoverageTest {
         assertThrows(IllegalArgumentException.class, () -> FocusStackCoverage.evaluate(List.of(a,different),1,null,1));
     }
 
+    @Test void equallySmallCoversRetainTheProvenGreedyFrameOrder() {
+        var frames = List.of(map(1, 0, 0), map(0, 1, 1), map(1, 1, 0));
+        var report = FocusStackCoverage.evaluate(frames, 1, null, 1);
+        assertEquals(List.of(1, 0), report.greedyFrames());
+        assertEquals(report.greedyFrames(), report.selectedFrames());
+        assertEquals("MINIMUM", report.subsetStatus());
+    }
+
     @Test void exactCertificateMatchesIndependentSubsetEnumeration() {
         var random = new Random(123);
         for (int trial = 0; trial < 80; trial++) {

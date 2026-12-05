@@ -17,7 +17,26 @@
     <name>Focus Stack - Astro Core</name>
     <description>Star detection, frame registration, and stacking for astrophotography</description>
 
+    <repositories>
+        <repository>
+            <id>central</id>
+            <url>https://repo.maven.apache.org/maven2</url>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+        <repository>
+            <id>regelsuche-measurement-releases</id>
+            <url>${regelsuche.measurement.repository}</url>
+            <releases><checksumPolicy>fail</checksumPolicy></releases>
+            <snapshots><enabled>false</enabled></snapshots>
+        </repository>
+    </repositories>
+
     <dependencies>
+        <dependency>
+            <groupId>io.github.carstenartur</groupId>
+            <artifactId>regelsuche-measurement-core</artifactId>
+            <version>${regelsuche.measurement.version}</version>
+        </dependency>
         <dependency>
             <groupId>com.photographer.focusstack</groupId>
             <artifactId>common-api</artifactId>

@@ -1,6 +1,7 @@
 package com.photographer.focusstack.analysis.service;
 
 import com.photographer.focusstack.common.analysis.SharpnessMap;
+import de.regelsuche.measurement.MinimumCover;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.List;
@@ -70,71 +71,8 @@ public final class FocusStackCoverage {
         }
         var unresolved = (BitSet) target.clone();
         unresolved.andNot(covered);
-        if (!unresolved.isEmpty()) return new Report(cols, rows, required, List.copyOf(prefix), null,
-                unresolved.stream().boxed().toList(), List.of(), List.of(), "UNCOVERED", 0);
-        List<Integer> greedy = greedy(sets, target);
-        var solver = new CoverSearch(sets, target, greedy, maxSearchNodes);
-        solver.run(0, new BitSet(size), new ArrayList<>());
-        return new Report(cols, rows, required, List.copyOf(prefix), first, List.of(), greedy,
-                solver.best, solver.limited ? "SEARCH_LIMIT" : "MINIMUM", solver.nodes);
-    }
-
-    private static List<Integer> greedy(List<BitSet> sets, BitSet target) {
-        var remaining = (BitSet) target.clone();
-        var chosen = new ArrayList<Integer>();
-        while (!remaining.isEmpty()) {
-            int best = -1, most = 0;
-            for (int i = 0; i < sets.size(); i++) {
-                var extra = (BitSet) sets.get(i).clone();
-                extra.and(remaining);
-                if (extra.cardinality() > most) { best = i; most = extra.cardinality(); }
-            }
-            remaining.andNot(sets.get(best));
-            chosen.add(best);
-        }
-        return List.copyOf(chosen);
-    }
-
-    private static final class CoverSearch {
-        final List<BitSet> sets;
-        final BitSet[] suffix;
-        final int required, budget, lowerBound;
-        int nodes;
-        boolean limited;
-        List<Integer> best;
-
-        CoverSearch(List<BitSet> sets, BitSet target, List<Integer> greedy, int budget) {
-            this.sets = sets;
-            this.required = target.cardinality();
-            this.budget = budget;
-            this.best = greedy;
-            int largest = sets.stream().mapToInt(BitSet::cardinality).max().orElseThrow();
-            lowerBound = Math.ceilDiv(required, largest);
-            suffix = new BitSet[sets.size() + 1];
-            suffix[sets.size()] = new BitSet();
-            for (int i = sets.size() - 1; i >= 0; i--) {
-                suffix[i] = (BitSet) suffix[i + 1].clone();
-                suffix[i].or(sets.get(i));
-            }
-        }
-
-        void run(int i, BitSet covered, ArrayList<Integer> selected) {
-            if (limited || best.size() == lowerBound) return;
-            if (nodes >= budget) { limited = true; return; }
-            nodes++;
-            if (covered.cardinality() == required) { best = List.copyOf(selected); return; }
-            if (i == sets.size() || selected.size() + 1 >= best.size()) return;
-            var possible = (BitSet) covered.clone();
-            possible.or(suffix[i]);
-            if (possible.cardinality() != required) return;
-            var withFrame = (BitSet) covered.clone();
-            withFrame.or(sets.get(i));
-            if (!withFrame.equals(covered)) {
-                selected.add(i);
-                run(i + 1, withFrame, selected);
-                selected.removeLast();
-            }
-            run(i + 1, covered, selected);
-        }
+        var cover = MinimumCover.solve(target, sets, maxSearchNodes, false, units -> {});
+        return new Report(cols, rows, required, List.copyOf(prefix), first, unresolved.stream().boxed().toList(), cover.greedy(),
+                cover.selected(), cover.status().name(), Math.toIntExact(cover.nodes()));
     }
 }

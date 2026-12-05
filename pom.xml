@@ -87,6 +87,8 @@
     </modules>
 
     <properties>
+        <regelsuche.measurement.version>0.5.5-preview.1</regelsuche.measurement.version>
+        <regelsuche.measurement.repository>https://raw.githubusercontent.com/carstenartur/Regelsuche/251c2aa9419902e606234f00cfe219707d7a244b/maven/</regelsuche.measurement.repository>
         <revision>0.1.10-SNAPSHOT</revision>
         <java.version>25</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
