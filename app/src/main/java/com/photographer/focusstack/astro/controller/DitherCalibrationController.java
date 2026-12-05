@@ -5,6 +5,7 @@ import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.astro.DitherCalibrationPlanner;
 import com.photographer.focusstack.astro.RegisteredDitherStack;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -17,6 +18,7 @@ import java.util.Map;
 
 @RestController
 @RequestMapping({ApiPaths.V1 + "/astro", ApiPaths.LEGACY + "/astro"})
+@Tag(name = "Astro calibration", description = "Astronomical dither calibration planning.")
 public class DitherCalibrationController {
     private final ImageJProcessor decoder;
 
