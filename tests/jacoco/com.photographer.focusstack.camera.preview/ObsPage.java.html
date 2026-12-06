@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ObsPage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.preview</a> &gt; <span class="el_source">ObsPage.java</span></div><h1>ObsPage.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.preview;
+
+import org.springframework.http.MediaType;
+import org.springframework.security.web.csrf.CsrfToken;
+import org.springframework.stereotype.Controller;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
+import org.springframework.web.util.HtmlUtils;
+
+import java.util.Map;
+
+@Controller
+<span class="fc" id="L14">public class ObsPage {</span>
+    @GetMapping(&quot;/obs&quot;)
+<span class="fc" id="L16">    public String page() { return &quot;forward:/index.html&quot;; }</span>
+
+    @GetMapping(&quot;/obs/session&quot;) @ResponseBody
+    public Map&lt;String,String&gt; session(CsrfToken csrf) {
+<span class="fc" id="L20">        return Map.of(&quot;header&quot;, csrf.getHeaderName(), &quot;token&quot;, csrf.getToken());</span>
+    }
+
+    @GetMapping(value=&quot;/obs/login&quot;, produces=MediaType.TEXT_HTML_VALUE) @ResponseBody
+    public String login(CsrfToken csrf, @RequestParam(required=false) String error) {
+<span class="fc" id="L25">        return &quot;&quot;&quot;</span>
+                &lt;!doctype html&gt;&lt;html lang=&quot;en&quot;&gt;&lt;head&gt;&lt;meta charset=&quot;utf-8&quot;&gt;
+                &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+                &lt;title&gt;Sign in to Photographer preview&lt;/title&gt;&lt;/head&gt;
+                &lt;body&gt;&lt;main&gt;&lt;h1&gt;Photographer preview&lt;/h1&gt;
+                &lt;p&gt;Sign in with your local Photographer account.&lt;/p&gt;%s
+                &lt;form method=&quot;post&quot; action=&quot;/obs/login&quot;&gt;
+                  &lt;input type=&quot;hidden&quot; name=&quot;_csrf&quot; value=&quot;%s&quot;&gt;
+                  &lt;p&gt;&lt;label&gt;Username &lt;input name=&quot;username&quot; autocomplete=&quot;username&quot; required autofocus&gt;&lt;/label&gt;&lt;/p&gt;
+                  &lt;p&gt;&lt;label&gt;Password &lt;input type=&quot;password&quot; name=&quot;password&quot; autocomplete=&quot;current-password&quot; required&gt;&lt;/label&gt;&lt;/p&gt;
+                  &lt;button type=&quot;submit&quot;&gt;Sign in&lt;/button&gt;
+                &lt;/form&gt;&lt;/main&gt;&lt;/body&gt;&lt;/html&gt;
+<span class="pc bpc" id="L37" title="1 of 2 branches missed.">                &quot;&quot;&quot;.formatted(error == null ? &quot;&quot; : &quot;&lt;p role=\&quot;alert\&quot;&gt;Sign-in failed.&lt;/p&gt;&quot;,</span>
+<span class="fc" id="L38">                HtmlUtils.htmlEscape(csrf.getToken()));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

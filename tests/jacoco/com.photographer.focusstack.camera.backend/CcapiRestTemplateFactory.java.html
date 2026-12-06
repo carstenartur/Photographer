@@ -323,10 +323,10 @@ public final class CcapiRestTemplateFactory {
         }
 
 <span class="fc" id="L325">        String path = baseUri.normalize().getPath();</span>
-<span class="pc bpc" id="L326" title="2 of 6 branches missed.">        if (path == null || path.isBlank() || &quot;/&quot;.equals(path)) {</span>
+<span class="pc bpc" id="L326" title="1 of 6 branches missed.">        if (path == null || path.isBlank() || &quot;/&quot;.equals(path)) {</span>
 <span class="fc" id="L327">            path = &quot;&quot;;</span>
         } else {
-<span class="nc bnc" id="L329" title="All 4 branches missed.">            while (path.endsWith(&quot;/&quot;) &amp;&amp; path.length() &gt; 1) {</span>
+<span class="pc bpc" id="L329" title="3 of 4 branches missed.">            while (path.endsWith(&quot;/&quot;) &amp;&amp; path.length() &gt; 1) {</span>
 <span class="nc" id="L330">                path = path.substring(0, path.length() - 1);</span>
             }
         }

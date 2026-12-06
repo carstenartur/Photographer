@@ -1,0 +1,167 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OriginalStore.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.imports</a> &gt; <span class="el_source">OriginalStore.java</span></div><h1>OriginalStore.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.imports;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.*;
+
+/** One writer owns this directory. Source filenames never form disk paths. */
+final class OriginalStore implements AutoCloseable {
+<span class="fc" id="L24">    private static final ObjectMapper JSON = new ObjectMapper();</span>
+    final Path root;
+    final Path backup;
+    private final FileChannel owner;
+
+<span class="fc" id="L29">    OriginalStore(Path root, Path backup) throws IOException {</span>
+<span class="fc" id="L30">        this.root = root;</span>
+<span class="fc" id="L31">        this.backup = backup;</span>
+<span class="fc" id="L32">        checkedAncestors(root);</span>
+        try {
+<span class="fc" id="L34">            var permissions = java.nio.file.attribute.PosixFilePermissions.fromString(&quot;rwx------&quot;);</span>
+<span class="fc" id="L35">            Files.createDirectories(root, java.nio.file.attribute.PosixFilePermissions.asFileAttribute(permissions));</span>
+<span class="nc" id="L36">        } catch (UnsupportedOperationException nonPosix) {</span>
+<span class="nc" id="L37">            Files.createDirectories(root);</span>
+<span class="fc" id="L38">        }</span>
+<span class="fc" id="L39">        checkedAncestors(root);</span>
+<span class="fc" id="L40">        owner = FileChannel.open(root.resolve(&quot;import.lock&quot;), CREATE, WRITE, NOFOLLOW_LINKS);</span>
+        try {
+<span class="pc bpc" id="L42" title="1 of 2 branches missed.">            if (owner.tryLock() == null) throw new IOException(&quot;Import store already in use&quot;);</span>
+<span class="nc" id="L43">        } catch (RuntimeException | IOException e) {</span>
+<span class="nc" id="L44">            owner.close();</span>
+<span class="nc" id="L45">            throw e;</span>
+<span class="fc" id="L46">        }</span>
+<span class="fc" id="L47">    }</span>
+
+    private static void checkedAncestors(Path path) throws IOException {
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        for (Path dir = path; dir != null; dir = dir.getParent()) {</span>
+<span class="pc bpc" id="L51" title="1 of 2 branches missed.">            if (Files.isSymbolicLink(dir)) throw new IOException(&quot;Symlink in import root&quot;);</span>
+        }
+<span class="fc" id="L53">    }</span>
+
+    List&lt;OriginalImportService.Job&gt; load() throws IOException {
+<span class="fc" id="L56">        var result = new ArrayList&lt;OriginalImportService.Job&gt;();</span>
+<span class="fc" id="L57">        try (var files = Files.newDirectoryStream(root, &quot;*.json&quot;)) {</span>
+<span class="fc bfc" id="L58" title="All 2 branches covered.">            for (Path path : files) {</span>
+<span class="pc bpc" id="L59" title="2 of 4 branches missed.">                if (result.size() &gt;= OriginalImportService.MAX_HISTORY || !Files.isRegularFile(path, NOFOLLOW_LINKS)</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                        || Files.size(path) &gt; 32768) throw new IOException(&quot;Invalid import journal&quot;);</span>
+<span class="fc" id="L61">                try (var input = Files.newInputStream(path, READ, NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L62">                    var job = JSON.readValue(input, OriginalImportService.Job.class);</span>
+<span class="pc bpc" id="L63" title="6 of 12 branches missed.">                    if (!path.getFileName().toString().equals(job.id + &quot;.json&quot;) || job.owner == null</span>
+                            || job.camera == null || job.item == null || job.state == null
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">                            || job.sha256 != null &amp;&amp; !job.sha256.matches(&quot;[a-f0-9]{64}&quot;)) {</span>
+<span class="nc" id="L66">                        throw new IOException(&quot;Invalid import journal&quot;);</span>
+                    }
+<span class="fc" id="L68">                    result.add(job);</span>
+                }
+<span class="fc" id="L70">            }</span>
+        }
+<span class="fc" id="L72">        return result;</span>
+    }
+
+    void save(OriginalImportService.Job job) throws IOException {
+<span class="fc" id="L76">        Path tmp = Files.createTempFile(root, &quot;.journal-&quot;, &quot;.tmp&quot;);</span>
+        try {
+<span class="fc" id="L78">            try (var channel = FileChannel.open(tmp, WRITE, NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L79">                ByteBuffer data = ByteBuffer.wrap(JSON.writeValueAsBytes(job));</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">                while (data.hasRemaining()) channel.write(data);</span>
+<span class="fc" id="L81">                channel.force(true);</span>
+            }
+<span class="fc" id="L83">            Files.move(tmp, root.resolve(job.id + &quot;.json&quot;), StandardCopyOption.ATOMIC_MOVE,</span>
+                    StandardCopyOption.REPLACE_EXISTING);
+<span class="fc" id="L85">            syncDirectory(root);</span>
+        } finally {
+<span class="fc" id="L87">            Files.deleteIfExists(tmp);</span>
+        }
+<span class="fc" id="L89">    }</span>
+
+<span class="fc" id="L91">    Path stage(UUID id) { return root.resolve(id + &quot;.part&quot;); }</span>
+
+    Path object(String digest) {
+<span class="pc bpc" id="L94" title="2 of 4 branches missed.">        if (digest == null || !digest.matches(&quot;[a-f0-9]{64}&quot;)) throw new IllegalArgumentException(&quot;Invalid digest&quot;);</span>
+<span class="fc" id="L95">        return root.resolve(digest);</span>
+    }
+
+    /** Atomic create-if-absent, including on shared secondary storage. */
+    static boolean publish(Path stage, Path target, long size, String digest) throws IOException {
+<span class="pc bpc" id="L100" title="1 of 2 branches missed.">        if (!matches(stage, size, digest)) throw new IOException(&quot;Staged copy mismatch&quot;);</span>
+        try {
+<span class="fc" id="L102">            Files.createLink(target, stage);</span>
+<span class="fc" id="L103">            syncDirectory(target.getParent());</span>
+<span class="fc" id="L104">            return false;</span>
+<span class="fc" id="L105">        } catch (FileAlreadyExistsException exists) {</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            if (!matches(target, size, digest)) throw new IOException(&quot;Existing object mismatch&quot;);</span>
+<span class="fc" id="L107">            syncDirectory(target.getParent());</span>
+<span class="fc" id="L108">            return true;</span>
+        }
+    }
+
+    void backup(UUID id, String hash, long size) throws IOException {
+<span class="fc" id="L113">        checkedAncestors(backup);</span>
+<span class="pc bpc" id="L114" title="3 of 6 branches missed.">        if (!backup.isAbsolute() || backup.startsWith(root) || root.startsWith(backup)</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                || !Files.isRegularFile(backup.resolve(&quot;.photographer-backup&quot;), NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L116">            throw new IOException(&quot;Backup volume unavailable&quot;);</span>
+        }
+<span class="fc bfc" id="L118" title="All 2 branches covered.">        for (Path ancestor = backup; ancestor != null; ancestor = ancestor.getParent()) {</span>
+<span class="pc bpc" id="L119" title="1 of 2 branches missed.">            if (Files.isSameFile(root, ancestor)) throw new IOException(&quot;Overlapping backup directory&quot;);</span>
+        }
+<span class="fc bfc" id="L121" title="All 2 branches covered.">        for (Path ancestor = root; ancestor != null; ancestor = ancestor.getParent()) {</span>
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">            if (Files.isSameFile(backup, ancestor)) throw new IOException(&quot;Overlapping backup directory&quot;);</span>
+        }
+<span class="fc" id="L124">        Path target = backup.resolve(hash);</span>
+<span class="fc" id="L125">        Path stage = Files.createTempFile(backup, &quot;.import-&quot; + id + &quot;-&quot;, &quot;.part&quot;);</span>
+        try {
+<span class="fc" id="L127">            try (var input = Files.newInputStream(object(hash), READ, NOFOLLOW_LINKS);</span>
+<span class="fc" id="L128">                    var output = FileChannel.open(stage, WRITE, NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L129">                var sink = java.nio.channels.Channels.newOutputStream(output);</span>
+<span class="fc" id="L130">                long copied = input.transferTo(sink);</span>
+<span class="pc bpc" id="L131" title="1 of 2 branches missed.">                if (copied != size) throw new IOException(&quot;Primary length changed&quot;);</span>
+<span class="fc" id="L132">                output.force(true);</span>
+            }
+<span class="fc" id="L134">            publish(stage, target, size, hash);</span>
+        } finally {
+<span class="fc" id="L136">            Files.deleteIfExists(stage);</span>
+        }
+<span class="fc" id="L138">    }</span>
+
+    static boolean matches(Path path, long size, String hash) throws IOException {
+<span class="fc bfc" id="L141" title="All 4 branches covered.">        if (!Files.isRegularFile(path, NOFOLLOW_LINKS) || Files.size(path) != size) return false;</span>
+<span class="fc" id="L142">        MessageDigest digest = digest();</span>
+<span class="fc" id="L143">        try (InputStream input = new DigestInputStream(Files.newInputStream(path, READ, NOFOLLOW_LINKS), digest)) {</span>
+<span class="pc bpc" id="L144" title="1 of 2 branches missed.">            if (input.transferTo(OutputStream.nullOutputStream()) != size) return false;</span>
+<span class="nc" id="L145">        }</span>
+<span class="fc" id="L146">        return hash.equals(HexFormat.of().formatHex(digest.digest()));</span>
+    }
+
+    static MessageDigest digest() {
+        try {
+<span class="fc" id="L151">            return MessageDigest.getInstance(&quot;SHA-256&quot;);</span>
+<span class="nc" id="L152">        } catch (NoSuchAlgorithmException e) {</span>
+<span class="nc" id="L153">            throw new AssertionError(e);</span>
+        }
+    }
+
+    private static void syncDirectory(Path directory) throws IOException {
+<span class="fc" id="L158">        try (var channel = FileChannel.open(directory, READ)) {</span>
+<span class="fc" id="L159">            channel.force(true);</span>
+<span class="nc" id="L160">        } catch (AccessDeniedException e) {</span>
+<span class="nc bnc" id="L161" title="All 2 branches missed.">            if (!System.getProperty(&quot;os.name&quot;).startsWith(&quot;Windows&quot;)) throw e;</span>
+<span class="fc" id="L162">        }</span>
+<span class="fc" id="L163">    }</span>
+
+<span class="fc" id="L165">    @Override public void close() throws IOException { owner.close(); }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

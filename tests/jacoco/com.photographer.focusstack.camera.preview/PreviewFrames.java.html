@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PreviewFrames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.preview</a> &gt; <span class="el_source">PreviewFrames.java</span></div><h1>PreviewFrames.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.preview;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.security.Principal;
+import java.util.UUID;
+
+@RestController
+@Tag(name = &quot;Shared camera preview&quot;, description = &quot;Bounded preview demand under physical camera ownership&quot;)
+@RequestMapping({&quot;/api/v1/cameras/{id}/preview&quot;, &quot;/obs/frames/{id}&quot;})
+public class PreviewFrames {
+    private final CameraPreviewService previews;
+<span class="fc" id="L17">    public PreviewFrames(CameraPreviewService previews) { this.previews = previews; }</span>
+
+    @PostMapping
+    @Operation(summary = &quot;Renew viewer demand and receive the latest distinct preview frame&quot;)
+    public ResponseEntity&lt;byte[]&gt; poll(@PathVariable String id, @RequestParam UUID viewer,
+                                       @RequestParam(defaultValue=&quot;&quot;) String after, Principal user) {
+<span class="fc" id="L23">        var result = previews.poll(id, user.getName() + &quot;/&quot; + viewer, after);</span>
+<span class="pc bpc" id="L24" title="5 of 6 branches missed.">        var status = switch (result.state()) {</span>
+<span class="nc" id="L25">            case &quot;live&quot; -&gt; HttpStatus.OK;</span>
+<span class="fc" id="L26">            case &quot;waiting&quot;, &quot;stale&quot; -&gt; HttpStatus.ACCEPTED;</span>
+<span class="nc" id="L27">            case &quot;unchanged&quot; -&gt; HttpStatus.NO_CONTENT;</span>
+<span class="nc" id="L28">            case &quot;busy&quot; -&gt; HttpStatus.CONFLICT;</span>
+<span class="nc" id="L29">            case &quot;unsupported&quot; -&gt; HttpStatus.UNPROCESSABLE_CONTENT;</span>
+<span class="nc" id="L30">            default -&gt; HttpStatus.SERVICE_UNAVAILABLE;</span>
+        };
+<span class="fc" id="L32">        var response = ResponseEntity.status(status).header(&quot;Cache-Control&quot;, &quot;private, no-store&quot;)</span>
+<span class="fc" id="L33">                .header(&quot;X-Content-Type-Options&quot;, &quot;nosniff&quot;).header(&quot;X-Preview-State&quot;, result.state());</span>
+<span class="pc bpc" id="L34" title="1 of 2 branches missed.">        if (result.frame() == null) return response.build();</span>
+<span class="nc" id="L35">        return response.header(&quot;Content-Type&quot;, result.frame().contentType())</span>
+<span class="nc" id="L36">                .header(&quot;X-Frame-Sequence&quot;, result.sequence()).body(result.frame().data());</span>
+    }
+
+    @DeleteMapping
+    @Operation(summary = &quot;Detach an authenticated preview viewer&quot;)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void detach(@PathVariable String id, @RequestParam UUID viewer, Principal user) {
+<span class="nc" id="L43">        previews.detach(id, user.getName() + &quot;/&quot; + viewer);</span>
+<span class="nc" id="L44">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>ObsSecurity.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.preview</a> &gt; <span class="el_source">ObsSecurity.java</span></div><h1>ObsSecurity.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.preview;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.server.ServletServerHttpRequest;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.csrf.CsrfFilter;
+import org.springframework.security.web.csrf.HttpSessionCsrfTokenRepository;
+import org.springframework.security.web.savedrequest.HttpSessionRequestCache;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.WebUtils;
+
+import java.io.IOException;
+
+@Configuration
+<span class="fc" id="L29">public class ObsSecurity {</span>
+<span class="fc" id="L30">    private static final String CONTEXT = ObsSecurity.class.getName() + &quot;.CONTEXT&quot;;</span>
+
+    @Bean @Order(4)
+    SecurityFilterChain obsFilterChain(HttpSecurity http) throws Exception {
+<span class="fc" id="L34">        var context = new HttpSessionSecurityContextRepository();</span>
+<span class="fc" id="L35">        context.setSpringSecurityContextKey(CONTEXT);</span>
+<span class="fc" id="L36">        var csrf = new HttpSessionCsrfTokenRepository();</span>
+<span class="fc" id="L37">        csrf.setSessionAttributeName(ObsSecurity.class.getName() + &quot;.CSRF&quot;);</span>
+<span class="fc" id="L38">        var page = PathPatternRequestMatcher.pathPattern(&quot;/obs&quot;);</span>
+<span class="fc" id="L39">        var cache = new HttpSessionRequestCache();</span>
+<span class="fc" id="L40">        cache.setSessionAttrName(ObsSecurity.class.getName() + &quot;.PAGE&quot;);</span>
+<span class="fc" id="L41">        cache.setMatchingRequestParameterName(null);</span>
+<span class="pc bpc" id="L42" title="1 of 4 branches missed.">        cache.setRequestMatcher(request -&gt; &quot;GET&quot;.equals(request.getMethod()) &amp;&amp; page.matches(request));</span>
+<span class="fc" id="L43">        var login = new LoginUrlAuthenticationEntryPoint(&quot;/obs/login&quot;);</span>
+<span class="fc" id="L44">        var unauthorized = new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED);</span>
+<span class="fc" id="L45">        return http.securityMatcher(&quot;/obs&quot;, &quot;/obs/**&quot;)</span>
+<span class="fc" id="L46">                .securityContext(c -&gt; c.securityContextRepository(context))</span>
+<span class="fc" id="L47">                .requestCache(c -&gt; c.requestCache(cache))</span>
+<span class="fc" id="L48">                .csrf(c -&gt; c.csrfTokenRepository(csrf))</span>
+<span class="fc" id="L49">                .addFilterBefore(new SameOrigin(), CsrfFilter.class)</span>
+<span class="fc" id="L50">                .authorizeHttpRequests(a -&gt; a.requestMatchers(&quot;/obs/login&quot;).permitAll().anyRequest().authenticated())</span>
+<span class="fc" id="L51">                .exceptionHandling(e -&gt; e.authenticationEntryPoint((req,res,ex) -&gt; {</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">                    if (page.matches(req)) login.commence(req,res,ex);</span>
+<span class="fc" id="L53">                    else unauthorized.commence(req,res,ex);</span>
+<span class="fc" id="L54">                }))</span>
+<span class="fc" id="L55">                .formLogin(f -&gt; f.loginPage(&quot;/obs/login&quot;).defaultSuccessUrl(&quot;/obs&quot;, false)</span>
+<span class="fc" id="L56">                        .failureUrl(&quot;/obs/login?error&quot;))</span>
+<span class="fc" id="L57">                .logout(l -&gt; l.logoutUrl(&quot;/obs/logout&quot;).invalidateHttpSession(false)</span>
+<span class="fc" id="L58">                        .addLogoutHandler((req,res,auth) -&gt; {</span>
+<span class="fc" id="L59">                            var session = req.getSession(false);</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                            if (session != null) session.removeAttribute(CONTEXT);</span>
+<span class="fc" id="L61">                        }).logoutSuccessUrl(&quot;/obs/login&quot;))</span>
+<span class="fc" id="L62">                .build();</span>
+    }
+
+    @Bean @Order(5)
+    SecurityFilterChain guidedFrames(HttpSecurity http) throws Exception {
+<span class="fc" id="L67">        return http.securityMatcher(&quot;/api/v1/cameras/*/preview&quot;)</span>
+<span class="fc" id="L68">                .sessionManagement(s -&gt; s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
+<span class="fc" id="L69">                .authorizeHttpRequests(a -&gt; a.anyRequest().authenticated())</span>
+<span class="fc" id="L70">                .httpBasic(Customizer.withDefaults())</span>
+<span class="fc" id="L71">                .addFilterBefore(new SameOrigin(), CsrfFilter.class)</span>
+<span class="fc" id="L72">                .csrf(c -&gt; c.ignoringRequestMatchers(</span>
+<span class="fc" id="L73">                        request -&gt; &quot;XMLHttpRequest&quot;.equals(request.getHeader(&quot;X-Requested-With&quot;))))</span>
+<span class="fc" id="L74">                .build();</span>
+    }
+
+    private static final class SameOrigin extends OncePerRequestFilter {
+        @Override protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+                FilterChain chain) throws IOException, ServletException {
+<span class="fc bfc" id="L80" title="All 2 branches covered.">            if (!WebUtils.isSameOrigin(new ServletServerHttpRequest(request))) {</span>
+<span class="fc" id="L81">                response.sendError(HttpServletResponse.SC_FORBIDDEN);</span>
+<span class="fc" id="L82">                return;</span>
+            }
+<span class="fc" id="L84">            chain.doFilter(request, response);</span>
+<span class="fc" id="L85">        }</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

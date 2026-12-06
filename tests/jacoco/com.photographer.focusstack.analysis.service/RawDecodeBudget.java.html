@@ -31,60 +31,63 @@ public final class RawDecodeBudget {
 <span class="fc" id="L31">        this.availableBytes = this.maxBytes;</span>
 <span class="fc" id="L32">    }</span>
 
+    /** Total configured byte capacity across simultaneous processing leases. */
+<span class="fc" id="L35">    public long capacityBytes() { return maxBytes; }</span>
+
     public int capacityWorkers() {
-<span class="fc" id="L35">        return workers;</span>
+<span class="fc" id="L38">        return workers;</span>
     }
 
     /** Allows a packed RGB raster, an orientation copy, and working buffers for one worker. */
     public static long estimateRawBytes(int width, int height) {
-<span class="fc" id="L40">        return estimateRawBytes(width, height, true, 1);</span>
+<span class="fc" id="L43">        return estimateRawBytes(width, height, true, 1);</span>
     }
 
     static long estimateRawBytes(int width, int height, boolean orientationCopy, int workers) {
-<span class="fc" id="L44">        long rowBytes = BayerDemosaicer.estimateInPlaceRowBytes(width, height, workers);</span>
-<span class="fc bfc" id="L45" title="All 2 branches covered.">        if (orientationCopy) {</span>
+<span class="fc" id="L47">        long rowBytes = BayerDemosaicer.estimateInPlaceRowBytes(width, height, workers);</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        if (orientationCopy) {</span>
             // The caller can supply developed bounds with the sensor axes swapped by EXIF.
-<span class="fc" id="L47">            rowBytes = Math.max(rowBytes, BayerDemosaicer.estimateInPlaceRowBytes(height, width, workers));</span>
+<span class="fc" id="L50">            rowBytes = Math.max(rowBytes, BayerDemosaicer.estimateInPlaceRowBytes(height, width, workers));</span>
         }
-<span class="fc bfc" id="L49" title="All 2 branches covered.">        long rasterBytes = Math.multiplyExact((long) width * height, orientationCopy ? 8 : 4);</span>
-<span class="fc" id="L50">        return Math.addExact(rasterBytes, 8 * MIB + rowBytes);</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">        long rasterBytes = Math.multiplyExact((long) width * height, orientationCopy ? 8 : 4);</span>
+<span class="fc" id="L53">        return Math.addExact(rasterBytes, 8 * MIB + rowBytes);</span>
     }
 
     public Lease acquire(long estimatedBytes, int preferredWorkers) throws IOException {
-<span class="fc" id="L54">        return acquire(estimatedBytes, estimatedBytes, preferredWorkers);</span>
+<span class="fc" id="L57">        return acquire(estimatedBytes, estimatedBytes, preferredWorkers);</span>
     }
 
     synchronized Lease acquire(long minimumBytes, long preferredBytes, int preferredWorkers) throws IOException {
-<span class="pc bpc" id="L58" title="3 of 6 branches missed.">        if (minimumBytes &lt; 1 || preferredBytes &lt; minimumBytes || preferredWorkers &lt; 1) {</span>
-<span class="nc" id="L59">            throw new IllegalArgumentException(&quot;Invalid decode reservation&quot;);</span>
+<span class="pc bpc" id="L61" title="3 of 6 branches missed.">        if (minimumBytes &lt; 1 || preferredBytes &lt; minimumBytes || preferredWorkers &lt; 1) {</span>
+<span class="nc" id="L62">            throw new IllegalArgumentException(&quot;Invalid decode reservation&quot;);</span>
         }
-<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (minimumBytes &gt; maxBytes) {</span>
-<span class="fc" id="L62">            throw new LimitExceededException(&quot;Image processing needs an estimated &quot; + minimumBytes</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        if (minimumBytes &gt; maxBytes) {</span>
+<span class="fc" id="L65">            throw new LimitExceededException(&quot;Image processing needs an estimated &quot; + minimumBytes</span>
                     + &quot; bytes, above the configured decode budget of &quot; + maxBytes);
         }
         try {
-<span class="pc bpc" id="L66" title="1 of 4 branches missed.">            while (availableWorkers == 0 || availableBytes &lt; minimumBytes) {</span>
-<span class="fc" id="L67">                wait();</span>
+<span class="pc bpc" id="L69" title="1 of 4 branches missed.">            while (availableWorkers == 0 || availableBytes &lt; minimumBytes) {</span>
+<span class="fc" id="L70">                wait();</span>
             }
-<span class="nc" id="L69">        } catch (InterruptedException error) {</span>
-<span class="nc" id="L70">            Thread.currentThread().interrupt();</span>
-<span class="fc" id="L71">        }</span>
-<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) {</span>
-<span class="nc" id="L73">            throw new InterruptedIOException(&quot;Interrupted while waiting for the decode budget&quot;);</span>
+<span class="nc" id="L72">        } catch (InterruptedException error) {</span>
+<span class="nc" id="L73">            Thread.currentThread().interrupt();</span>
+<span class="fc" id="L74">        }</span>
+<span class="pc bpc" id="L75" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) {</span>
+<span class="nc" id="L76">            throw new InterruptedIOException(&quot;Interrupted while waiting for the decode budget&quot;);</span>
         }
-<span class="fc" id="L75">        int reservedWorkers = Math.min(preferredWorkers, availableWorkers);</span>
-<span class="fc" id="L76">        long reservedBytes = Math.min(preferredBytes, availableBytes);</span>
-<span class="fc" id="L77">        availableWorkers -= reservedWorkers;</span>
-<span class="fc" id="L78">        availableBytes -= reservedBytes;</span>
-<span class="fc" id="L79">        return new Lease(reservedWorkers, reservedBytes);</span>
+<span class="fc" id="L78">        int reservedWorkers = Math.min(preferredWorkers, availableWorkers);</span>
+<span class="fc" id="L79">        long reservedBytes = Math.min(preferredBytes, availableBytes);</span>
+<span class="fc" id="L80">        availableWorkers -= reservedWorkers;</span>
+<span class="fc" id="L81">        availableBytes -= reservedBytes;</span>
+<span class="fc" id="L82">        return new Lease(reservedWorkers, reservedBytes);</span>
     }
 
     static final class LimitExceededException extends IOException {
         private static final long serialVersionUID = 1L;
 
         private LimitExceededException(String message) {
-<span class="fc" id="L86">            super(message);</span>
-<span class="fc" id="L87">        }</span>
+<span class="fc" id="L89">            super(message);</span>
+<span class="fc" id="L90">        }</span>
     }
 
     public final class Lease implements AutoCloseable {
@@ -92,30 +95,30 @@ public final class RawDecodeBudget {
         private final long bytes;
         private boolean closed;
 
-<span class="fc" id="L95">        private Lease(int workers, long bytes) {</span>
-<span class="fc" id="L96">            this.workers = workers;</span>
-<span class="fc" id="L97">            this.bytes = bytes;</span>
-<span class="fc" id="L98">        }</span>
+<span class="fc" id="L98">        private Lease(int workers, long bytes) {</span>
+<span class="fc" id="L99">            this.workers = workers;</span>
+<span class="fc" id="L100">            this.bytes = bytes;</span>
+<span class="fc" id="L101">        }</span>
 
         public int workers() {
-<span class="fc" id="L101">            return workers;</span>
+<span class="fc" id="L104">            return workers;</span>
         }
 
         long bytes() {
-<span class="fc" id="L105">            return bytes;</span>
+<span class="fc" id="L108">            return bytes;</span>
         }
 
         @Override
         public void close() {
-<span class="fc" id="L110">            synchronized (RawDecodeBudget.this) {</span>
-<span class="fc bfc" id="L111" title="All 2 branches covered.">                if (!closed) {</span>
-<span class="fc" id="L112">                    availableWorkers += workers;</span>
-<span class="fc" id="L113">                    availableBytes += bytes;</span>
-<span class="fc" id="L114">                    closed = true;</span>
-<span class="fc" id="L115">                    RawDecodeBudget.this.notifyAll();</span>
+<span class="fc" id="L113">            synchronized (RawDecodeBudget.this) {</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">                if (!closed) {</span>
+<span class="fc" id="L115">                    availableWorkers += workers;</span>
+<span class="fc" id="L116">                    availableBytes += bytes;</span>
+<span class="fc" id="L117">                    closed = true;</span>
+<span class="fc" id="L118">                    RawDecodeBudget.this.notifyAll();</span>
                 }
-<span class="fc" id="L117">            }</span>
-<span class="fc" id="L118">        }</span>
+<span class="fc" id="L120">            }</span>
+<span class="fc" id="L121">        }</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

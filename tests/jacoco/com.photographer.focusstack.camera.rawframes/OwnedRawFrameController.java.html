@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OwnedRawFrameController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.rawframes</a> &gt; <span class="el_source">OwnedRawFrameController.java</span></div><h1>OwnedRawFrameController.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.rawframes;
+
+import com.photographer.focusstack.camera.imports.ImportProblem;
+import com.photographer.focusstack.camera.imports.OriginalImportService;
+import com.photographer.focusstack.camera.recipes.CaptureRecipeService;
+import com.photographer.focusstack.camera.service.FrameDataStore;
+import jakarta.servlet.http.HttpServletResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.file.Files;
+import java.security.Principal;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+/** Owner-checked adapters for originals which are not members of a stack job. */
+@RestController
+@Tag(name = &quot;Owned RAW frames&quot;, description = &quot;RAW inspection of the current user's imported and recipe originals&quot;)
+@RequestMapping({&quot;/api/v1/imports/{importId}/raw-frames&quot;,
+        &quot;/api/v1/capture-recipes/runs/{runId}/frames/{frameId}/raw-frames&quot;})
+public final class OwnedRawFrameController {
+    private final JobRawFrames frames;
+    private final OriginalImportService imports;
+    private final CaptureRecipeService recipes;
+
+<span class="fc" id="L30">    public OwnedRawFrameController(JobRawFrames frames, OriginalImportService imports, CaptureRecipeService recipes) {</span>
+<span class="fc" id="L31">        this.frames = frames;</span>
+<span class="fc" id="L32">        this.imports = imports;</span>
+<span class="fc" id="L33">        this.recipes = recipes;</span>
+<span class="fc" id="L34">    }</span>
+
+    private FrameDataStore.OriginalFrame original(Principal principal, Map&lt;String, String&gt; path) {
+<span class="pc bpc" id="L37" title="1 of 2 branches missed.">        if (path.containsKey(&quot;importId&quot;)) {</span>
+            UUID id;
+<span class="fc" id="L39">            try { id = UUID.fromString(path.get(&quot;importId&quot;)); }</span>
+<span class="nc" id="L40">            catch (IllegalArgumentException invalid) { throw new ResponseStatusException(HttpStatus.NOT_FOUND); }</span>
+<span class="nc" id="L41">            var file = imports.original(principal.getName(), id);</span>
+<span class="nc" id="L42">            return new FrameDataStore.OriginalFrame(imports.status(principal.getName(), id).name(), file);</span>
+        }
+<span class="nc" id="L44">        return recipes.original(principal.getName(), path.get(&quot;runId&quot;), path.get(&quot;frameId&quot;));</span>
+    }
+
+    @GetMapping
+    @Operation(summary = &quot;List addressable sensors in an owned retained original&quot;)
+    public JobRawFrames.Catalog describe(Principal principal, @PathVariable Map&lt;String, String&gt; path) {
+<span class="nc" id="L50">        return frames.describe(original(principal, path));</span>
+    }
+
+    @GetMapping(&quot;/samples&quot;)
+    @Operation(summary = &quot;Read a bounded page of selected sensor sample descriptors&quot;)
+    public List&lt;JobRawFrames.Sample&gt; samples(Principal principal, @PathVariable Map&lt;String, String&gt; path,
+                                            @RequestParam int track, @RequestParam(defaultValue = &quot;0&quot;) int start,
+                                            @RequestParam(defaultValue = &quot;8&quot;) int limit) {
+<span class="nc" id="L58">        return frames.samples(original(principal, path), track, start, limit);</span>
+    }
+
+    @GetMapping(value = &quot;/{index}/preview&quot;, produces = MediaType.IMAGE_JPEG_VALUE)
+    @Operation(summary = &quot;Develop a selected owned RAW frame for display&quot;)
+    public ResponseEntity&lt;byte[]&gt; preview(Principal principal, @PathVariable Map&lt;String, String&gt; path,
+                                          @PathVariable int index, @RequestParam int track,
+                                          @RequestParam(defaultValue = &quot;960&quot;) int size) {
+<span class="nc" id="L66">        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).header(&quot;X-Content-Type-Options&quot;, &quot;nosniff&quot;)</span>
+<span class="nc" id="L67">                .body(frames.preview(original(principal, path), track, index, size));</span>
+    }
+
+    @GetMapping(&quot;/export&quot;)
+    @Operation(summary = &quot;Export a selected owned frame or bounded range in an eligible output format&quot;)
+    public void export(Principal principal, @PathVariable Map&lt;String, String&gt; path, @RequestParam int track,
+                       @RequestParam int first, @RequestParam int last, @RequestParam String format,
+                       HttpServletResponse response) {
+<span class="nc" id="L75">        frames.export(original(principal, path), track, first, last, format, (name, type, file) -&gt; {</span>
+<span class="nc" id="L76">            response.setContentType(type);</span>
+<span class="nc" id="L77">            response.setContentLengthLong(Files.size(file));</span>
+<span class="nc" id="L78">            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(name).build().toString());</span>
+<span class="nc" id="L79">            response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;no-store&quot;);</span>
+<span class="nc" id="L80">            response.setHeader(&quot;X-Content-Type-Options&quot;, &quot;nosniff&quot;);</span>
+<span class="nc" id="L81">            Files.copy(file, response.getOutputStream());</span>
+<span class="nc" id="L82">        });</span>
+<span class="nc" id="L83">    }</span>
+
+    @ExceptionHandler(JobRawFrames.Problem.class)
+    public ProblemDetail rawFailure(JobRawFrames.Problem failure) {
+<span class="nc" id="L87">        return ProblemDetail.forStatusAndDetail(failure.status(), failure.getMessage());</span>
+    }
+
+    @ExceptionHandler(ImportProblem.class)
+    public ProblemDetail importFailure(ImportProblem failure) {
+<span class="nc" id="L92">        return ProblemDetail.forStatusAndDetail(failure.status(), failure.getMessage());</span>
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ProblemDetail ownerFailure(ResponseStatusException failure) {
+<span class="fc" id="L97">        return ProblemDetail.forStatusAndDetail(failure.getStatusCode(), &quot;The requested original is unavailable&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

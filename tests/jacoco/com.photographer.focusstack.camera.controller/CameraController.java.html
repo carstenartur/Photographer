@@ -2,6 +2,7 @@
 
 import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.preview.CameraPreviewService;
 import com.photographer.focusstack.camera.entity.CameraProfileEntity;
 import com.photographer.focusstack.camera.search.SearchService;
 import com.photographer.focusstack.camera.service.CameraProfileService;
@@ -42,35 +43,38 @@ public class CameraController {
     private final SearchService searchService;
     private final DirectCameraControlExecutor directControl;
 
+    private final CameraPreviewService previews;
+
     public CameraController(
             CameraProfileService profileService,
             CameraBackendFactory backendFactory,
             SearchService searchService,
-<span class="fc" id="L49">            DirectCameraControlExecutor directControl) {</span>
-<span class="fc" id="L50">        this.profileService = profileService;</span>
-<span class="fc" id="L51">        this.backendFactory = backendFactory;</span>
-<span class="fc" id="L52">        this.searchService = searchService;</span>
-<span class="fc" id="L53">        this.directControl = directControl;</span>
-<span class="fc" id="L54">    }</span>
+<span class="fc" id="L52">            DirectCameraControlExecutor directControl, CameraPreviewService previews) {</span>
+<span class="fc" id="L53">        this.previews = previews;</span>
+<span class="fc" id="L54">        this.profileService = profileService;</span>
+<span class="fc" id="L55">        this.backendFactory = backendFactory;</span>
+<span class="fc" id="L56">        this.searchService = searchService;</span>
+<span class="fc" id="L57">        this.directControl = directControl;</span>
+<span class="fc" id="L58">    }</span>
 
     @GetMapping
     @Operation(summary = &quot;List camera profiles&quot;)
     public ResponseEntity&lt;List&lt;CameraProfile&gt;&gt; listProfiles() {
-<span class="fc" id="L59">        return ResponseEntity.ok(profileService.getAllProfiles());</span>
+<span class="fc" id="L63">        return ResponseEntity.ok(profileService.getAllProfiles());</span>
     }
 
     @PostMapping
     @Operation(summary = &quot;Create a camera profile&quot;)
     public ResponseEntity&lt;CameraProfile&gt; createProfile(
             @Valid @RequestBody CameraProfile profile) {
-<span class="fc" id="L66">        return ResponseEntity.status(HttpStatus.CREATED)</span>
-<span class="fc" id="L67">                .body(profileService.createProfile(profile));</span>
+<span class="fc" id="L70">        return ResponseEntity.status(HttpStatus.CREATED)</span>
+<span class="fc" id="L71">                .body(profileService.createProfile(profile));</span>
     }
 
     @GetMapping(&quot;/{id}&quot;)
     @Operation(summary = &quot;Get camera profile by id&quot;)
     public ResponseEntity&lt;CameraProfile&gt; getProfile(@PathVariable String id) {
-<span class="fc" id="L73">        return ResponseEntity.ok(profileService.getProfile(id));</span>
+<span class="fc" id="L77">        return ResponseEntity.ok(profileService.getProfile(id));</span>
     }
 
     @PutMapping(&quot;/{id}&quot;)
@@ -78,21 +82,21 @@ public class CameraController {
     public ResponseEntity&lt;CameraProfile&gt; updateProfile(
             @PathVariable String id,
             @Valid @RequestBody CameraProfile profile) {
-<span class="fc" id="L81">        CameraProfile updated = directControl.withProfileLease(id, () -&gt; {</span>
-<span class="fc" id="L82">            backendFactory.evict(id);</span>
-<span class="fc" id="L83">            return profileService.updateProfile(id, profile);</span>
+<span class="fc" id="L85">        CameraProfile updated = directControl.withProfileLease(id, () -&gt; {</span>
+<span class="fc" id="L86">            backendFactory.evict(id);</span>
+<span class="fc" id="L87">            return profileService.updateProfile(id, profile);</span>
         });
-<span class="fc" id="L85">        return ResponseEntity.ok(updated);</span>
+<span class="fc" id="L89">        return ResponseEntity.ok(updated);</span>
     }
 
     @DeleteMapping(&quot;/{id}&quot;)
     @Operation(summary = &quot;Delete camera profile by id&quot;)
     public ResponseEntity&lt;Void&gt; deleteProfile(@PathVariable String id) {
-<span class="fc" id="L91">        directControl.withProfileLeaseVoid(id, () -&gt; {</span>
-<span class="fc" id="L92">            backendFactory.evict(id);</span>
-<span class="fc" id="L93">            profileService.deleteProfile(id);</span>
-<span class="fc" id="L94">        });</span>
-<span class="fc" id="L95">        return ResponseEntity.noContent().build();</span>
+<span class="fc" id="L95">        directControl.withProfileLeaseVoid(id, () -&gt; {</span>
+<span class="fc" id="L96">            backendFactory.evict(id);</span>
+<span class="fc" id="L97">            profileService.deleteProfile(id);</span>
+<span class="fc" id="L98">        });</span>
+<span class="fc" id="L99">        return ResponseEntity.noContent().build();</span>
     }
 
     @GetMapping(&quot;/search&quot;)
@@ -100,45 +104,53 @@ public class CameraController {
     public ResponseEntity&lt;List&lt;CameraProfile&gt;&gt; searchProfiles(
             @RequestParam String q,
             @RequestParam(defaultValue = &quot;20&quot;) int maxResults) {
-<span class="fc" id="L103">        List&lt;CameraProfile&gt; results = searchService.searchCameraProfiles(q, maxResults)</span>
-<span class="fc" id="L104">                .stream()</span>
-<span class="fc" id="L105">                .map(CameraProfileEntity::toRecord)</span>
-<span class="fc" id="L106">                .toList();</span>
-<span class="fc" id="L107">        return ResponseEntity.ok(results);</span>
+<span class="fc" id="L107">        List&lt;CameraProfile&gt; results = searchService.searchCameraProfiles(q, maxResults)</span>
+<span class="fc" id="L108">                .stream()</span>
+<span class="fc" id="L109">                .map(CameraProfileEntity::toRecord)</span>
+<span class="fc" id="L110">                .toList();</span>
+<span class="fc" id="L111">        return ResponseEntity.ok(results);</span>
     }
 
     @GetMapping(&quot;/{id}/info&quot;)
     @Operation(summary = &quot;Get camera hardware information&quot;)
     public ResponseEntity&lt;CameraInfo&gt; getCameraInfo(@PathVariable String id) {
-<span class="fc" id="L113">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getInfo));</span>
+<span class="fc" id="L117">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getInfo));</span>
     }
 
     @GetMapping(&quot;/{id}/status&quot;)
     @Operation(summary = &quot;Get camera status&quot;)
     public ResponseEntity&lt;CameraState&gt; getCameraStatus(@PathVariable String id) {
-<span class="fc" id="L119">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getState));</span>
+<span class="fc" id="L123">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getState));</span>
     }
 
     @GetMapping(&quot;/{id}/capabilities&quot;)
     @Operation(summary = &quot;Get redacted camera capability diagnostics&quot;)
     public ResponseEntity&lt;CameraCapabilitySnapshot&gt; getCameraCapabilities(
             @PathVariable String id) {
-<span class="fc" id="L126">        return ResponseEntity.ok(directControl.withBackend(id,</span>
-<span class="fc bfc" id="L127" title="All 2 branches covered.">                backend -&gt; backend instanceof CameraCapabilityProvider provider</span>
-<span class="fc" id="L128">                        ? provider.getCapabilitySnapshot()</span>
-<span class="fc" id="L129">                        : CameraCapabilitySnapshot.diagnosticsUnavailable(backend.getInfo())));</span>
+<span class="fc" id="L130">        return ResponseEntity.ok(directControl.withBackend(id,</span>
+<span class="fc bfc" id="L131" title="All 2 branches covered.">                backend -&gt; backend instanceof CameraCapabilityProvider provider</span>
+<span class="fc" id="L132">                        ? provider.getCapabilitySnapshot()</span>
+<span class="fc" id="L133">                        : CameraCapabilitySnapshot.diagnosticsUnavailable(backend.getInfo())));</span>
     }
 
     @GetMapping(&quot;/{id}/liveview&quot;)
     @Operation(summary = &quot;Get latest live view frame&quot;)
     public ResponseEntity&lt;LiveViewFrame&gt; getLiveView(@PathVariable String id) {
-<span class="fc" id="L135">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::getLiveView));</span>
+<span class="fc" id="L139">        LiveViewFrame cached = previews.cachedSnapshot(profileService.getProfile(id));</span>
+<span class="pc bpc" id="L140" title="1 of 2 branches missed.">        if (cached != null) return ResponseEntity.ok(cached);</span>
+<span class="fc" id="L141">        return ResponseEntity.ok(directControl.withBackend(id, backend -&gt; {</span>
+            try {
+<span class="fc" id="L143">                return backend.getLiveView();</span>
+            } finally {
+<span class="fc" id="L145">                backend.stopLiveView();</span>
+            }
+        }));
     }
 
     @PostMapping(&quot;/{id}/capture&quot;)
     @Operation(summary = &quot;Capture a frame&quot;)
     public ResponseEntity&lt;CaptureResult&gt; capture(@PathVariable String id) {
-<span class="fc" id="L141">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::capture));</span>
+<span class="fc" id="L153">        return ResponseEntity.ok(directControl.withBackend(id, CameraBackend::capture));</span>
     }
 
     @PostMapping(&quot;/{id}/focus&quot;)
@@ -146,8 +158,8 @@ public class CameraController {
     public ResponseEntity&lt;Void&gt; adjustFocus(
             @PathVariable String id,
             @Valid @RequestBody FocusCommand command) {
-<span class="fc" id="L149">        directControl.withBackendVoid(id, backend -&gt; backend.setFocus(command));</span>
-<span class="fc" id="L150">        return ResponseEntity.ok().build();</span>
+<span class="fc" id="L161">        directControl.withBackendVoid(id, backend -&gt; backend.setFocus(command));</span>
+<span class="fc" id="L162">        return ResponseEntity.ok().build();</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

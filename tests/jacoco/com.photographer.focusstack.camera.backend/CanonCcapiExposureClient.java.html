@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CanonCcapiExposureClient.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.backend</a> &gt; <span class="el_source">CanonCcapiExposureClient.java</span></div><h1>CanonCcapiExposureClient.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.backend;
+
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
+import com.photographer.focusstack.camera.exception.CameraOperationException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestTemplate;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+final class CanonCcapiExposureClient implements ExposureCompensationProvider {
+    private static final String EXPOSURE = &quot;/shooting/settings/exposure&quot;;
+<span class="fc" id="L21">    private static final Pattern EV = Pattern.compile(&quot;([+-]?)(\\d{1,2})(?:\\.(\\d{1,3})|_(\\d)/(\\d))?&quot;);</span>
+    private final String profileId;
+    private final RestTemplate rest;
+    private final Supplier&lt;CcapiEndpointCatalog&gt; catalog;
+<span class="fc" id="L25">    private final ObjectMapper json = new ObjectMapper();</span>
+
+<span class="fc" id="L27">    CanonCcapiExposureClient(String profileId, RestTemplate rest, Supplier&lt;CcapiEndpointCatalog&gt; catalog) {</span>
+<span class="fc" id="L28">        this.profileId = profileId;</span>
+<span class="fc" id="L29">        this.rest = rest;</span>
+<span class="fc" id="L30">        this.catalog = catalog;</span>
+<span class="fc" id="L31">    }</span>
+
+    public ExposureCompensationState getExposureCompensation() {
+<span class="nc" id="L34">        var snapshot = read();</span>
+<span class="nc" id="L35">        return new ExposureCompensationState(snapshot.current(), snapshot.values().keySet().stream().toList());</span>
+    }
+
+    public void setExposureCompensation(double ev) {
+<span class="fc" id="L39">        var snapshot = read();</span>
+<span class="fc" id="L40">        String wireValue = snapshot.values().entrySet().stream()</span>
+<span class="fc" id="L41">                .filter(entry -&gt; ExposureCompensationState.matches(entry.getKey(), ev))</span>
+<span class="fc" id="L42">                .map(Map.Entry::getValue).findFirst()</span>
+<span class="fc" id="L43">                .orElseThrow(() -&gt; new IllegalArgumentException(&quot;Requested EV is not supported by the camera&quot;));</span>
+<span class="fc" id="L44">        request(snapshot.url(), HttpMethod.PUT, Map.of(&quot;value&quot;, wireValue));</span>
+<span class="fc" id="L45">    }</span>
+
+    private Snapshot read() {
+<span class="fc" id="L48">        var endpoints = catalog.get();</span>
+<span class="fc" id="L49">        var exposure = endpoints.findOperation(EXPOSURE, Set.of(HttpMethod.GET, HttpMethod.PUT), false)</span>
+<span class="fc" id="L50">                .orElseThrow(() -&gt; new UnsupportedOperationException(&quot;Writable exposure compensation is unavailable&quot;));</span>
+<span class="fc" id="L51">        var mode = endpoints.findOperation(&quot;/shooting/settings/shootingmodedial&quot;, Set.of(HttpMethod.GET), false)</span>
+<span class="pc" id="L52">                .or(() -&gt; endpoints.findOperation(&quot;/shooting/settings/shootingmode&quot;, Set.of(HttpMethod.GET), false))</span>
+<span class="pc" id="L53">                .orElseThrow(() -&gt; new UnsupportedOperationException(&quot;The exposure mode cannot be verified&quot;));</span>
+<span class="fc" id="L54">        String modeValue = request(mode.url(), HttpMethod.GET, null).path(&quot;value&quot;).asText(&quot;&quot;).toLowerCase(Locale.ROOT);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">        if (!Set.of(&quot;p&quot;, &quot;av&quot;, &quot;tv&quot;).contains(modeValue)) {</span>
+<span class="fc" id="L56">            throw new UnsupportedOperationException(&quot;Exposure recipes require P, Av or Tv mode&quot;);</span>
+        }
+<span class="fc" id="L58">        JsonNode response = request(exposure.url(), HttpMethod.GET, null);</span>
+<span class="fc" id="L59">        JsonNode ability = response.path(&quot;ability&quot;);</span>
+<span class="pc bpc" id="L60" title="4 of 8 branches missed.">        if (!ability.isArray() || ability.isEmpty() || ability.size() &gt; 256 || !response.path(&quot;value&quot;).isTextual()) {</span>
+<span class="nc" id="L61">            throw rejected();</span>
+        }
+        try {
+<span class="fc" id="L64">            Map&lt;Double, String&gt; values = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L65" title="All 2 branches covered.">            for (JsonNode entry : ability) {</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">                if (!entry.isTextual()) throw rejected();</span>
+<span class="fc" id="L67">                values.putIfAbsent(parseEv(entry.asText()), entry.asText());</span>
+<span class="fc" id="L68">            }</span>
+<span class="fc" id="L69">            double current = parseEv(response.path(&quot;value&quot;).asText());</span>
+<span class="fc" id="L70">            return new Snapshot(exposure.url(), current, values);</span>
+<span class="nc" id="L71">        } catch (IllegalArgumentException malformed) {</span>
+<span class="nc" id="L72">            throw rejected();</span>
+        }
+    }
+
+    private JsonNode request(String url, HttpMethod method, Map&lt;String, String&gt; body) {
+        try {
+<span class="fc" id="L78">            JsonNode response = rest.execute(url, method, request -&gt; {</span>
+<span class="fc" id="L79">                request.getHeaders().setAccept(java.util.List.of(MediaType.APPLICATION_JSON));</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">                if (body != null) {</span>
+<span class="fc" id="L81">                    request.getHeaders().setContentType(MediaType.APPLICATION_JSON);</span>
+<span class="fc" id="L82">                    request.getBody().write(json.writeValueAsBytes(body));</span>
+                }
+<span class="fc" id="L84">            }, result -&gt; {</span>
+<span class="fc" id="L85">                byte[] data = result.getBody().readNBytes(16_385);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">                if (data.length &gt; 16_384) throw rejected();</span>
+<span class="pc bpc" id="L87" title="1 of 2 branches missed.">                return data.length == 0 ? json.createObjectNode() : json.readTree(data);</span>
+            });
+<span class="pc bpc" id="L89" title="2 of 4 branches missed.">            if (response == null || !response.isObject()) throw rejected();</span>
+<span class="fc" id="L90">            return response;</span>
+<span class="nc" id="L91">        } catch (CameraOperationException typed) {</span>
+<span class="nc" id="L92">            throw typed;</span>
+<span class="nc" id="L93">        } catch (RestClientException failure) {</span>
+<span class="nc" id="L94">            throw rejected();</span>
+        }
+    }
+
+    static double parseEv(String value) {
+<span class="pc bpc" id="L99" title="1 of 2 branches missed.">        var match = EV.matcher(value == null ? &quot;&quot; : value);</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">        if (!match.matches()) throw new IllegalArgumentException(&quot;Invalid EV value&quot;);</span>
+<span class="fc" id="L101">        double magnitude = Integer.parseInt(match.group(2));</span>
+<span class="fc bfc" id="L102" title="All 2 branches covered.">        if (match.group(3) != null) magnitude += Double.parseDouble(&quot;0.&quot; + match.group(3));</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (match.group(4) != null) {</span>
+<span class="fc" id="L104">            int numerator = Integer.parseInt(match.group(4));</span>
+<span class="fc" id="L105">            int denominator = Integer.parseInt(match.group(5));</span>
+<span class="pc bpc" id="L106" title="2 of 8 branches missed.">            if ((denominator != 2 &amp;&amp; denominator != 3) || numerator == 0 || numerator &gt;= denominator) {</span>
+<span class="fc" id="L107">                throw new IllegalArgumentException(&quot;Invalid EV fraction&quot;);</span>
+            }
+<span class="fc" id="L109">            magnitude += (double) numerator / denominator;</span>
+        }
+<span class="pc bpc" id="L111" title="1 of 2 branches missed.">        if (magnitude &gt; 20) throw new IllegalArgumentException(&quot;Invalid EV range&quot;);</span>
+<span class="fc bfc" id="L112" title="All 2 branches covered.">        return &quot;-&quot;.equals(match.group(1)) ? -magnitude : magnitude;</span>
+    }
+
+    private CameraOperationException rejected() {
+<span class="nc" id="L116">        return new CameraOperationException(profileId, CameraOperationException.Reason.CAMERA_REJECTED, null);</span>
+    }
+
+<span class="fc" id="L119">    private record Snapshot(String url, double current, Map&lt;Double, String&gt; values) { }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -3,6 +3,8 @@
 import com.photographer.focusstack.camera.exception.CameraAuthenticationException;
 import com.photographer.focusstack.camera.exception.CameraException;
 import com.photographer.focusstack.camera.exception.CameraNotFoundException;
+import com.photographer.focusstack.camera.exception.CameraProfileAlreadyExistsException;
+import com.photographer.focusstack.camera.exception.CameraProfileChangedException;
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.camera.exception.CameraServiceUnavailableException;
 import com.photographer.focusstack.camera.session.CameraSessionConflictException;
@@ -22,26 +24,40 @@ import java.io.IOException;
 import java.util.stream.Collectors;
 
 @ControllerAdvice
-<span class="fc" id="L25">public class GlobalExceptionHandler {</span>
+<span class="fc" id="L27">public class GlobalExceptionHandler {</span>
 
-<span class="fc" id="L27">    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);</span>
+<span class="fc" id="L29">    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);</span>
+
+    @ExceptionHandler(CameraProfileChangedException.class)
+    public ProblemDetail handleProfileChanged(CameraProfileChangedException failure) {
+<span class="nc" id="L33">        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, failure.getMessage());</span>
+<span class="nc" id="L34">        problem.setTitle(&quot;Camera Profile Changed&quot;);</span>
+<span class="nc" id="L35">        return problem;</span>
+    }
+
+    @ExceptionHandler(CameraProfileAlreadyExistsException.class)
+    public ProblemDetail handleProfileAlreadyExists(CameraProfileAlreadyExistsException failure) {
+<span class="nc" id="L40">        var problem = ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, failure.getMessage());</span>
+<span class="nc" id="L41">        problem.setTitle(&quot;Camera Profile Already Exists&quot;);</span>
+<span class="nc" id="L42">        return problem;</span>
+    }
 
     @ExceptionHandler(CameraNotFoundException.class)
     public ProblemDetail handleCameraNotFound(CameraNotFoundException ex) {
-<span class="fc" id="L31">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L32">                HttpStatus.NOT_FOUND, ex.getMessage());</span>
-<span class="fc" id="L33">        problem.setTitle(&quot;Camera Not Found&quot;);</span>
-<span class="fc" id="L34">        return problem;</span>
+<span class="fc" id="L47">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L48">                HttpStatus.NOT_FOUND, ex.getMessage());</span>
+<span class="fc" id="L49">        problem.setTitle(&quot;Camera Not Found&quot;);</span>
+<span class="fc" id="L50">        return problem;</span>
     }
 
     @ExceptionHandler(CameraAuthenticationException.class)
     public ProblemDetail handleCameraAuthentication(CameraAuthenticationException ex) {
-<span class="fc" id="L39">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L40">                HttpStatus.UNAUTHORIZED, ex.getMessage());</span>
-<span class="fc" id="L41">        problem.setTitle(&quot;Camera Authentication Failed&quot;);</span>
-<span class="fc" id="L42">        problem.setProperty(&quot;code&quot;, ex.reason().name());</span>
-<span class="fc" id="L43">        problem.setProperty(&quot;cameraProfileId&quot;, ex.profileId());</span>
-<span class="fc" id="L44">        return problem;</span>
+<span class="fc" id="L55">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L56">                HttpStatus.UNAUTHORIZED, ex.getMessage());</span>
+<span class="fc" id="L57">        problem.setTitle(&quot;Camera Authentication Failed&quot;);</span>
+<span class="fc" id="L58">        problem.setProperty(&quot;code&quot;, ex.reason().name());</span>
+<span class="fc" id="L59">        problem.setProperty(&quot;cameraProfileId&quot;, ex.profileId());</span>
+<span class="fc" id="L60">        return problem;</span>
     }
 
     @ExceptionHandler({
@@ -49,135 +65,135 @@ import java.util.stream.Collectors;
             SessionUnavailableException.class
     })
     public ProblemDetail handleCameraServiceUnavailable(RuntimeException ignored) {
-<span class="fc" id="L52">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L68">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.SERVICE_UNAVAILABLE,
                 &quot;Camera services are shutting down&quot;);
-<span class="fc" id="L55">        problem.setTitle(&quot;Camera Service Unavailable&quot;);</span>
-<span class="fc" id="L56">        problem.setProperty(&quot;code&quot;, &quot;CAMERA_SERVICE_SHUTTING_DOWN&quot;);</span>
-<span class="fc" id="L57">        problem.setProperty(&quot;retryable&quot;, false);</span>
-<span class="fc" id="L58">        return problem;</span>
+<span class="fc" id="L71">        problem.setTitle(&quot;Camera Service Unavailable&quot;);</span>
+<span class="fc" id="L72">        problem.setProperty(&quot;code&quot;, &quot;CAMERA_SERVICE_SHUTTING_DOWN&quot;);</span>
+<span class="fc" id="L73">        problem.setProperty(&quot;retryable&quot;, false);</span>
+<span class="fc" id="L74">        return problem;</span>
     }
 
     @ExceptionHandler(CameraSessionConflictException.class)
     public ProblemDetail handleCameraSessionConflict(CameraSessionConflictException ex) {
-<span class="fc" id="L63">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L64">                HttpStatus.CONFLICT, ex.getMessage());</span>
-<span class="fc" id="L65">        problem.setTitle(&quot;Camera Session Conflict&quot;);</span>
-<span class="fc" id="L66">        problem.setProperty(&quot;code&quot;, ex.code());</span>
-<span class="fc" id="L67">        problem.setProperty(&quot;ownerCorrelationId&quot;, ex.ownerCorrelationId());</span>
-<span class="fc" id="L68">        problem.setProperty(&quot;workflowType&quot;, ex.workflowType().name());</span>
-<span class="fc" id="L69">        problem.setProperty(&quot;retryable&quot;, ex.retryable());</span>
-<span class="fc" id="L70">        problem.setProperty(&quot;retryAfterSeconds&quot;, ex.retryAfter().toSeconds());</span>
-<span class="fc" id="L71">        return problem;</span>
+<span class="fc" id="L79">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L80">                HttpStatus.CONFLICT, ex.getMessage());</span>
+<span class="fc" id="L81">        problem.setTitle(&quot;Camera Session Conflict&quot;);</span>
+<span class="fc" id="L82">        problem.setProperty(&quot;code&quot;, ex.code());</span>
+<span class="fc" id="L83">        problem.setProperty(&quot;ownerCorrelationId&quot;, ex.ownerCorrelationId());</span>
+<span class="fc" id="L84">        problem.setProperty(&quot;workflowType&quot;, ex.workflowType().name());</span>
+<span class="fc" id="L85">        problem.setProperty(&quot;retryable&quot;, ex.retryable());</span>
+<span class="fc" id="L86">        problem.setProperty(&quot;retryAfterSeconds&quot;, ex.retryAfter().toSeconds());</span>
+<span class="fc" id="L87">        return problem;</span>
     }
 
     @ExceptionHandler(CameraOperationException.class)
     public ProblemDetail handleCameraOperation(CameraOperationException ex) {
-<span class="fc" id="L76">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L77">                publicStatus(ex), ex.getMessage());</span>
-<span class="pc bpc" id="L78" title="2 of 5 branches missed.">        problem.setTitle(switch (ex.category()) {</span>
-<span class="fc" id="L79">            case CONTRACT -&gt; &quot;Camera Capability Mismatch&quot;;</span>
-<span class="fc" id="L80">            case TEMPORARY_STATE -&gt; &quot;Camera Temporarily Unavailable&quot;;</span>
-<span class="nc" id="L81">            case CANCELLATION -&gt; &quot;Camera Operation Cancelled&quot;;</span>
-<span class="fc" id="L82">            case TRANSPORT -&gt; &quot;Camera Connection Failure&quot;;</span>
-<span class="nc" id="L83">            case REJECTION -&gt; &quot;Camera Operation Rejected&quot;;</span>
+<span class="fc" id="L92">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L93">                publicStatus(ex), ex.getMessage());</span>
+<span class="pc bpc" id="L94" title="2 of 5 branches missed.">        problem.setTitle(switch (ex.category()) {</span>
+<span class="fc" id="L95">            case CONTRACT -&gt; &quot;Camera Capability Mismatch&quot;;</span>
+<span class="fc" id="L96">            case TEMPORARY_STATE -&gt; &quot;Camera Temporarily Unavailable&quot;;</span>
+<span class="nc" id="L97">            case CANCELLATION -&gt; &quot;Camera Operation Cancelled&quot;;</span>
+<span class="fc" id="L98">            case TRANSPORT -&gt; &quot;Camera Connection Failure&quot;;</span>
+<span class="nc" id="L99">            case REJECTION -&gt; &quot;Camera Operation Rejected&quot;;</span>
         });
-<span class="fc" id="L85">        problem.setProperty(&quot;code&quot;, ex.reason().name());</span>
-<span class="fc" id="L86">        problem.setProperty(&quot;category&quot;, ex.category().name());</span>
-<span class="fc" id="L87">        problem.setProperty(&quot;retryable&quot;, ex.retryable());</span>
-<span class="fc" id="L88">        problem.setProperty(&quot;cameraProfileId&quot;, ex.profileId());</span>
-<span class="fc bfc" id="L89" title="All 2 branches covered.">        if (ex.downstreamStatus() != null) {</span>
-<span class="fc" id="L90">            problem.setProperty(&quot;downstreamStatus&quot;, ex.downstreamStatus());</span>
+<span class="fc" id="L101">        problem.setProperty(&quot;code&quot;, ex.reason().name());</span>
+<span class="fc" id="L102">        problem.setProperty(&quot;category&quot;, ex.category().name());</span>
+<span class="fc" id="L103">        problem.setProperty(&quot;retryable&quot;, ex.retryable());</span>
+<span class="fc" id="L104">        problem.setProperty(&quot;cameraProfileId&quot;, ex.profileId());</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (ex.downstreamStatus() != null) {</span>
+<span class="fc" id="L106">            problem.setProperty(&quot;downstreamStatus&quot;, ex.downstreamStatus());</span>
         }
-<span class="fc" id="L92">        return problem;</span>
+<span class="fc" id="L108">        return problem;</span>
     }
 
     private static HttpStatus publicStatus(CameraOperationException ex) {
-<span class="pc bpc" id="L96" title="1 of 4 branches missed.">        return switch (ex.category()) {</span>
-<span class="fc" id="L97">            case TEMPORARY_STATE -&gt; HttpStatus.SERVICE_UNAVAILABLE;</span>
-<span class="nc" id="L98">            case CANCELLATION -&gt; HttpStatus.CONFLICT;</span>
-<span class="pc bpc" id="L99" title="1 of 2 branches missed.">            case TRANSPORT -&gt; ex.reason() == CameraOperationException.Reason.TIMEOUT</span>
-<span class="fc" id="L100">                    ? HttpStatus.GATEWAY_TIMEOUT</span>
-<span class="nc" id="L101">                    : HttpStatus.BAD_GATEWAY;</span>
-<span class="fc" id="L102">            case CONTRACT, REJECTION -&gt; HttpStatus.BAD_GATEWAY;</span>
+<span class="pc bpc" id="L112" title="1 of 4 branches missed.">        return switch (ex.category()) {</span>
+<span class="fc" id="L113">            case TEMPORARY_STATE -&gt; HttpStatus.SERVICE_UNAVAILABLE;</span>
+<span class="nc" id="L114">            case CANCELLATION -&gt; HttpStatus.CONFLICT;</span>
+<span class="pc bpc" id="L115" title="1 of 2 branches missed.">            case TRANSPORT -&gt; ex.reason() == CameraOperationException.Reason.TIMEOUT</span>
+<span class="fc" id="L116">                    ? HttpStatus.GATEWAY_TIMEOUT</span>
+<span class="nc" id="L117">                    : HttpStatus.BAD_GATEWAY;</span>
+<span class="fc" id="L118">            case CONTRACT, REJECTION -&gt; HttpStatus.BAD_GATEWAY;</span>
         };
     }
 
     @ExceptionHandler(CameraException.class)
     public ProblemDetail handleCameraException(CameraException ex) {
-<span class="fc" id="L108">        return ex.operationFailure()</span>
-<span class="fc" id="L109">                .map(this::handleCameraOperation)</span>
-<span class="fc" id="L110">                .orElseGet(() -&gt; {</span>
-<span class="fc" id="L111">                    ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L112">                            HttpStatus.BAD_REQUEST, ex.getMessage());</span>
-<span class="fc" id="L113">                    problem.setTitle(&quot;Camera Error&quot;);</span>
-<span class="fc" id="L114">                    return problem;</span>
+<span class="fc" id="L124">        return ex.operationFailure()</span>
+<span class="fc" id="L125">                .map(this::handleCameraOperation)</span>
+<span class="fc" id="L126">                .orElseGet(() -&gt; {</span>
+<span class="fc" id="L127">                    ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L128">                            HttpStatus.BAD_REQUEST, ex.getMessage());</span>
+<span class="fc" id="L129">                    problem.setTitle(&quot;Camera Error&quot;);</span>
+<span class="fc" id="L130">                    return problem;</span>
                 });
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public ProblemDetail handleValidationErrors(MethodArgumentNotValidException ex) {
-<span class="fc" id="L120">        String details = ex.getBindingResult().getFieldErrors().stream()</span>
-<span class="fc" id="L121">                .map(e -&gt; e.getField() + &quot;: &quot; + e.getDefaultMessage())</span>
-<span class="fc" id="L122">                .collect(Collectors.joining(&quot;, &quot;));</span>
-<span class="fc" id="L123">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L136">        String details = ex.getBindingResult().getFieldErrors().stream()</span>
+<span class="fc" id="L137">                .map(e -&gt; e.getField() + &quot;: &quot; + e.getDefaultMessage())</span>
+<span class="fc" id="L138">                .collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L139">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.BAD_REQUEST, details);
-<span class="fc" id="L125">        problem.setTitle(&quot;Validation Error&quot;);</span>
-<span class="fc" id="L126">        return problem;</span>
+<span class="fc" id="L141">        problem.setTitle(&quot;Validation Error&quot;);</span>
+<span class="fc" id="L142">        return problem;</span>
     }
 
     @ExceptionHandler(SessionNotFoundException.class)
     public ProblemDetail handleSessionNotFound(SessionNotFoundException ex) {
-<span class="fc" id="L131">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="fc" id="L132">                HttpStatus.NOT_FOUND, ex.getMessage());</span>
-<span class="fc" id="L133">        problem.setTitle(&quot;Session Not Found&quot;);</span>
-<span class="fc" id="L134">        return problem;</span>
+<span class="fc" id="L147">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L148">                HttpStatus.NOT_FOUND, ex.getMessage());</span>
+<span class="fc" id="L149">        problem.setTitle(&quot;Session Not Found&quot;);</span>
+<span class="fc" id="L150">        return problem;</span>
     }
 
     @ExceptionHandler(SessionException.class)
     public ProblemDetail handleSessionException(SessionException ex) {
-<span class="nc" id="L139">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
-<span class="nc" id="L140">                HttpStatus.BAD_REQUEST, ex.getMessage());</span>
-<span class="nc" id="L141">        problem.setTitle(&quot;Session Error&quot;);</span>
-<span class="nc" id="L142">        return problem;</span>
+<span class="nc" id="L155">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="nc" id="L156">                HttpStatus.BAD_REQUEST, ex.getMessage());</span>
+<span class="nc" id="L157">        problem.setTitle(&quot;Session Error&quot;);</span>
+<span class="nc" id="L158">        return problem;</span>
     }
 
     @ExceptionHandler(ConstraintViolationException.class)
     public ProblemDetail handleConstraintViolation(ConstraintViolationException ex) {
-<span class="fc" id="L147">        String details = ex.getConstraintViolations().stream()</span>
-<span class="fc" id="L148">                .map(v -&gt; v.getPropertyPath() + &quot;: &quot; + v.getMessage())</span>
-<span class="fc" id="L149">                .collect(Collectors.joining(&quot;, &quot;));</span>
-<span class="fc" id="L150">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L163">        String details = ex.getConstraintViolations().stream()</span>
+<span class="fc" id="L164">                .map(v -&gt; v.getPropertyPath() + &quot;: &quot; + v.getMessage())</span>
+<span class="fc" id="L165">                .collect(Collectors.joining(&quot;, &quot;));</span>
+<span class="fc" id="L166">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.BAD_REQUEST, details);
-<span class="fc" id="L152">        problem.setTitle(&quot;Constraint Violation&quot;);</span>
-<span class="fc" id="L153">        return problem;</span>
+<span class="fc" id="L168">        problem.setTitle(&quot;Constraint Violation&quot;);</span>
+<span class="fc" id="L169">        return problem;</span>
     }
 
     @ExceptionHandler(IOException.class)
     public ProblemDetail handleIOException(IOException ex) {
-<span class="nc" id="L158">        log.warn(&quot;I/O error processing request: {}&quot;, ex.getMessage());</span>
-<span class="nc" id="L159">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="nc" id="L174">        log.warn(&quot;I/O error processing request: {}&quot;, ex.getMessage());</span>
+<span class="nc" id="L175">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.UNPROCESSABLE_ENTITY, &quot;Failed to read or process the uploaded file&quot;);
-<span class="nc" id="L161">        problem.setTitle(&quot;File Processing Error&quot;);</span>
-<span class="nc" id="L162">        return problem;</span>
+<span class="nc" id="L177">        problem.setTitle(&quot;File Processing Error&quot;);</span>
+<span class="nc" id="L178">        return problem;</span>
     }
 
     @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
     public ProblemDetail handleIllegalArgument(RuntimeException ex) {
-<span class="fc" id="L167">        log.debug(&quot;Bad request: {}&quot;, ex.getMessage());</span>
-<span class="fc" id="L168">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="fc" id="L183">        log.debug(&quot;Bad request: {}&quot;, ex.getMessage());</span>
+<span class="fc" id="L184">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.BAD_REQUEST, &quot;Invalid request parameters&quot;);
-<span class="fc" id="L170">        problem.setTitle(&quot;Invalid Request&quot;);</span>
-<span class="fc" id="L171">        return problem;</span>
+<span class="fc" id="L186">        problem.setTitle(&quot;Invalid Request&quot;);</span>
+<span class="fc" id="L187">        return problem;</span>
     }
 
     @ExceptionHandler(Exception.class)
     public ProblemDetail handleGenericException(Exception ex) {
-<span class="nc" id="L176">        log.error(&quot;Unhandled exception&quot;, ex);</span>
-<span class="nc" id="L177">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
+<span class="nc" id="L192">        log.error(&quot;Unhandled exception&quot;, ex);</span>
+<span class="nc" id="L193">        ProblemDetail problem = ProblemDetail.forStatusAndDetail(</span>
                 HttpStatus.INTERNAL_SERVER_ERROR, &quot;An unexpected error occurred&quot;);
-<span class="nc" id="L179">        problem.setTitle(&quot;Internal Server Error&quot;);</span>
-<span class="nc" id="L180">        return problem;</span>
+<span class="nc" id="L195">        problem.setTitle(&quot;Internal Server Error&quot;);</span>
+<span class="nc" id="L196">        return problem;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -11,6 +11,8 @@ import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CameraStatusProvider;
 import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.camera.ExposureInfo;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
 import com.photographer.focusstack.common.camera.FocusCommand;
 import com.photographer.focusstack.common.camera.LiveViewFrame;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingCapabilities;
@@ -19,6 +21,7 @@ import com.photographer.focusstack.common.camera.NativeFocusBracketingRequest;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingSession;
 import com.photographer.focusstack.common.camera.NativeFocusBracketingTransportException;
 import com.photographer.focusstack.common.camera.Operation;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
 import com.photographer.focusstack.common.camera.ProcessingCaptureProvider;
 import com.photographer.focusstack.common.device.BatteryInfo;
 import com.photographer.focusstack.common.device.StorageInfo;
@@ -47,271 +50,304 @@ final class CanonCcapiProductionBackend implements
         CameraStatusProvider,
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
-        CameraMediaProvider {
+        ExposureCompensationProvider,
+        CameraMediaProvider, OriginalMediaProvider {
 
-<span class="fc" id="L52">    private static final Set&lt;HttpMethod&gt; SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);</span>
+<span class="fc" id="L56">    private static final Set&lt;HttpMethod&gt; SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);</span>
     private static final String SCROLL_SUFFIX = &quot;/shooting/liveview/scroll&quot;;
-<span class="fc" id="L54">    private static final Pattern VERSION = Pattern.compile(&quot;(?:^|/)ver(\\d+)(?:/|$)&quot;);</span>
+<span class="fc" id="L58">    private static final Pattern VERSION = Pattern.compile(&quot;(?:^|/)ver(\\d+)(?:/|$)&quot;);</span>
 
     private final CanonCcapiNativeFocusBracketingBackend delegate;
     private final CcapiLiveViewClient liveViewClient;
     private final CanonCcapiScrollLiveViewReader scrollLiveViewReader;
     private final CanonCcapiMediaClient mediaClient;
+    private final String originalSourceIdentity;
     private final CanonCcapiMonitoringClient monitoringClient;
+    private final CanonCcapiExposureClient exposureClient;
 
     CanonCcapiProductionBackend(String profileId, String baseUrl, RestTemplate restTemplate) {
-<span class="fc" id="L63">        this(profileId, baseUrl, restTemplate,</span>
+<span class="fc" id="L69">        this(profileId, baseUrl, restTemplate,</span>
                 new CanonCcapiScrollLiveViewReader(profileId, restTemplate));
-<span class="fc" id="L65">    }</span>
+<span class="fc" id="L71">    }</span>
 
     CanonCcapiProductionBackend(
             String profileId,
             String baseUrl,
             RestTemplate restTemplate,
-<span class="fc" id="L71">            CanonCcapiScrollLiveViewReader scrollLiveViewReader) {</span>
-<span class="fc" id="L72">        Objects.requireNonNull(profileId, &quot;profileId&quot;);</span>
-<span class="fc" id="L73">        Objects.requireNonNull(baseUrl, &quot;baseUrl&quot;);</span>
-<span class="fc" id="L74">        Objects.requireNonNull(restTemplate, &quot;restTemplate&quot;);</span>
-<span class="fc" id="L75">        this.delegate = new CanonCcapiNativeFocusBracketingBackend(baseUrl, restTemplate);</span>
-<span class="fc" id="L76">        this.liveViewClient = new CcapiLiveViewClient(</span>
+<span class="fc" id="L77">            CanonCcapiScrollLiveViewReader scrollLiveViewReader) {</span>
+<span class="fc" id="L78">        Objects.requireNonNull(profileId, &quot;profileId&quot;);</span>
+<span class="fc" id="L79">        Objects.requireNonNull(baseUrl, &quot;baseUrl&quot;);</span>
+<span class="fc" id="L80">        Objects.requireNonNull(restTemplate, &quot;restTemplate&quot;);</span>
+<span class="fc" id="L81">        this.delegate = new CanonCcapiNativeFocusBracketingBackend(baseUrl, restTemplate);</span>
+<span class="fc" id="L82">        this.exposureClient = new CanonCcapiExposureClient(profileId, restTemplate, delegate::endpointCatalog);</span>
+<span class="fc" id="L83">        this.liveViewClient = new CcapiLiveViewClient(</span>
                 profileId,
                 restTemplate,
-<span class="fc" id="L79">                delegate::getDiscoveredEndpoints,</span>
-<span class="fc" id="L80">                delegate::getDiscoveredEndpointMethods,</span>
-<span class="fc" id="L81">                delegate::ccapiPost);</span>
-<span class="fc" id="L82">        this.scrollLiveViewReader = Objects.requireNonNull(</span>
+<span class="fc" id="L86">                delegate::getDiscoveredEndpoints,</span>
+<span class="fc" id="L87">                delegate::getDiscoveredEndpointMethods,</span>
+<span class="fc" id="L88">                delegate::ccapiPost);</span>
+<span class="fc" id="L89">        this.scrollLiveViewReader = Objects.requireNonNull(</span>
                 scrollLiveViewReader, &quot;scrollLiveViewReader&quot;);
-<span class="fc" id="L84">        this.mediaClient = new CanonCcapiMediaClient(</span>
+<span class="fc" id="L91">        this.originalSourceIdentity = com.photographer.focusstack.camera.session.CameraLeaseKey.fromCcapiLocation(baseUrl).redactedId();</span>
+<span class="fc" id="L92">        this.mediaClient = new CanonCcapiMediaClient(</span>
                 profileId,
                 baseUrl,
                 restTemplate,
-<span class="fc" id="L88">                delegate::endpointCatalog);</span>
-<span class="fc" id="L89">        this.monitoringClient = new CanonCcapiMonitoringClient(</span>
+<span class="fc" id="L96">                delegate::endpointCatalog);</span>
+<span class="fc" id="L97">        this.monitoringClient = new CanonCcapiMonitoringClient(</span>
                 profileId,
                 baseUrl,
                 restTemplate,
-<span class="fc" id="L93">                delegate::endpointCatalog);</span>
-<span class="fc" id="L94">    }</span>
+<span class="fc" id="L101">                delegate::endpointCatalog);</span>
+<span class="fc" id="L102">    }</span>
 
     @Override
     public CameraInfo getInfo() {
-<span class="nc" id="L98">        return delegate.getInfo();</span>
+<span class="nc" id="L106">        return delegate.getInfo();</span>
     }
 
     @Override
     public LiveViewFrame getLiveView() {
-<span class="fc bfc" id="L103" title="All 2 branches covered.">        if (liveViewClient.supportsFrameRetrieval()) {</span>
-<span class="fc" id="L104">            return liveViewClient.getFrame();</span>
+<span class="fc bfc" id="L111" title="All 2 branches covered.">        if (liveViewClient.supportsFrameRetrieval()) {</span>
+<span class="fc" id="L112">            return liveViewClient.getFrame();</span>
         }
-<span class="fc" id="L106">        String scrollUrl = scrollEndpoint().orElse(null);</span>
-<span class="fc bfc" id="L107" title="All 2 branches covered.">        if (scrollUrl == null) {</span>
-<span class="nc" id="L108">            return liveViewClient.getFrame();</span>
+<span class="fc" id="L114">        String scrollUrl = scrollEndpoint().orElse(null);</span>
+<span class="fc bfc" id="L115" title="All 2 branches covered.">        if (scrollUrl == null) {</span>
+<span class="nc" id="L116">            return liveViewClient.getFrame();</span>
         }
 
-<span class="fc" id="L111">        liveViewClient.start(&quot;medium&quot;);</span>
+<span class="fc" id="L119">        liveViewClient.start(&quot;medium&quot;);</span>
         try {
-<span class="fc" id="L113">            return scrollLiveViewReader.nextFrame(scrollUrl);</span>
-<span class="nc" id="L114">        } catch (RuntimeException failure) {</span>
-<span class="nc bnc" id="L115" title="All 2 branches missed.">            if (reason(failure) != LIVE_VIEW_NOT_STARTED) {</span>
-<span class="nc" id="L116">                throw failure;</span>
+<span class="fc" id="L121">            return scrollLiveViewReader.nextFrame(scrollUrl);</span>
+<span class="nc" id="L122">        } catch (RuntimeException failure) {</span>
+<span class="nc bnc" id="L123" title="All 2 branches missed.">            if (reason(failure) != LIVE_VIEW_NOT_STARTED) {</span>
+<span class="nc" id="L124">                throw failure;</span>
             }
-<span class="nc" id="L118">            scrollLiveViewReader.abort();</span>
-<span class="nc" id="L119">            liveViewClient.markStopped();</span>
-<span class="nc" id="L120">            liveViewClient.start(&quot;medium&quot;);</span>
-<span class="nc" id="L121">            return scrollLiveViewReader.nextFrame(scrollUrl);</span>
+<span class="nc" id="L126">            scrollLiveViewReader.abort();</span>
+<span class="nc" id="L127">            liveViewClient.markStopped();</span>
+<span class="nc" id="L128">            liveViewClient.start(&quot;medium&quot;);</span>
+<span class="nc" id="L129">            return scrollLiveViewReader.nextFrame(scrollUrl);</span>
         }
     }
 
     @Override
     public void stopLiveView() {
         try {
-<span class="fc" id="L128">            scrollLiveViewReader.stop();</span>
+<span class="fc" id="L136">            scrollLiveViewReader.stop();</span>
         } finally {
-<span class="fc" id="L130">            liveViewClient.stop();</span>
+<span class="fc" id="L138">            liveViewClient.stop();</span>
         }
-<span class="fc" id="L132">    }</span>
+<span class="fc" id="L140">    }</span>
 
     @Override
     public CaptureResult capture() {
-<span class="nc" id="L136">        return capture(false);</span>
+<span class="nc" id="L144">        return capture(false);</span>
     }
 
     @Override
     public CaptureResult captureForProcessing() {
-<span class="fc" id="L141">        return capture(true);</span>
+<span class="fc" id="L149">        return capture(true);</span>
     }
 
     private CaptureResult capture(boolean preferRaw) {
         // A scroll GET owns a separate long-running camera operation and must be
         // cancelled before the inherited capture path stops the control endpoint.
         try {
-<span class="fc" id="L148">            scrollLiveViewReader.stop();</span>
+<span class="fc" id="L156">            scrollLiveViewReader.stop();</span>
         } finally {
-<span class="fc" id="L150">            liveViewClient.markStopped();</span>
+<span class="fc" id="L158">            liveViewClient.markStopped();</span>
         }
-<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        return preferRaw ? delegate.captureForProcessing() : delegate.capture();</span>
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">        return preferRaw ? delegate.captureForProcessing() : delegate.capture();</span>
     }
 
     @Override
     public void setFocus(FocusCommand command) {
-<span class="fc" id="L157">        delegate.setFocus(command);</span>
-<span class="fc" id="L158">    }</span>
+<span class="fc" id="L165">        delegate.setFocus(command);</span>
+<span class="fc" id="L166">    }</span>
 
     @Override
     public CameraState getState() {
-<span class="nc" id="L162">        return delegate.getState();</span>
+<span class="nc" id="L170">        return delegate.getState();</span>
     }
 
     @Override
     public boolean supports(Operation operation) {
-<span class="pc bpc" id="L167" title="1 of 2 branches missed.">        return operation == Operation.LIVE_VIEW</span>
-<span class="fc bfc" id="L168" title="All 2 branches covered.">                ? liveViewClient.supportsControl()</span>
-<span class="fc bfc" id="L169" title="All 4 branches covered.">                        &amp;&amp; (liveViewClient.supportsFrameRetrieval() || scrollEndpoint().isPresent())</span>
-<span class="nc" id="L170">                : delegate.supports(operation);</span>
+<span class="pc bpc" id="L175" title="1 of 2 branches missed.">        return operation == Operation.LIVE_VIEW</span>
+<span class="fc bfc" id="L176" title="All 2 branches covered.">                ? liveViewClient.supportsControl()</span>
+<span class="fc bfc" id="L177" title="All 4 branches covered.">                        &amp;&amp; (liveViewClient.supportsFrameRetrieval() || scrollEndpoint().isPresent())</span>
+<span class="nc" id="L178">                : delegate.supports(operation);</span>
     }
 
     @Override
     public ExposureInfo getExposureInfo() {
-<span class="nc" id="L175">        return delegate.getExposureInfo();</span>
+<span class="nc" id="L183">        return delegate.getExposureInfo();</span>
     }
 
     @Override
+    public ExposureCompensationState getExposureCompensation() {
+<span class="nc" id="L188">        return exposureClient.getExposureCompensation();</span>
+    }
+
+    @Override
+    public void setExposureCompensation(double ev) {
+<span class="nc" id="L193">        exposureClient.setExposureCompensation(ev);</span>
+<span class="nc" id="L194">    }</span>
+
+    @Override
     public void setIso(int rawValue) {
-<span class="nc" id="L180">        delegate.setIso(rawValue);</span>
-<span class="nc" id="L181">    }</span>
+<span class="nc" id="L198">        delegate.setIso(rawValue);</span>
+<span class="nc" id="L199">    }</span>
 
     @Override
     public void setShutterSpeed(int rawValue) {
-<span class="nc" id="L185">        delegate.setShutterSpeed(rawValue);</span>
-<span class="nc" id="L186">    }</span>
+<span class="nc" id="L203">        delegate.setShutterSpeed(rawValue);</span>
+<span class="nc" id="L204">    }</span>
 
     @Override
     public void setAperture(int rawValue) {
-<span class="nc" id="L190">        delegate.setAperture(rawValue);</span>
-<span class="nc" id="L191">    }</span>
+<span class="nc" id="L208">        delegate.setAperture(rawValue);</span>
+<span class="nc" id="L209">    }</span>
 
     @Override
     public BatteryInfo getBatteryInfo() {
-<span class="nc" id="L195">        return delegate.getBatteryInfo();</span>
+<span class="nc" id="L213">        return delegate.getBatteryInfo();</span>
     }
 
     @Override
     public StorageInfo getStorageInfo() {
-<span class="nc" id="L200">        return delegate.getStorageInfo();</span>
+<span class="nc" id="L218">        return delegate.getStorageInfo();</span>
     }
 
     @Override
     public CameraCapabilitySnapshot getCapabilitySnapshot() {
-<span class="fc" id="L205">        CameraCapabilitySnapshot base = delegate.capabilitySnapshot(true);</span>
-<span class="fc" id="L206">        List&lt;CameraCapabilitySnapshot.Capability&gt; capabilities = new ArrayList&lt;&gt;(base.capabilities());</span>
-<span class="pc bpc" id="L207" title="1 of 2 branches missed.">        if (capabilities.stream().noneMatch(</span>
-<span class="fc" id="L208">                capability -&gt; &quot;live-view-scroll&quot;.equals(capability.id()))) {</span>
-<span class="fc" id="L209">            capabilities.add(CcapiLiveViewCapabilities.scroll(base));</span>
+<span class="fc" id="L223">        CameraCapabilitySnapshot base = delegate.capabilitySnapshot(true);</span>
+<span class="fc" id="L224">        List&lt;CameraCapabilitySnapshot.Capability&gt; capabilities = new ArrayList&lt;&gt;(base.capabilities());</span>
+<span class="pc bpc" id="L225" title="1 of 2 branches missed.">        if (capabilities.stream().noneMatch(</span>
+<span class="fc" id="L226">                capability -&gt; &quot;live-view-scroll&quot;.equals(capability.id()))) {</span>
+<span class="fc" id="L227">            capabilities.add(CcapiLiveViewCapabilities.scroll(base));</span>
         }
 
-<span class="fc" id="L212">        return new CameraCapabilitySnapshot(</span>
-<span class="fc" id="L213">                base.model(),</span>
-<span class="fc" id="L214">                base.firmwareVersion(),</span>
-<span class="fc" id="L215">                base.catalogAvailable(),</span>
+<span class="fc" id="L230">        return new CameraCapabilitySnapshot(</span>
+<span class="fc" id="L231">                base.model(),</span>
+<span class="fc" id="L232">                base.firmwareVersion(),</span>
+<span class="fc" id="L233">                base.catalogAvailable(),</span>
                 capabilities,
-<span class="fc" id="L217">                base.advertisedEndpoints(),</span>
-<span class="fc" id="L218">                base.lens());</span>
+<span class="fc" id="L235">                base.advertisedEndpoints(),</span>
+<span class="fc" id="L236">                base.lens());</span>
     }
 
     private Optional&lt;String&gt; scrollEndpoint() {
-<span class="fc" id="L222">        Map&lt;String, String&gt; endpoints = delegate.getDiscoveredEndpoints();</span>
-<span class="fc" id="L223">        Map&lt;String, Set&lt;HttpMethod&gt;&gt; methods = delegate.getDiscoveredEndpointMethods();</span>
-<span class="fc" id="L224">        return endpoints.entrySet().stream()</span>
-<span class="fc" id="L225">                .filter(entry -&gt; CcapiEndpointCatalog.matchesOperation(endpointPath(entry.getValue()), SCROLL_SUFFIX))</span>
-<span class="fc" id="L226">                .filter(entry -&gt; {</span>
-<span class="fc" id="L227">                    Set&lt;HttpMethod&gt; advertised = methods.get(entry.getKey());</span>
-<span class="pc bpc" id="L228" title="2 of 4 branches missed.">                    return advertised != null &amp;&amp; advertised.containsAll(SCROLL_METHODS);</span>
+<span class="fc" id="L240">        Map&lt;String, String&gt; endpoints = delegate.getDiscoveredEndpoints();</span>
+<span class="fc" id="L241">        Map&lt;String, Set&lt;HttpMethod&gt;&gt; methods = delegate.getDiscoveredEndpointMethods();</span>
+<span class="fc" id="L242">        return endpoints.entrySet().stream()</span>
+<span class="fc" id="L243">                .filter(entry -&gt; CcapiEndpointCatalog.matchesOperation(endpointPath(entry.getValue()), SCROLL_SUFFIX))</span>
+<span class="fc" id="L244">                .filter(entry -&gt; {</span>
+<span class="fc" id="L245">                    Set&lt;HttpMethod&gt; advertised = methods.get(entry.getKey());</span>
+<span class="pc bpc" id="L246" title="2 of 4 branches missed.">                    return advertised != null &amp;&amp; advertised.containsAll(SCROLL_METHODS);</span>
                 })
-<span class="fc" id="L230">                .max(Comparator.comparingInt(</span>
+<span class="fc" id="L248">                .max(Comparator.comparingInt(</span>
                                 (Map.Entry&lt;String, String&gt; entry) -&gt;
-<span class="nc" id="L232">                                        versionNumber(endpointPath(entry.getValue())))</span>
-<span class="pc" id="L233">                        .thenComparing(entry -&gt; endpointPath(entry.getValue())))</span>
-<span class="fc" id="L234">                .map(Map.Entry::getValue);</span>
+<span class="nc" id="L250">                                        versionNumber(endpointPath(entry.getValue())))</span>
+<span class="pc" id="L251">                        .thenComparing(entry -&gt; endpointPath(entry.getValue())))</span>
+<span class="fc" id="L252">                .map(Map.Entry::getValue);</span>
     }
 
     private static CameraOperationException.Reason reason(Throwable failure) {
-<span class="nc" id="L238">        Throwable current = failure;</span>
-<span class="nc bnc" id="L239" title="All 2 branches missed.">        while (current != null) {</span>
-<span class="nc bnc" id="L240" title="All 2 branches missed.">            if (current instanceof CameraOperationException operation) {</span>
-<span class="nc" id="L241">                return operation.reason();</span>
+<span class="nc" id="L256">        Throwable current = failure;</span>
+<span class="nc bnc" id="L257" title="All 2 branches missed.">        while (current != null) {</span>
+<span class="nc bnc" id="L258" title="All 2 branches missed.">            if (current instanceof CameraOperationException operation) {</span>
+<span class="nc" id="L259">                return operation.reason();</span>
             }
-<span class="nc" id="L243">            current = current.getCause();</span>
+<span class="nc" id="L261">            current = current.getCause();</span>
         }
-<span class="nc" id="L245">        return null;</span>
+<span class="nc" id="L263">        return null;</span>
     }
 
     private static String endpointPath(String value) {
         try {
-<span class="fc" id="L250">            String path = URI.create(value).getPath();</span>
-<span class="pc bpc" id="L251" title="1 of 2 branches missed.">            return path == null ? value : path;</span>
-<span class="nc" id="L252">        } catch (IllegalArgumentException ignored) {</span>
-<span class="nc" id="L253">            return value;</span>
+<span class="fc" id="L268">            String path = URI.create(value).getPath();</span>
+<span class="pc bpc" id="L269" title="1 of 2 branches missed.">            return path == null ? value : path;</span>
+<span class="nc" id="L270">        } catch (IllegalArgumentException ignored) {</span>
+<span class="nc" id="L271">            return value;</span>
         }
     }
 
     private static int versionNumber(String path) {
-<span class="nc" id="L258">        Matcher matcher = VERSION.matcher(path);</span>
-<span class="nc bnc" id="L259" title="All 2 branches missed.">        if (!matcher.find()) {</span>
-<span class="nc" id="L260">            return -1;</span>
+<span class="nc" id="L276">        Matcher matcher = VERSION.matcher(path);</span>
+<span class="nc bnc" id="L277" title="All 2 branches missed.">        if (!matcher.find()) {</span>
+<span class="nc" id="L278">            return -1;</span>
         }
         try {
-<span class="nc" id="L263">            return Integer.parseInt(matcher.group(1));</span>
-<span class="nc" id="L264">        } catch (NumberFormatException exception) {</span>
-<span class="nc" id="L265">            return -1;</span>
+<span class="nc" id="L281">            return Integer.parseInt(matcher.group(1));</span>
+<span class="nc" id="L282">        } catch (NumberFormatException exception) {</span>
+<span class="nc" id="L283">            return -1;</span>
         }
     }
 
     @Override
     public EventMode preflightNativeFocusBracketingTransport() {
-<span class="fc" id="L271">        CcapiEndpointCatalog catalog = delegate.endpointCatalog();</span>
-<span class="fc" id="L272">        CanonCcapiNativeSequenceTrigger.shutterEndpoint(catalog);</span>
-<span class="fc bfc" id="L273" title="All 2 branches covered.">        if (CcapiMediaOperation.CONTENTS.select(catalog).isEmpty()) {</span>
-<span class="fc" id="L274">            throw new NativeFocusBracketingTransportException(</span>
+<span class="fc" id="L289">        CcapiEndpointCatalog catalog = delegate.endpointCatalog();</span>
+<span class="fc" id="L290">        CanonCcapiNativeSequenceTrigger.shutterEndpoint(catalog);</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">        if (CcapiMediaOperation.CONTENTS.select(catalog).isEmpty()) {</span>
+<span class="fc" id="L292">            throw new NativeFocusBracketingTransportException(</span>
                     NativeFocusBracketingTransportException.Reason.MEDIA_LISTING_UNAVAILABLE);
         }
-<span class="fc bfc" id="L277" title="All 2 branches covered.">        if (CcapiMediaOperation.MONITORING.select(catalog).isPresent()) {</span>
-<span class="fc" id="L278">            return EventMode.MONITORING;</span>
+<span class="fc bfc" id="L295" title="All 2 branches covered.">        if (CcapiMediaOperation.MONITORING.select(catalog).isPresent()) {</span>
+<span class="fc" id="L296">            return EventMode.MONITORING;</span>
         }
-<span class="fc bfc" id="L280" title="All 2 branches covered.">        if (CcapiMediaOperation.POLLING_CONTINUATION.select(catalog).isPresent()) {</span>
-<span class="fc" id="L281">            return EventMode.POLLING_CONTINUATION;</span>
+<span class="fc bfc" id="L298" title="All 2 branches covered.">        if (CcapiMediaOperation.POLLING_CONTINUATION.select(catalog).isPresent()) {</span>
+<span class="fc" id="L299">            return EventMode.POLLING_CONTINUATION;</span>
         }
-<span class="fc bfc" id="L283" title="All 2 branches covered.">        if (CcapiMediaOperation.POLLING.select(catalog).isPresent()) {</span>
-<span class="fc" id="L284">            return EventMode.POLLING;</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">        if (CcapiMediaOperation.POLLING.select(catalog).isPresent()) {</span>
+<span class="fc" id="L302">            return EventMode.POLLING;</span>
         }
-<span class="fc" id="L286">        throw new NativeFocusBracketingTransportException(</span>
+<span class="fc" id="L304">        throw new NativeFocusBracketingTransportException(</span>
                 NativeFocusBracketingTransportException.Reason.EVENT_TRANSPORT_UNAVAILABLE);
     }
 
     @Override
     public NativeFocusBracketingCapabilities getNativeFocusBracketingCapabilities() {
-<span class="fc" id="L292">        return delegate.getNativeFocusBracketingCapabilities();</span>
+<span class="fc" id="L310">        return delegate.getNativeFocusBracketingCapabilities();</span>
     }
 
     @Override
     public NativeFocusBracketingSession prepareNativeFocusBracketing(
             NativeFocusBracketingRequest request) {
-<span class="nc" id="L298">        preflightNativeFocusBracketingTransport();</span>
-<span class="nc" id="L299">        return new OwnedNativeSession(</span>
-<span class="nc" id="L300">                this, delegate.prepareNativeFocusBracketing(request));</span>
+<span class="nc" id="L316">        preflightNativeFocusBracketingTransport();</span>
+<span class="nc" id="L317">        return new OwnedNativeSession(</span>
+<span class="nc" id="L318">                this, delegate.prepareNativeFocusBracketing(request));</span>
     }
 
     @Override
     public void triggerNativeFocusBracketing(NativeFocusBracketingSession session) {
-<span class="nc bnc" id="L305" title="All 4 branches missed.">        if (!(session instanceof OwnedNativeSession owned) || owned.owner != this) {</span>
-<span class="nc" id="L306">            throw new IllegalArgumentException(</span>
+<span class="nc bnc" id="L323" title="All 4 branches missed.">        if (!(session instanceof OwnedNativeSession owned) || owned.owner != this) {</span>
+<span class="nc" id="L324">            throw new IllegalArgumentException(</span>
                     &quot;native focus-bracketing session belongs to another backend&quot;);
         }
-<span class="nc" id="L309">        owned.trigger(() -&gt; CanonCcapiNativeSequenceTrigger.trigger(delegate));</span>
-<span class="nc" id="L310">    }</span>
+<span class="nc" id="L327">        owned.trigger(() -&gt; CanonCcapiNativeSequenceTrigger.trigger(delegate));</span>
+<span class="nc" id="L328">    }</span>
+
+<span class="nc" id="L330">    @Override public String originalSourceIdentity() { return originalSourceIdentity; }</span>
+
+<span class="nc" id="L332">    @Override public Catalog listOriginals() { return mediaClient.listOriginals(null); }</span>
+
+<span class="nc" id="L334">    @Override public Catalog listOriginals(Cursor after) { return mediaClient.listOriginals(after); }</span>
+
+    @Override
+    public Item inspectOriginal(Item listed) {
+<span class="nc" id="L338">        return mediaClient.inspectOriginal(listed);</span>
+    }
+
+    @Override
+    public Chunk readOriginal(Item item, long offset, int limit) {
+<span class="nc" id="L343">        CameraMediaReference ref = new CameraMediaReference(item.card(), item.key(), item.name(), null, &quot;original&quot;);</span>
+<span class="nc" id="L344">        MediaChunk chunk = downloadMedia(ref, offset, limit);</span>
+<span class="nc" id="L345">        return new Chunk(chunk.offset(), chunk.data(), chunk.totalSize(), chunk.complete());</span>
+    }
 
     @Override
     public MediaPage listMedia(MediaQuery query) {
-<span class="fc" id="L314">        return mediaClient.listMedia(query);</span>
+<span class="fc" id="L350">        return mediaClient.listMedia(query);</span>
     }
 
     @Override
@@ -319,60 +355,60 @@ final class CanonCcapiProductionBackend implements
             CameraMediaReference reference,
             long offset,
             int maxBytes) {
-<span class="nc" id="L322">        return mediaClient.downloadMedia(reference, offset, maxBytes);</span>
+<span class="nc" id="L358">        return mediaClient.downloadMedia(reference, offset, maxBytes);</span>
     }
 
     @Override
     public Optional&lt;CameraMediaReference&gt; awaitAddedMedia(
             EventMode mode,
             Duration timeout) {
-<span class="fc bfc" id="L329" title="All 2 branches covered.">        return mode == EventMode.MONITORING</span>
-<span class="fc" id="L330">                ? monitoringClient.awaitAddedMedia(timeout)</span>
-<span class="fc" id="L331">                : mediaClient.awaitAddedMedia(mode, timeout);</span>
+<span class="fc bfc" id="L365" title="All 2 branches covered.">        return mode == EventMode.MONITORING</span>
+<span class="fc" id="L366">                ? monitoringClient.awaitAddedMedia(timeout)</span>
+<span class="fc" id="L367">                : mediaClient.awaitAddedMedia(mode, timeout);</span>
     }
 
     private static final class OwnedNativeSession implements NativeFocusBracketingSession {
         private final CanonCcapiProductionBackend owner;
         private final NativeFocusBracketingSession delegate;
-<span class="nc" id="L337">        private final AtomicBoolean triggered = new AtomicBoolean();</span>
-<span class="nc" id="L338">        private final AtomicBoolean closed = new AtomicBoolean();</span>
+<span class="nc" id="L373">        private final AtomicBoolean triggered = new AtomicBoolean();</span>
+<span class="nc" id="L374">        private final AtomicBoolean closed = new AtomicBoolean();</span>
 
         private OwnedNativeSession(
                 CanonCcapiProductionBackend owner,
-<span class="nc" id="L342">                NativeFocusBracketingSession delegate) {</span>
-<span class="nc" id="L343">            this.owner = Objects.requireNonNull(owner, &quot;owner&quot;);</span>
-<span class="nc" id="L344">            this.delegate = Objects.requireNonNull(delegate, &quot;delegate&quot;);</span>
-<span class="nc" id="L345">        }</span>
+<span class="nc" id="L378">                NativeFocusBracketingSession delegate) {</span>
+<span class="nc" id="L379">            this.owner = Objects.requireNonNull(owner, &quot;owner&quot;);</span>
+<span class="nc" id="L380">            this.delegate = Objects.requireNonNull(delegate, &quot;delegate&quot;);</span>
+<span class="nc" id="L381">        }</span>
 
         @Override
         public NativeFocusBracketingRequest request() {
-<span class="nc" id="L349">            return delegate.request();</span>
+<span class="nc" id="L385">            return delegate.request();</span>
         }
 
         private void trigger(Runnable triggerAction) {
-<span class="nc bnc" id="L353" title="All 2 branches missed.">            if (closed.get()) {</span>
-<span class="nc" id="L354">                throw new IllegalStateException(</span>
+<span class="nc bnc" id="L389" title="All 2 branches missed.">            if (closed.get()) {</span>
+<span class="nc" id="L390">                throw new IllegalStateException(</span>
                         &quot;native focus-bracketing session is already closed&quot;);
             }
-<span class="nc bnc" id="L357" title="All 2 branches missed.">            if (!triggered.compareAndSet(false, true)) {</span>
-<span class="nc" id="L358">                throw new IllegalStateException(</span>
+<span class="nc bnc" id="L393" title="All 2 branches missed.">            if (!triggered.compareAndSet(false, true)) {</span>
+<span class="nc" id="L394">                throw new IllegalStateException(</span>
                         &quot;native focus-bracketing session was already triggered&quot;);
             }
-<span class="nc" id="L361">            triggerAction.run();</span>
-<span class="nc" id="L362">        }</span>
+<span class="nc" id="L397">            triggerAction.run();</span>
+<span class="nc" id="L398">        }</span>
 
         @Override
         public void close() {
-<span class="nc bnc" id="L366" title="All 2 branches missed.">            if (!closed.compareAndSet(false, true)) {</span>
-<span class="nc" id="L367">                return;</span>
+<span class="nc bnc" id="L402" title="All 2 branches missed.">            if (!closed.compareAndSet(false, true)) {</span>
+<span class="nc" id="L403">                return;</span>
             }
             try {
-<span class="nc" id="L370">                delegate.close();</span>
-<span class="nc" id="L371">            } catch (RuntimeException failure) {</span>
-<span class="nc" id="L372">                closed.set(false);</span>
-<span class="nc" id="L373">                throw failure;</span>
-<span class="nc" id="L374">            }</span>
-<span class="nc" id="L375">        }</span>
+<span class="nc" id="L406">                delegate.close();</span>
+<span class="nc" id="L407">            } catch (RuntimeException failure) {</span>
+<span class="nc" id="L408">                closed.set(false);</span>
+<span class="nc" id="L409">                throw failure;</span>
+<span class="nc" id="L410">            }</span>
+<span class="nc" id="L411">        }</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

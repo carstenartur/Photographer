@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CaptureRecipeController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.recipes</a> &gt; <span class="el_source">CaptureRecipeController.java</span></div><h1>CaptureRecipeController.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.recipes;
+
+import com.photographer.focusstack.camera.service.DirectCameraControlExecutor;
+import com.photographer.focusstack.capture.CaptureRecipe;
+import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
+import com.photographer.focusstack.common.camera.ExposureCompensationState;
+import com.photographer.focusstack.common.camera.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.*;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.nio.charset.StandardCharsets;
+import java.security.Principal;
+import java.util.List;
+
+@RestController
+@Tag(name = &quot;Capture recipes&quot;, description = &quot;Saved owner-scoped capture sequences, durable history and original downloads&quot;)
+@RequestMapping(&quot;/api/v1/capture-recipes&quot;)
+public final class CaptureRecipeController {
+    private final CaptureRecipeService service;
+    private final DirectCameraControlExecutor cameras;
+
+<span class="fc" id="L26">    public CaptureRecipeController(CaptureRecipeService service, DirectCameraControlExecutor cameras) {</span>
+<span class="fc" id="L27">        this.service = service;</span>
+<span class="fc" id="L28">        this.cameras = cameras;</span>
+<span class="fc" id="L29">    }</span>
+
+<span class="nc" id="L31">    public record Start(String cameraId) { }</span>
+<span class="nc" id="L32">    public record Capabilities(boolean focus, ExposureCompensationState exposure, String exposureStatus) { }</span>
+
+    @GetMapping
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;List the current user's saved capture recipes&quot;)
+    public List&lt;CaptureRecipeService.SavedRecipe&gt; definitions(Principal principal) {
+<span class="nc" id="L37">        return service.listRecipes(principal.getName());</span>
+    }
+
+    @PostMapping
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Save a recipe without releasing the shutter&quot;)
+    @ResponseStatus(HttpStatus.CREATED)
+    public CaptureRecipeService.SavedRecipe save(Principal principal, @RequestBody CaptureRecipe recipe) {
+<span class="nc" id="L44">        return service.save(principal.getName(), recipe);</span>
+    }
+
+    @DeleteMapping(&quot;/{id}&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Delete an owned recipe definition&quot;)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(Principal principal, @PathVariable String id) {
+<span class="nc" id="L51">        service.deleteRecipe(principal.getName(), id);</span>
+<span class="nc" id="L52">    }</span>
+
+    @PostMapping(&quot;/{id}/runs&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Start a bounded recipe under exclusive camera ownership&quot;)
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public CaptureRecipeService.RunView start(Principal principal, @PathVariable String id, @RequestBody Start request) {
+<span class="nc" id="L58">        return service.start(principal.getName(), id, request.cameraId());</span>
+    }
+
+    @GetMapping(&quot;/runs&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;List the current user's recent recipe runs&quot;)
+    public List&lt;CaptureRecipeService.RunView&gt; history(Principal principal) {
+<span class="nc" id="L64">        return service.listRuns(principal.getName());</span>
+    }
+
+    @GetMapping(&quot;/runs/{id}&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Inspect recipe progress and retained original membership&quot;)
+    public CaptureRecipeService.RunView status(Principal principal, @PathVariable String id) {
+<span class="nc" id="L70">        return service.get(principal.getName(), id);</span>
+    }
+
+    @PostMapping(&quot;/runs/{id}/cancel&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Cancel a recipe cooperatively and restore its original exposure&quot;)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(Principal principal, @PathVariable String id) {
+<span class="nc" id="L77">        service.cancel(principal.getName(), id);</span>
+<span class="nc" id="L78">    }</span>
+
+    @GetMapping(&quot;/runs/{id}/frames/{frameId}/original&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Download a recipe capture's unchanged original&quot;)
+    public ResponseEntity&lt;Resource&gt; original(Principal principal, @PathVariable String id, @PathVariable String frameId) {
+<span class="nc" id="L83">        var original = service.original(principal.getName(), id, frameId);</span>
+<span class="nc" id="L84">        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).contentType(MediaType.APPLICATION_OCTET_STREAM)</span>
+<span class="nc" id="L85">                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()</span>
+<span class="nc" id="L86">                        .filename(original.fileName(), StandardCharsets.UTF_8).build().toString())</span>
+<span class="nc" id="L87">                .header(&quot;X-Content-Type-Options&quot;, &quot;nosniff&quot;).body(new FileSystemResource(original.path()));</span>
+    }
+
+    @GetMapping(&quot;/capabilities/{cameraId}&quot;)
+    @io.swagger.v3.oas.annotations.Operation(summary = &quot;Inspect current supported exposure values and relative focus control&quot;)
+    public Capabilities capabilities(@PathVariable String cameraId) {
+<span class="nc" id="L93">        return cameras.withBackend(cameraId, backend -&gt; {</span>
+<span class="nc" id="L94">            boolean focus = backend.supports(Operation.FOCUS_CONTROL);</span>
+<span class="nc bnc" id="L95" title="All 2 branches missed.">            if (!(backend instanceof ExposureCompensationProvider exposure)) {</span>
+<span class="nc" id="L96">                return new Capabilities(focus, null, &quot;UNSUPPORTED&quot;);</span>
+            }
+<span class="nc" id="L98">            try { return new Capabilities(focus, exposure.getExposureCompensation(), &quot;AVAILABLE&quot;); }</span>
+<span class="nc" id="L99">            catch (UnsupportedOperationException unavailable) { return new Capabilities(focus, null, &quot;MODE_UNAVAILABLE&quot;); }</span>
+        });
+    }
+
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity&lt;ProblemDetail&gt; statusFailure(ResponseStatusException failure) {
+<span class="fc" id="L105">        var problem = ProblemDetail.forStatusAndDetail(failure.getStatusCode(),</span>
+                &quot;The requested recipe operation is unavailable&quot;);
+<span class="fc" id="L107">        return ResponseEntity.status(failure.getStatusCode()).body(problem);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
