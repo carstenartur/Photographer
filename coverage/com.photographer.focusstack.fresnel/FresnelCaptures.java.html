@@ -341,7 +341,7 @@ public final class FresnelCaptures implements AutoCloseable {
         }
 <span class="fc bfc" id="L342" title="All 2 branches covered.">        for (String id : List.copyOf(active.keySet())) {</span>
 <span class="fc" id="L343">            var session = sessions.get(id);</span>
-<span class="pc bpc" id="L344" title="1 of 2 branches missed.">            if (timedOut(session, now)) stop(session, State.PAUSED);</span>
+<span class="fc bfc" id="L344" title="All 2 branches covered.">            if (timedOut(session, now)) stop(session, State.PAUSED);</span>
 <span class="fc" id="L345">        }</span>
 <span class="fc" id="L346">    }</span>
 

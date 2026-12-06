@@ -1,0 +1,471 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>OriginalImportService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.imports</a> &gt; <span class="el_source">OriginalImportService.java</span></div><h1>OriginalImportService.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.imports;
+
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.photographer.focusstack.camera.exception.CameraOperationException;
+import com.photographer.focusstack.camera.service.DirectCameraControlExecutor;
+import com.photographer.focusstack.camera.session.CameraSessionConflictException;
+import com.photographer.focusstack.common.camera.CapturedImageFormat;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider;
+import com.photographer.focusstack.common.camera.OriginalMediaProvider.Item;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
+import java.nio.file.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.function.Function;
+
+import static java.nio.file.LinkOption.NOFOLLOW_LINKS;
+import static java.nio.file.StandardOpenOption.*;
+import static org.springframework.http.HttpStatus.*;
+
+/** Durable, single-writer queue for camera originals. Camera and backup ownership are independent. */
+@Service
+public final class OriginalImportService implements AutoCloseable,
+        com.photographer.focusstack.camera.session.CameraShutdownParticipant {
+    static final int CHUNK = OriginalMediaProvider.MAX_CHUNK;
+    static final int MAX_HISTORY = 4096;
+    private static final long MAX_BYTES = 1L &lt;&lt; 30;
+    private static final int MAX_ATTEMPTS = 3;
+    private static final int MAX_ACTIVE = 16;
+    private final Path primaryRoot;
+    private final Path backupRoot;
+    private final DirectCameraControlExecutor control;
+<span class="fc" id="L39">    private final ThreadPoolExecutor executor = new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS,</span>
+<span class="fc" id="L40">            new ArrayBlockingQueue&lt;&gt;(MAX_ACTIVE), Thread.ofPlatform().daemon().name(&quot;original-import-&quot;, 0).factory());</span>
+<span class="fc" id="L41">    private final Map&lt;UUID, Job&gt; jobs = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L42">    private final LinkedHashMap&lt;UUID, Selection&gt; selections = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L43">    private final LinkedHashMap&lt;UUID, Continuation&gt; continuations = new LinkedHashMap&lt;&gt;();</span>
+<span class="fc" id="L44">    private final Set&lt;Thread&gt; cameraUsers = new HashSet&lt;&gt;();</span>
+    private OriginalStore store;
+    private boolean stopping;
+    private boolean journalFailed;
+
+<span class="fc" id="L49">    public record Listing(UUID id, String card, String folder, String name, Long size) {}</span>
+<span class="fc" id="L50">    public record Browse(List&lt;Listing&gt; items, boolean truncated, UUID nextCursor) {}</span>
+<span class="fc" id="L51">    public record Status(UUID id, String camera, String name, String state, long bytes, Long total,</span>
+                         String sha256, boolean duplicate, String backup, String error, int attempts, long created) {}
+<span class="fc" id="L53">    private record Selection(String owner, String camera, String source, Item item, long expires) {}</span>
+<span class="fc" id="L54">    private record Continuation(String owner, String camera, String source, OriginalMediaProvider.Cursor cursor, long expires) {}</span>
+<span class="fc" id="L55">    private record CameraCatalog(String identity, OriginalMediaProvider.Catalog catalog) {}</span>
+
+    /** Private journal schema. Never serialized as an API response. */
+<span class="fc" id="L58">    static final class Job {</span>
+        public UUID id;
+        public String owner, camera, source, state, backup, error, sha256;
+        public Item item;
+        public long bytes, created;
+        public Long total;
+        public boolean duplicate;
+        public int attempts;
+        @JsonIgnore transient Thread runner;
+        @JsonIgnore transient boolean cancel;
+
+        Status view() {
+<span class="fc" id="L70">            return new Status(id, camera, item.name(), state, bytes, total, sha256, duplicate, backup, error, attempts, created);</span>
+        }
+    }
+
+    public OriginalImportService(DirectCameraControlExecutor control,
+            @Value(&quot;${camera.original-import.root:${user.home}/.photographer/originals}&quot;) String root,
+<span class="fc" id="L76">            @Value(&quot;${camera.original-import.backup-root:}&quot;) String backup) {</span>
+<span class="fc" id="L77">        this.control = control;</span>
+<span class="fc" id="L78">        primaryRoot = Path.of(root).toAbsolutePath().normalize();</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        backupRoot = backup.isBlank() ? null : Path.of(backup).normalize();</span>
+<span class="fc" id="L80">    }</span>
+
+    private synchronized void ready() {
+<span class="pc bpc" id="L83" title="2 of 4 branches missed.">        if (stopping || journalFailed) throw problem(SERVICE_UNAVAILABLE, &quot;STORE_UNAVAILABLE&quot;);</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">        if (store != null) return;</span>
+        try {
+<span class="fc" id="L86">            store = new OriginalStore(primaryRoot, backupRoot);</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">            for (Job job : store.load()) {</span>
+<span class="fc" id="L88">                recover(job);</span>
+<span class="fc" id="L89">                jobs.put(job.id, job);</span>
+<span class="fc" id="L90">            }</span>
+<span class="nc" id="L91">        } catch (IOException | RuntimeException e) {</span>
+<span class="nc" id="L92">            jobs.clear();</span>
+<span class="nc bnc" id="L93" title="All 2 branches missed.">            if (store != null) {</span>
+<span class="nc" id="L94">                try { store.close(); } catch (IOException ignored) { }</span>
+<span class="nc" id="L95">                store = null;</span>
+            }
+<span class="nc" id="L97">            throw problem(SERVICE_UNAVAILABLE, &quot;STORE_UNAVAILABLE&quot;);</span>
+<span class="fc" id="L98">        }</span>
+<span class="fc" id="L99">    }</span>
+
+    private void recover(Job job) throws IOException {
+<span class="fc" id="L102">        boolean changed = false;</span>
+<span class="fc" id="L103">        Path stage = store.stage(job.id);</span>
+<span class="fc bfc" id="L104" title="All 2 branches covered.">        if (&quot;PUBLISHING&quot;.equals(job.state)) {</span>
+<span class="fc" id="L105">            Path target = store.object(job.sha256);</span>
+<span class="pc bpc" id="L106" title="1 of 2 branches missed.">            if (OriginalStore.matches(target, job.bytes, job.sha256)) {</span>
+<span class="nc" id="L107">                job.state = &quot;VERIFIED&quot;;</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">            } else if (!Files.exists(target, NOFOLLOW_LINKS) &amp;&amp; OriginalStore.matches(stage, job.bytes, job.sha256)) {</span>
+<span class="fc" id="L109">                job.duplicate = OriginalStore.publish(stage, target, job.bytes, job.sha256);</span>
+<span class="fc" id="L110">                job.state = &quot;VERIFIED&quot;;</span>
+            } else {
+<span class="nc" id="L112">                job.state = &quot;FAILED&quot;;</span>
+<span class="nc" id="L113">                job.error = &quot;INTEGRITY&quot;;</span>
+            }
+<span class="fc" id="L115">            changed = true;</span>
+<span class="pc bpc" id="L116" title="2 of 4 branches missed.">        } else if (&quot;QUEUED&quot;.equals(job.state) || &quot;TRANSFERRING&quot;.equals(job.state)) {</span>
+<span class="nc" id="L117">            job.state = &quot;FAILED&quot;;</span>
+<span class="nc" id="L118">            job.error = &quot;INTERRUPTED&quot;;</span>
+<span class="nc" id="L119">            changed = true;</span>
+        }
+<span class="pc bpc" id="L121" title="2 of 6 branches missed.">        if (&quot;PENDING&quot;.equals(job.backup) || &quot;WAITING&quot;.equals(job.backup) &amp;&amp; &quot;VERIFIED&quot;.equals(job.state)) {</span>
+<span class="pc bpc" id="L122" title="1 of 2 branches missed.">            job.backup = backupRoot == null ? &quot;DISABLED&quot; : &quot;FAILED&quot;;</span>
+<span class="fc" id="L123">            changed = true;</span>
+        }
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        if (changed) store.save(job);</span>
+<span class="fc" id="L126">        Files.deleteIfExists(stage);</span>
+<span class="fc" id="L127">    }</span>
+
+    public Browse browse(String owner, String camera) {
+<span class="fc" id="L130">        return browse(owner, camera, null);</span>
+    }
+
+    public Browse browse(String owner, String camera, UUID after) {
+        Continuation continuation;
+<span class="fc" id="L135">        synchronized (this) {</span>
+<span class="fc" id="L136">            ready();</span>
+<span class="fc bfc" id="L137" title="All 2 branches covered.">            continuation = after == null ? null : continuations.get(after);</span>
+<span class="pc bpc" id="L138" title="1 of 6 branches missed.">            if (after != null &amp;&amp; (continuation == null || !owner.equals(continuation.owner)</span>
+<span class="pc bpc" id="L139" title="1 of 4 branches missed.">                    || !camera.equals(continuation.camera) || continuation.expires &lt;= System.currentTimeMillis())) throw missing();</span>
+<span class="fc" id="L140">        }</span>
+<span class="fc" id="L141">        var listing = camera(camera, provider -&gt; {</span>
+<span class="fc" id="L142">            String source = provider.originalSourceIdentity();</span>
+<span class="fc bfc" id="L143" title="All 4 branches covered.">            if (continuation != null &amp;&amp; !Objects.equals(source, continuation.source)) throw problem(CONFLICT, &quot;SOURCE_CHANGED&quot;);</span>
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            return new CameraCatalog(source, continuation == null ? provider.listOriginals() : provider.listOriginals(continuation.cursor));</span>
+        });
+<span class="fc" id="L146">        var catalog = listing.catalog();</span>
+<span class="fc" id="L147">        synchronized (this) {</span>
+<span class="fc" id="L148">            ready();</span>
+<span class="fc" id="L149">            long now = System.currentTimeMillis();</span>
+<span class="pc bpc" id="L150" title="1 of 2 branches missed.">            selections.values().removeIf(s -&gt; s.expires &lt;= now);</span>
+<span class="fc" id="L151">            var result = new ArrayList&lt;Listing&gt;();</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">            for (Item item : catalog.items()) {</span>
+<span class="pc bpc" id="L153" title="1 of 2 branches missed.">                if (!valid(item)) continue;</span>
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">                while (selections.size() &gt;= 4096) selections.pollFirstEntry();</span>
+<span class="fc" id="L155">                UUID id = UUID.randomUUID();</span>
+<span class="fc" id="L156">                selections.put(id, new Selection(owner, camera, listing.identity(), item, now + 600_000));</span>
+<span class="fc" id="L157">                result.add(new Listing(id, item.card(), item.folder(), item.name(), item.size()));</span>
+<span class="fc" id="L158">            }</span>
+<span class="pc bpc" id="L159" title="1 of 2 branches missed.">            continuations.values().removeIf(c -&gt; c.expires &lt;= now);</span>
+<span class="fc bfc" id="L160" title="All 2 branches covered.">            if (after != null) continuations.remove(after);</span>
+<span class="fc" id="L161">            UUID next = null;</span>
+<span class="fc bfc" id="L162" title="All 2 branches covered.">            if (catalog.next() != null) {</span>
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">                while (continuations.size() &gt;= 32) continuations.pollFirstEntry();</span>
+<span class="fc" id="L164">                next = UUID.randomUUID();</span>
+<span class="fc" id="L165">                continuations.put(next, new Continuation(owner, camera, listing.identity(), catalog.next(), now + 600_000));</span>
+            }
+<span class="fc" id="L167">            return new Browse(result, catalog.truncated(), next);</span>
+        }
+    }
+
+    private static boolean valid(Item item) {
+<span class="pc bpc" id="L172" title="3 of 6 branches missed.">        return item != null &amp;&amp; item.key() != null &amp;&amp; item.key().length() &lt;= 2048</span>
+<span class="pc bpc" id="L173" title="4 of 8 branches missed.">                &amp;&amp; label(item.name()) &amp;&amp; label(item.card()) &amp;&amp; item.folder() != null &amp;&amp; item.folder().length() &lt;= 1024</span>
+<span class="pc bpc" id="L174" title="1 of 2 branches missed.">                &amp;&amp; Arrays.stream(item.folder().split(&quot;/&quot;, -1)).allMatch(OriginalImportService::label)</span>
+<span class="pc bpc" id="L175" title="2 of 4 branches missed.">                &amp;&amp; (item.revision() == null || item.revision().length() &lt;= 256);</span>
+    }
+
+    private static boolean label(String value) {
+<span class="pc bpc" id="L179" title="4 of 8 branches missed.">        return value != null &amp;&amp; !value.isBlank() &amp;&amp; value.length() &lt;= 255 &amp;&amp; !value.equals(&quot;.&quot;)</span>
+<span class="pc bpc" id="L180" title="5 of 10 branches missed.">                &amp;&amp; !value.equals(&quot;..&quot;) &amp;&amp; value.chars().noneMatch(c -&gt; c == '/' || c == '\\' || Character.isISOControl(c));</span>
+    }
+
+    public synchronized Status start(String owner, String camera, UUID id) {
+<span class="fc" id="L184">        ready();</span>
+<span class="fc" id="L185">        Selection selection = selections.get(id);</span>
+<span class="pc bpc" id="L186" title="2 of 4 branches missed.">        if (selection == null || selection.expires &lt;= System.currentTimeMillis()</span>
+<span class="fc bfc" id="L187" title="All 4 branches covered.">                || !owner.equals(selection.owner) || !camera.equals(selection.camera)) throw missing();</span>
+<span class="pc bpc" id="L188" title="1 of 2 branches missed.">        if (jobs.size() &gt;= MAX_HISTORY) throw problem(TOO_MANY_REQUESTS, &quot;HISTORY_FULL&quot;);</span>
+<span class="fc" id="L189">        capacity();</span>
+<span class="fc" id="L190">        Job job = new Job();</span>
+<span class="fc" id="L191">        job.id = UUID.randomUUID();</span>
+<span class="fc" id="L192">        job.owner = owner;</span>
+<span class="fc" id="L193">        job.camera = camera;</span>
+<span class="fc" id="L194">        job.item = selection.item;</span>
+<span class="fc" id="L195">        job.source = selection.source;</span>
+<span class="fc" id="L196">        job.total = selection.item.size();</span>
+<span class="fc" id="L197">        job.created = System.currentTimeMillis();</span>
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">        job.backup = backupRoot == null ? &quot;DISABLED&quot; : &quot;WAITING&quot;;</span>
+<span class="fc" id="L199">        enqueue(job);</span>
+<span class="fc" id="L200">        selections.remove(id);</span>
+<span class="fc" id="L201">        return job.view();</span>
+    }
+
+    private void capacity() {
+<span class="pc bpc" id="L205" title="1 of 2 branches missed.">        if (executor.getQueue().remainingCapacity() &lt;= 0) throw problem(TOO_MANY_REQUESTS, &quot;QUEUE_FULL&quot;);</span>
+<span class="fc" id="L206">    }</span>
+
+    private void enqueue(Job job) {
+<span class="fc" id="L209">        job.state = &quot;QUEUED&quot;;</span>
+<span class="fc" id="L210">        job.error = null;</span>
+<span class="fc" id="L211">        job.bytes = 0;</span>
+<span class="fc" id="L212">        job.sha256 = null;</span>
+<span class="fc" id="L213">        job.cancel = false;</span>
+<span class="fc" id="L214">        job.attempts++;</span>
+<span class="fc" id="L215">        save(job);</span>
+<span class="fc" id="L216">        jobs.put(job.id, job);</span>
+<span class="fc" id="L217">        executor.execute(() -&gt; transfer(job));</span>
+<span class="fc" id="L218">    }</span>
+
+    public synchronized Status retry(String owner, UUID id) {
+<span class="fc" id="L221">        Job job = owned(owner, id);</span>
+<span class="pc bpc" id="L222" title="3 of 6 branches missed.">        if (!Set.of(&quot;FAILED&quot;, &quot;CANCELLED&quot;).contains(job.state) || job.runner != null || job.attempts &gt;= MAX_ATTEMPTS) {</span>
+<span class="nc" id="L223">            throw problem(CONFLICT, &quot;RETRY_UNAVAILABLE&quot;);</span>
+        }
+<span class="fc" id="L225">        capacity();</span>
+<span class="fc" id="L226">        enqueue(job);</span>
+<span class="fc" id="L227">        return job.view();</span>
+    }
+
+    public synchronized Status cancel(String owner, UUID id) {
+<span class="fc" id="L231">        Job job = owned(owner, id);</span>
+<span class="pc bpc" id="L232" title="1 of 2 branches missed.">        if (!Set.of(&quot;QUEUED&quot;, &quot;TRANSFERRING&quot;).contains(job.state)) throw problem(CONFLICT, &quot;CANCEL_UNAVAILABLE&quot;);</span>
+<span class="fc" id="L233">        job.cancel = true;</span>
+<span class="fc" id="L234">        job.state = &quot;CANCELLED&quot;;</span>
+<span class="fc" id="L235">        save(job);</span>
+<span class="pc bpc" id="L236" title="1 of 2 branches missed.">        if (job.runner != null) job.runner.interrupt();</span>
+<span class="fc" id="L237">        return job.view();</span>
+    }
+
+    public synchronized Status retryBackup(String owner, UUID id) {
+<span class="fc" id="L241">        Job job = owned(owner, id);</span>
+<span class="pc bpc" id="L242" title="3 of 6 branches missed.">        if (!&quot;VERIFIED&quot;.equals(job.state) || !&quot;FAILED&quot;.equals(job.backup) || backupRoot == null) {</span>
+<span class="nc" id="L243">            throw problem(CONFLICT, &quot;BACKUP_RETRY_UNAVAILABLE&quot;);</span>
+        }
+<span class="fc" id="L245">        capacity();</span>
+<span class="fc" id="L246">        job.backup = &quot;PENDING&quot;;</span>
+<span class="fc" id="L247">        save(job);</span>
+<span class="fc" id="L248">        executor.execute(() -&gt; backup(job));</span>
+<span class="fc" id="L249">        return job.view();</span>
+    }
+
+    public synchronized List&lt;Status&gt; history(String owner) {
+<span class="fc" id="L253">        ready();</span>
+<span class="fc" id="L254">        return jobs.values().stream().filter(j -&gt; owner.equals(j.owner)).map(Job::view)</span>
+<span class="fc" id="L255">                .sorted(Comparator.comparingLong(Status::created).reversed()).toList();</span>
+    }
+
+<span class="fc" id="L258">    public synchronized Status status(String owner, UUID id) { return owned(owner, id).view(); }</span>
+
+    public synchronized Path original(String owner, UUID id) {
+<span class="fc" id="L261">        Job job = owned(owner, id);</span>
+<span class="fc bfc" id="L262" title="All 2 branches covered.">        if (!&quot;VERIFIED&quot;.equals(job.state)) throw problem(CONFLICT, &quot;ORIGINAL_UNAVAILABLE&quot;);</span>
+<span class="fc" id="L263">        Path object = store.object(job.sha256);</span>
+        try {
+<span class="pc bpc" id="L265" title="2 of 4 branches missed.">            if (Files.isRegularFile(object, NOFOLLOW_LINKS) &amp;&amp; Files.size(object) == job.bytes) return object;</span>
+<span class="nc" id="L266">        } catch (IOException ignored) { }</span>
+<span class="nc" id="L267">        throw problem(SERVICE_UNAVAILABLE, &quot;ORIGINAL_UNAVAILABLE&quot;);</span>
+    }
+
+    private Job owned(String user, UUID id) {
+<span class="fc" id="L271">        ready();</span>
+<span class="fc" id="L272">        Job job = jobs.get(id);</span>
+<span class="pc bpc" id="L273" title="1 of 4 branches missed.">        if (job == null || !job.owner.equals(user)) throw missing();</span>
+<span class="fc" id="L274">        return job;</span>
+    }
+
+    private &lt;T&gt; T camera(String id, Function&lt;OriginalMediaProvider, T&gt; operation) {
+<span class="fc" id="L278">        Thread caller = Thread.currentThread();</span>
+<span class="fc" id="L279">        synchronized (this) {</span>
+<span class="pc bpc" id="L280" title="1 of 2 branches missed.">            if (stopping) throw problem(SERVICE_UNAVAILABLE, &quot;SHUTDOWN&quot;);</span>
+<span class="pc bpc" id="L281" title="1 of 2 branches missed.">            if (cameraUsers.size() &gt;= 4) throw problem(TOO_MANY_REQUESTS, &quot;CAMERA_BUSY&quot;);</span>
+<span class="fc" id="L282">            cameraUsers.add(caller);</span>
+<span class="fc" id="L283">        }</span>
+        try {
+<span class="fc" id="L285">            return control.withBackend(id, backend -&gt; {</span>
+<span class="pc bpc" id="L286" title="1 of 2 branches missed.">                if (!(backend instanceof OriginalMediaProvider provider)) throw new UnsupportedOperationException();</span>
+<span class="fc" id="L287">                return operation.apply(provider);</span>
+            });
+<span class="nc" id="L289">        } catch (UnsupportedOperationException e) {</span>
+<span class="nc" id="L290">            throw problem(UNPROCESSABLE_ENTITY, &quot;MEDIA_UNSUPPORTED&quot;);</span>
+<span class="nc" id="L291">        } catch (CameraOperationException e) {</span>
+<span class="nc bnc" id="L292" title="All 5 branches missed.">            throw switch (e.reason()) {</span>
+<span class="nc" id="L293">                case ENDPOINT_NOT_FOUND, METHOD_NOT_ALLOWED -&gt; problem(UNPROCESSABLE_ENTITY, &quot;MEDIA_UNSUPPORTED&quot;);</span>
+<span class="nc" id="L294">                case DEVICE_BUSY -&gt; problem(CONFLICT, &quot;CAMERA_BUSY&quot;);</span>
+<span class="nc" id="L295">                case CANCELLED -&gt; problem(CONFLICT, &quot;INTERRUPTED&quot;);</span>
+<span class="nc" id="L296">                case TIMEOUT -&gt; problem(GATEWAY_TIMEOUT, &quot;TRANSFER_TIMEOUT&quot;);</span>
+<span class="nc" id="L297">                default -&gt; problem(BAD_GATEWAY, &quot;CAMERA_UNAVAILABLE&quot;);</span>
+            };
+<span class="nc" id="L299">        } catch (CameraSessionConflictException e) {</span>
+<span class="nc" id="L300">            throw problem(CONFLICT, &quot;CAMERA_BUSY&quot;);</span>
+<span class="fc" id="L301">        } catch (ImportProblem e) {</span>
+<span class="fc" id="L302">            throw e;</span>
+<span class="fc" id="L303">        } catch (RuntimeException e) {</span>
+<span class="fc" id="L304">            throw problem(BAD_GATEWAY, &quot;CAMERA_UNAVAILABLE&quot;);</span>
+        } finally {
+<span class="fc" id="L306">            synchronized (this) { cameraUsers.remove(caller); }</span>
+        }
+    }
+
+    private void transfer(Job job) {
+<span class="fc" id="L311">        synchronized (this) {</span>
+<span class="pc bpc" id="L312" title="3 of 6 branches missed.">            if (job.cancel || stopping || !&quot;QUEUED&quot;.equals(job.state)) return;</span>
+<span class="fc" id="L313">            job.state = &quot;TRANSFERRING&quot;;</span>
+<span class="fc" id="L314">            job.runner = Thread.currentThread();</span>
+<span class="fc" id="L315">        }</span>
+<span class="fc" id="L316">        Path stage = store.stage(job.id);</span>
+        try {
+<span class="fc" id="L318">            String hash = camera(job.camera, device -&gt; download(job, device, stage));</span>
+<span class="fc" id="L319">            synchronized (this) {</span>
+<span class="fc" id="L320">                checkRunning(job);</span>
+<span class="fc" id="L321">                job.sha256 = hash;</span>
+<span class="fc" id="L322">                job.state = &quot;PUBLISHING&quot;;</span>
+<span class="fc" id="L323">                save(job);</span>
+<span class="fc" id="L324">            }</span>
+<span class="fc" id="L325">            boolean duplicate = OriginalStore.publish(stage, store.object(hash), job.bytes, hash);</span>
+<span class="fc" id="L326">            synchronized (this) {</span>
+<span class="fc" id="L327">                job.duplicate = duplicate;</span>
+<span class="fc" id="L328">                job.state = &quot;VERIFIED&quot;;</span>
+<span class="pc bpc" id="L329" title="1 of 2 branches missed.">                job.backup = backupRoot == null ? &quot;DISABLED&quot; : &quot;PENDING&quot;;</span>
+<span class="fc" id="L330">                save(job);</span>
+<span class="fc" id="L331">            }</span>
+<span class="pc bpc" id="L332" title="1 of 2 branches missed.">            if (backupRoot != null) backup(job);</span>
+<span class="fc" id="L333">        } catch (IOException | RuntimeException e) {</span>
+<span class="fc" id="L334">            synchronized (this) {</span>
+<span class="pc bpc" id="L335" title="1 of 4 branches missed.">                if (!job.cancel &amp;&amp; !&quot;VERIFIED&quot;.equals(job.state)) {</span>
+<span class="fc" id="L336">                    job.state = &quot;FAILED&quot;;</span>
+<span class="pc bpc" id="L337" title="2 of 4 branches missed.">                    job.error = stopping ? &quot;INTERRUPTED&quot; : e instanceof ImportProblem p ? p.getMessage() : &quot;STORAGE&quot;;</span>
+<span class="fc" id="L338">                    save(job);</span>
+                }
+<span class="fc" id="L340">            }</span>
+        } finally {
+<span class="fc" id="L342">            Thread.interrupted();</span>
+<span class="pc" id="L343">            try { Files.deleteIfExists(stage); } catch (IOException ignored) { }</span>
+<span class="fc" id="L344">            synchronized (this) { job.runner = null; }</span>
+        }
+<span class="fc" id="L346">    }</span>
+
+    private String download(Job job, OriginalMediaProvider device, Path stage) {
+<span class="fc" id="L349">        checkRunning(job);</span>
+<span class="fc bfc" id="L350" title="All 2 branches covered.">        if (!Objects.equals(job.source, device.originalSourceIdentity())) throw problem(CONFLICT, &quot;SOURCE_CHANGED&quot;);</span>
+<span class="fc" id="L351">        Item inspected = device.inspectOriginal(job.item);</span>
+<span class="pc bpc" id="L352" title="3 of 6 branches missed.">        if (!valid(inspected) || !sameSource(job.item, inspected) || inspected.size() == null</span>
+<span class="pc bpc" id="L353" title="2 of 4 branches missed.">                || inspected.size() &lt; 1 || inspected.size() &gt; MAX_BYTES) throw integrity();</span>
+<span class="fc" id="L354">        synchronized (this) {</span>
+<span class="fc" id="L355">            checkRunning(job);</span>
+<span class="fc" id="L356">            job.item = inspected;</span>
+<span class="fc" id="L357">            job.total = inspected.size();</span>
+<span class="fc" id="L358">            save(job);</span>
+<span class="fc" id="L359">        }</span>
+<span class="fc" id="L360">        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);</span>
+        try {
+            String primaryHash;
+<span class="fc" id="L363">            Files.deleteIfExists(stage);</span>
+<span class="fc" id="L364">            try (FileChannel out = FileChannel.open(stage, CREATE_NEW, WRITE, NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L365">                primaryHash = readCameraObject(job, device, inspected, Channels.newOutputStream(out), deadline, true);</span>
+<span class="fc" id="L366">                out.force(true);</span>
+            }
+            // These transports have no strong object validator. A second read detects replacement
+            // under the same key, timestamp and size, including a change between range requests.
+<span class="fc" id="L370">            String sourceHash = readCameraObject(job, device, inspected, OutputStream.nullOutputStream(), deadline, false);</span>
+<span class="fc bfc" id="L371" title="All 2 branches covered.">            if (!primaryHash.equals(sourceHash)) throw integrity();</span>
+<span class="pc bpc" id="L372" title="1 of 2 branches missed.">            if (!inspected.equals(device.inspectOriginal(inspected))) throw integrity();</span>
+<span class="pc bpc" id="L373" title="1 of 2 branches missed.">            if (CapturedImageFormat.isCr3(inspected.name())) {</span>
+<span class="fc" id="L374">                try (var in = Files.newInputStream(stage, READ, NOFOLLOW_LINKS)) {</span>
+<span class="fc bfc" id="L375" title="All 2 branches covered.">                    if (!CapturedImageFormat.hasCr3Header(in.readNBytes(12))) throw integrity();</span>
+                }
+            }
+<span class="fc" id="L378">            return primaryHash;</span>
+<span class="nc" id="L379">        } catch (IOException e) {</span>
+<span class="nc" id="L380">            throw problem(INSUFFICIENT_STORAGE, &quot;STORAGE&quot;);</span>
+        }
+    }
+
+    private String readCameraObject(Job job, OriginalMediaProvider device, Item item, OutputStream output,
+            long deadline, boolean reportProgress) throws IOException {
+<span class="fc" id="L386">        var digest = OriginalStore.digest();</span>
+<span class="fc" id="L387">        long offset = 0;</span>
+<span class="pc bpc" id="L388" title="1 of 2 branches missed.">        for (int i = 0; i &lt; 8192; i++) {</span>
+<span class="fc" id="L389">            checkRunning(job);</span>
+<span class="pc bpc" id="L390" title="1 of 2 branches missed.">            if (System.nanoTime() &gt;= deadline) throw problem(GATEWAY_TIMEOUT, &quot;TRANSFER_TIMEOUT&quot;);</span>
+<span class="fc" id="L391">            var chunk = device.readOriginal(item, offset, CHUNK);</span>
+<span class="fc" id="L392">            byte[] data = chunk.bytes();</span>
+<span class="pc bpc" id="L393" title="4 of 8 branches missed.">            if (chunk.offset() != offset || data == null || data.length &lt; 1 || data.length &gt; CHUNK</span>
+<span class="pc bpc" id="L394" title="2 of 4 branches missed.">                    || chunk.total() != null &amp;&amp; !item.size().equals(chunk.total())</span>
+<span class="pc bpc" id="L395" title="1 of 2 branches missed.">                    || offset + data.length &gt; item.size()</span>
+<span class="pc bpc" id="L396" title="1 of 4 branches missed.">                    || chunk.complete() != (offset + data.length == item.size())) throw integrity();</span>
+<span class="fc" id="L397">            output.write(data);</span>
+<span class="fc" id="L398">            digest.update(data);</span>
+<span class="fc" id="L399">            offset += data.length;</span>
+<span class="fc bfc" id="L400" title="All 2 branches covered.">            if (reportProgress) {</span>
+<span class="fc" id="L401">                synchronized (this) { job.bytes = offset; }</span>
+            }
+<span class="fc bfc" id="L403" title="All 2 branches covered.">            if (chunk.complete()) return HexFormat.of().formatHex(digest.digest());</span>
+        }
+<span class="nc" id="L405">        throw integrity();</span>
+    }
+
+    private static boolean sameSource(Item listed, Item inspected) {
+<span class="pc bpc" id="L409" title="2 of 4 branches missed.">        return listed.key().equals(inspected.key()) &amp;&amp; listed.name().equals(inspected.name())</span>
+<span class="pc bpc" id="L410" title="2 of 4 branches missed.">                &amp;&amp; listed.card().equals(inspected.card()) &amp;&amp; listed.folder().equals(inspected.folder())</span>
+<span class="pc bpc" id="L411" title="2 of 4 branches missed.">                &amp;&amp; (listed.size() == null || listed.size().equals(inspected.size()))</span>
+<span class="pc bpc" id="L412" title="3 of 6 branches missed.">                &amp;&amp; (listed.revision() == null || listed.revision().isEmpty() || listed.revision().equals(inspected.revision()));</span>
+    }
+
+    private synchronized void checkRunning(Job job) {
+<span class="pc bpc" id="L416" title="2 of 6 branches missed.">        if (job.cancel || stopping || Thread.currentThread().isInterrupted()) throw problem(CONFLICT, &quot;INTERRUPTED&quot;);</span>
+<span class="fc" id="L417">    }</span>
+
+    private void backup(Job job) {
+<span class="fc" id="L420">        boolean verified = false;</span>
+        try {
+<span class="fc" id="L422">            store.backup(job.id, job.sha256, job.bytes);</span>
+<span class="fc" id="L423">            verified = true;</span>
+<span class="fc" id="L424">        } catch (IOException | RuntimeException ignored) {</span>
+            // Backend paths and exception details stay private. Primary state is independent.
+<span class="fc" id="L426">        }</span>
+<span class="fc" id="L427">        synchronized (this) {</span>
+<span class="fc bfc" id="L428" title="All 2 branches covered.">            job.backup = verified ? &quot;VERIFIED&quot; : &quot;FAILED&quot;;</span>
+<span class="fc" id="L429">            save(job);</span>
+<span class="fc" id="L430">        }</span>
+<span class="fc" id="L431">    }</span>
+
+    private void save(Job job) {
+        // Cancellation and shutdown interrupt the worker under this monitor. Once the state
+        // transition is chosen, a pending transport interruption must not abort its journal write.
+<span class="fc" id="L436">        boolean interrupted = Thread.interrupted();</span>
+        try {
+<span class="fc" id="L438">            store.save(job);</span>
+<span class="nc" id="L439">        } catch (IOException e) {</span>
+<span class="nc" id="L440">            journalFailed = true;</span>
+<span class="nc" id="L441">            throw problem(SERVICE_UNAVAILABLE, &quot;STORE_UNAVAILABLE&quot;);</span>
+        } finally {
+<span class="pc bpc" id="L443" title="1 of 2 branches missed.">            if (interrupted) Thread.currentThread().interrupt();</span>
+        }
+<span class="fc" id="L445">    }</span>
+
+    static ImportProblem problem(org.springframework.http.HttpStatus status, String code) {
+<span class="fc" id="L448">        return new ImportProblem(status, code);</span>
+    }
+<span class="fc" id="L450">    private static ImportProblem missing() { return problem(NOT_FOUND, &quot;NOT_FOUND&quot;); }</span>
+<span class="fc" id="L451">    private static ImportProblem integrity() { return problem(CONFLICT, &quot;INTEGRITY&quot;); }</span>
+
+    public synchronized void requestCameraShutdown() {
+<span class="fc" id="L454">        stopping = true;</span>
+<span class="fc" id="L455">        cameraUsers.forEach(Thread::interrupt);</span>
+<span class="fc" id="L456">        executor.shutdownNow();</span>
+<span class="fc" id="L457">    }</span>
+<span class="fc" id="L458">    public synchronized int activeCameraExecutions() { return cameraUsers.size(); }</span>
+
+    @PreDestroy @Override public void close() throws IOException {
+<span class="fc" id="L461">        requestCameraShutdown();</span>
+        try {
+<span class="pc bpc" id="L463" title="1 of 2 branches missed.">            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) throw new IOException(&quot;Import worker still active&quot;);</span>
+<span class="nc" id="L464">        } catch (InterruptedException e) {</span>
+<span class="nc" id="L465">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L466">            throw new IOException(&quot;Interrupted during import shutdown&quot;, e);</span>
+<span class="fc" id="L467">        }</span>
+<span class="fc bfc" id="L468" title="All 2 branches covered.">        synchronized (this) { if (store != null) store.close(); }</span>
+<span class="fc" id="L469">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

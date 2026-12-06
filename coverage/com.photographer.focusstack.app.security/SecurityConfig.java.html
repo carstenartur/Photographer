@@ -45,8 +45,8 @@ import org.springframework.web.util.WebUtils;
     public SecurityFilterChain crossOriginSocketSecurity(HttpSecurity http) throws Exception {
 <span class="fc" id="L46">        var plainSocket = PathPatternRequestMatcher.pathPattern(RealtimeApiPaths.PLAIN_ENDPOINT);</span>
         // A client on another origin must supply its own credentials on the upgrade.
-<span class="pc bpc" id="L48" title="1 of 2 branches missed.">        return http.securityMatcher(request -&gt; plainSocket.matches(request)</span>
-<span class="pc bnc" id="L49" title="All 2 branches missed.">                        &amp;&amp; !WebUtils.isSameOrigin(new ServletServerHttpRequest(request)))</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">        return http.securityMatcher(request -&gt; plainSocket.matches(request)</span>
+<span class="pc bpc" id="L49" title="1 of 2 branches missed.">                        &amp;&amp; !WebUtils.isSameOrigin(new ServletServerHttpRequest(request)))</span>
 <span class="fc" id="L50">                .sessionManagement(session -&gt; session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))</span>
 <span class="fc" id="L51">                .authorizeHttpRequests(requests -&gt; requests.anyRequest().authenticated())</span>
 <span class="fc" id="L52">                .httpBasic(Customizer.withDefaults())</span>

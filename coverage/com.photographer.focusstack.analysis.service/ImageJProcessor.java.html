@@ -133,44 +133,65 @@ public class ImageJProcessor {
 <span class="nc" id="L133">            return new SharpnessMap(0, 0, blockSize, new double[0][0], 0.0);</span>
         }
 
-<span class="fc" id="L136">        int imgWidth = bp.getWidth();</span>
-<span class="fc" id="L137">        int imgHeight = bp.getHeight();</span>
+<span class="fc" id="L136">        return createSharpnessMap(bp, blockSize);</span>
+    }
 
-<span class="fc" id="L139">        int blocksX = (imgWidth + blockSize - 1) / blockSize;</span>
-<span class="fc" id="L140">        int blocksY = (imgHeight + blockSize - 1) / blockSize;</span>
-<span class="fc" id="L141">        double[][] scores = new double[blocksY][blocksX];</span>
-<span class="fc" id="L142">        double totalScore = 0.0;</span>
-<span class="fc" id="L143">        int blockCount = 0;</span>
+    /** Full decoded coordinate system for star registration. */
+    public BufferedImage registrationImage(byte[] bytes) {
+<span class="fc" id="L141">        ByteProcessor bp = readMeasurementFrame(bytes);</span>
+<span class="pc bpc" id="L142" title="1 of 2 branches missed.">        if (bp == null) throw new IllegalArgumentException(&quot;Unable to decode an astronomical exposure&quot;);</span>
+<span class="fc" id="L143">        return bp.getBufferedImage();</span>
+    }
 
-<span class="fc bfc" id="L145" title="All 2 branches covered.">        for (int by = 0; by &lt; blocksY; by++) {</span>
-<span class="fc bfc" id="L146" title="All 2 branches covered.">            for (int bx = 0; bx &lt; blocksX; bx++) {</span>
-<span class="fc" id="L147">                int x = bx * blockSize;</span>
-<span class="fc" id="L148">                int y = by * blockSize;</span>
-<span class="fc" id="L149">                int w = Math.min(blockSize, imgWidth - x);</span>
-<span class="fc" id="L150">                int h = Math.min(blockSize, imgHeight - y);</span>
+    /** Keeps actual decoded dimensions to reject unequal registered images sharing the same tile count. */
+    public FocusStackCoverage.FrameMap coverageMap(byte[] bytes, int blockSize) {
+<span class="pc bpc" id="L148" title="2 of 4 branches missed.">        if (blockSize &lt; 16 || blockSize &gt; 1024) throw new IllegalArgumentException(&quot;blockSize must be in 16..1024&quot;);</span>
+<span class="fc" id="L149">        ByteProcessor bp = readMeasurementFrame(bytes);</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (bp == null) throw new IllegalArgumentException(&quot;Unable to decode a focus-stack frame&quot;);</span>
+<span class="fc" id="L151">        long cells = (long) Math.ceilDiv(bp.getWidth(), blockSize) * Math.ceilDiv(bp.getHeight(), blockSize);</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        if (cells &gt; FocusStackCoverage.MAX_TILES) throw new IllegalArgumentException(&quot;Increase blockSize or crop the ROI&quot;);</span>
+<span class="fc" id="L153">        return new FocusStackCoverage.FrameMap(bp.getWidth(), bp.getHeight(), createSharpnessMap(bp, blockSize));</span>
+    }
 
-<span class="pc bpc" id="L152" title="2 of 4 branches missed.">                if (w &lt; 3 || h &lt; 3) {</span>
-<span class="nc" id="L153">                    scores[by][bx] = 0.0;</span>
-<span class="nc" id="L154">                    continue;</span>
+    private SharpnessMap createSharpnessMap(ByteProcessor bp, int blockSize) {
+<span class="fc" id="L157">        int imgWidth = bp.getWidth();</span>
+<span class="fc" id="L158">        int imgHeight = bp.getHeight();</span>
+
+<span class="fc" id="L160">        int blocksX = Math.ceilDiv(imgWidth, blockSize);</span>
+<span class="fc" id="L161">        int blocksY = Math.ceilDiv(imgHeight, blockSize);</span>
+<span class="fc" id="L162">        double[][] scores = new double[blocksY][blocksX];</span>
+<span class="fc" id="L163">        double totalScore = 0.0;</span>
+<span class="fc" id="L164">        int blockCount = 0;</span>
+
+<span class="fc bfc" id="L166" title="All 2 branches covered.">        for (int by = 0; by &lt; blocksY; by++) {</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">            for (int bx = 0; bx &lt; blocksX; bx++) {</span>
+<span class="fc" id="L168">                int x = bx * blockSize;</span>
+<span class="fc" id="L169">                int y = by * blockSize;</span>
+<span class="fc" id="L170">                int w = Math.min(blockSize, imgWidth - x);</span>
+<span class="fc" id="L171">                int h = Math.min(blockSize, imgHeight - y);</span>
+
+<span class="pc bpc" id="L173" title="2 of 4 branches missed.">                if (w &lt; 3 || h &lt; 3) {</span>
+<span class="nc" id="L174">                    scores[by][bx] = 0.0;</span>
+<span class="nc" id="L175">                    continue;</span>
                 }
 
-<span class="fc" id="L157">                bp.setRoi(x, y, w, h);</span>
-<span class="fc" id="L158">                ImageProcessor cropped = bp.crop();</span>
-<span class="fc" id="L159">                FloatProcessor block = cropped.convertToFloatProcessor();</span>
-<span class="fc" id="L160">                block.convolve(LAPLACIAN_KERNEL, 3, 3);</span>
+<span class="fc" id="L178">                bp.setRoi(x, y, w, h);</span>
+<span class="fc" id="L179">                ImageProcessor cropped = bp.crop();</span>
+<span class="fc" id="L180">                FloatProcessor block = cropped.convertToFloatProcessor();</span>
+<span class="fc" id="L181">                block.convolve(LAPLACIAN_KERNEL, 3, 3);</span>
 
-<span class="fc" id="L162">                ImageStatistics stats = block.getStatistics();</span>
-<span class="fc" id="L163">                double variance = stats.stdDev * stats.stdDev;</span>
-<span class="fc" id="L164">                double blockScore = Math.min(1.0, variance / MAX_LAPLACIAN_VARIANCE);</span>
+<span class="fc" id="L183">                ImageStatistics stats = block.getStatistics();</span>
+<span class="fc" id="L184">                double variance = stats.stdDev * stats.stdDev;</span>
+<span class="fc" id="L185">                double blockScore = Math.min(1.0, variance / MAX_LAPLACIAN_VARIANCE);</span>
 
-<span class="fc" id="L166">                scores[by][bx] = blockScore;</span>
-<span class="fc" id="L167">                totalScore += blockScore;</span>
-<span class="fc" id="L168">                blockCount++;</span>
+<span class="fc" id="L187">                scores[by][bx] = blockScore;</span>
+<span class="fc" id="L188">                totalScore += blockScore;</span>
+<span class="fc" id="L189">                blockCount++;</span>
             }
         }
 
-<span class="pc bpc" id="L172" title="1 of 2 branches missed.">        double overallScore = blockCount &gt; 0 ? totalScore / blockCount : 0.0;</span>
-<span class="fc" id="L173">        return new SharpnessMap(blocksX, blocksY, blockSize, scores, overallScore);</span>
+<span class="pc bpc" id="L193" title="1 of 2 branches missed.">        double overallScore = blockCount &gt; 0 ? totalScore / blockCount : 0.0;</span>
+<span class="fc" id="L194">        return new SharpnessMap(blocksX, blocksY, blockSize, scores, overallScore);</span>
     }
 
     /**
@@ -182,22 +203,22 @@ public class ImageJProcessor {
      * @return true if the data appears to be a JPEG, PNG, BMP, or CR3 image
      */
     public boolean isImageFile(byte[] data) {
-<span class="pc bpc" id="L185" title="1 of 4 branches missed.">        if (data == null || data.length &lt; 4) {</span>
-<span class="fc" id="L186">            return false;</span>
+<span class="pc bpc" id="L206" title="1 of 4 branches missed.">        if (data == null || data.length &lt; 4) {</span>
+<span class="fc" id="L207">            return false;</span>
         }
         // JPEG: FF D8 FF
-<span class="pc bpc" id="L189" title="1 of 6 branches missed.">        if ((data[0] &amp; 0xFF) == 0xFF &amp;&amp; (data[1] &amp; 0xFF) == 0xD8 &amp;&amp; (data[2] &amp; 0xFF) == 0xFF) {</span>
-<span class="fc" id="L190">            return true;</span>
+<span class="pc bpc" id="L210" title="1 of 6 branches missed.">        if ((data[0] &amp; 0xFF) == 0xFF &amp;&amp; (data[1] &amp; 0xFF) == 0xD8 &amp;&amp; (data[2] &amp; 0xFF) == 0xFF) {</span>
+<span class="fc" id="L211">            return true;</span>
         }
         // PNG: 89 50 4E 47
-<span class="pc bpc" id="L193" title="3 of 8 branches missed.">        if ((data[0] &amp; 0xFF) == 0x89 &amp;&amp; data[1] == 0x50 &amp;&amp; data[2] == 0x4E &amp;&amp; data[3] == 0x47) {</span>
-<span class="fc" id="L194">            return true;</span>
+<span class="pc bpc" id="L214" title="3 of 8 branches missed.">        if ((data[0] &amp; 0xFF) == 0x89 &amp;&amp; data[1] == 0x50 &amp;&amp; data[2] == 0x4E &amp;&amp; data[3] == 0x47) {</span>
+<span class="fc" id="L215">            return true;</span>
         }
         // BMP: 42 4D
-<span class="pc bpc" id="L197" title="3 of 4 branches missed.">        if (data[0] == 0x42 &amp;&amp; data[1] == 0x4D) {</span>
-<span class="nc" id="L198">            return true;</span>
+<span class="pc bpc" id="L218" title="3 of 4 branches missed.">        if (data[0] == 0x42 &amp;&amp; data[1] == 0x4D) {</span>
+<span class="nc" id="L219">            return true;</span>
         }
-<span class="fc" id="L200">        return CapturedImageFormat.hasCr3Header(data);</span>
+<span class="fc" id="L221">        return CapturedImageFormat.hasCr3Header(data);</span>
     }
 
     /**
@@ -217,98 +238,98 @@ public class ImageJProcessor {
     public MotionDetector.MotionResult detectStructuralMotion(byte[] currentImageBytes,
                                                                byte[] previousImageBytes,
                                                                double threshold) {
-<span class="nc" id="L220">        return detectDecodedStructuralMotion(readAsByteProcessor(currentImageBytes),</span>
-<span class="nc" id="L221">                readAsByteProcessor(previousImageBytes), threshold);</span>
+<span class="nc" id="L241">        return detectDecodedStructuralMotion(readAsByteProcessor(currentImageBytes),</span>
+<span class="nc" id="L242">                readAsByteProcessor(previousImageBytes), threshold);</span>
     }
 
     MotionDetector.MotionResult detectDecodedStructuralMotion(
             ByteProcessor current, ByteProcessor previous, double threshold) {
-<span class="nc bnc" id="L226" title="All 4 branches missed.">        if (current == null || previous == null) {</span>
-<span class="nc" id="L227">            return new MotionDetector.MotionResult(0.0, false, threshold);</span>
+<span class="nc bnc" id="L247" title="All 4 branches missed.">        if (current == null || previous == null) {</span>
+<span class="nc" id="L248">            return new MotionDetector.MotionResult(0.0, false, threshold);</span>
         }
 
-<span class="nc" id="L230">        int width = Math.min(current.getWidth(), previous.getWidth());</span>
-<span class="nc" id="L231">        int height = Math.min(current.getHeight(), previous.getHeight());</span>
+<span class="nc" id="L251">        int width = Math.min(current.getWidth(), previous.getWidth());</span>
+<span class="nc" id="L252">        int height = Math.min(current.getHeight(), previous.getHeight());</span>
 
-<span class="nc bnc" id="L233" title="All 4 branches missed.">        if (width &lt; 3 || height &lt; 3) {</span>
-<span class="nc" id="L234">            return new MotionDetector.MotionResult(0.0, false, threshold);</span>
+<span class="nc bnc" id="L254" title="All 4 branches missed.">        if (width &lt; 3 || height &lt; 3) {</span>
+<span class="nc" id="L255">            return new MotionDetector.MotionResult(0.0, false, threshold);</span>
         }
 
         // Compute Sobel edge magnitude for both frames
-<span class="nc" id="L238">        float[] edgesCurrent = sobelMagnitude(current, width, height);</span>
-<span class="nc" id="L239">        float[] edgesPrevious = sobelMagnitude(previous, width, height);</span>
+<span class="nc" id="L259">        float[] edgesCurrent = sobelMagnitude(current, width, height);</span>
+<span class="nc" id="L260">        float[] edgesPrevious = sobelMagnitude(previous, width, height);</span>
 
         // Normalised cross-correlation of edge maps
-<span class="nc" id="L242">        double similarity = normalizedCrossCorrelation(edgesCurrent, edgesPrevious);</span>
-<span class="nc" id="L243">        double motionScore = Math.max(0.0, 1.0 - similarity);</span>
+<span class="nc" id="L263">        double similarity = normalizedCrossCorrelation(edgesCurrent, edgesPrevious);</span>
+<span class="nc" id="L264">        double motionScore = Math.max(0.0, 1.0 - similarity);</span>
 
-<span class="nc" id="L245">        log.debug(&quot;Structural motion detection: similarity={}, motionScore={}, threshold={}&quot;,</span>
-<span class="nc" id="L246">                String.format(&quot;%.4f&quot;, similarity),</span>
-<span class="nc" id="L247">                String.format(&quot;%.4f&quot;, motionScore),</span>
-<span class="nc" id="L248">                threshold);</span>
+<span class="nc" id="L266">        log.debug(&quot;Structural motion detection: similarity={}, motionScore={}, threshold={}&quot;,</span>
+<span class="nc" id="L267">                String.format(&quot;%.4f&quot;, similarity),</span>
+<span class="nc" id="L268">                String.format(&quot;%.4f&quot;, motionScore),</span>
+<span class="nc" id="L269">                threshold);</span>
 
-<span class="nc bnc" id="L250" title="All 2 branches missed.">        return new MotionDetector.MotionResult(motionScore, motionScore &gt; threshold, threshold);</span>
+<span class="nc bnc" id="L271" title="All 2 branches missed.">        return new MotionDetector.MotionResult(motionScore, motionScore &gt; threshold, threshold);</span>
     }
 
     /** Computes Sobel gradient magnitude for grayscale pixels. */
     private float[] sobelMagnitude(ByteProcessor fp, int width, int height) {
-<span class="nc" id="L255">        int innerW = width - 2;</span>
-<span class="nc" id="L256">        int innerH = height - 2;</span>
-<span class="nc" id="L257">        float[] result = new float[innerW * innerH];</span>
+<span class="nc" id="L276">        int innerW = width - 2;</span>
+<span class="nc" id="L277">        int innerH = height - 2;</span>
+<span class="nc" id="L278">        float[] result = new float[innerW * innerH];</span>
 
-<span class="nc bnc" id="L259" title="All 2 branches missed.">        for (int y = 1; y &lt; height - 1; y++) {</span>
-<span class="nc bnc" id="L260" title="All 2 branches missed.">            for (int x = 1; x &lt; width - 1; x++) {</span>
-<span class="nc" id="L261">                float gx =</span>
-<span class="nc" id="L262">                        -fp.getf(x - 1, y - 1) + fp.getf(x + 1, y - 1)</span>
-<span class="nc" id="L263">                        - 2f * fp.getf(x - 1, y) + 2f * fp.getf(x + 1, y)</span>
-<span class="nc" id="L264">                        - fp.getf(x - 1, y + 1) + fp.getf(x + 1, y + 1);</span>
+<span class="nc bnc" id="L280" title="All 2 branches missed.">        for (int y = 1; y &lt; height - 1; y++) {</span>
+<span class="nc bnc" id="L281" title="All 2 branches missed.">            for (int x = 1; x &lt; width - 1; x++) {</span>
+<span class="nc" id="L282">                float gx =</span>
+<span class="nc" id="L283">                        -fp.getf(x - 1, y - 1) + fp.getf(x + 1, y - 1)</span>
+<span class="nc" id="L284">                        - 2f * fp.getf(x - 1, y) + 2f * fp.getf(x + 1, y)</span>
+<span class="nc" id="L285">                        - fp.getf(x - 1, y + 1) + fp.getf(x + 1, y + 1);</span>
 
-<span class="nc" id="L266">                float gy =</span>
-<span class="nc" id="L267">                        -fp.getf(x - 1, y - 1) - 2f * fp.getf(x, y - 1) - fp.getf(x + 1, y - 1)</span>
-<span class="nc" id="L268">                        + fp.getf(x - 1, y + 1) + 2f * fp.getf(x, y + 1) + fp.getf(x + 1, y + 1);</span>
+<span class="nc" id="L287">                float gy =</span>
+<span class="nc" id="L288">                        -fp.getf(x - 1, y - 1) - 2f * fp.getf(x, y - 1) - fp.getf(x + 1, y - 1)</span>
+<span class="nc" id="L289">                        + fp.getf(x - 1, y + 1) + 2f * fp.getf(x, y + 1) + fp.getf(x + 1, y + 1);</span>
 
-<span class="nc" id="L270">                result[(y - 1) * innerW + (x - 1)] = (float) Math.sqrt(gx * gx + gy * gy);</span>
+<span class="nc" id="L291">                result[(y - 1) * innerW + (x - 1)] = (float) Math.sqrt(gx * gx + gy * gy);</span>
             }
         }
-<span class="nc" id="L273">        return result;</span>
+<span class="nc" id="L294">        return result;</span>
     }
 
     /** Normalised cross-correlation of two float arrays. Returns [0, 1]. */
     private double normalizedCrossCorrelation(float[] a, float[] b) {
-<span class="nc bnc" id="L278" title="All 4 branches missed.">        if (a.length != b.length || a.length == 0) return 0.0;</span>
+<span class="nc bnc" id="L299" title="All 4 branches missed.">        if (a.length != b.length || a.length == 0) return 0.0;</span>
 
-<span class="nc" id="L280">        double meanA = 0, meanB = 0;</span>
-<span class="nc bnc" id="L281" title="All 2 branches missed.">        for (int i = 0; i &lt; a.length; i++) {</span>
-<span class="nc" id="L282">            meanA += a[i];</span>
-<span class="nc" id="L283">            meanB += b[i];</span>
+<span class="nc" id="L301">        double meanA = 0, meanB = 0;</span>
+<span class="nc bnc" id="L302" title="All 2 branches missed.">        for (int i = 0; i &lt; a.length; i++) {</span>
+<span class="nc" id="L303">            meanA += a[i];</span>
+<span class="nc" id="L304">            meanB += b[i];</span>
         }
-<span class="nc" id="L285">        meanA /= a.length;</span>
-<span class="nc" id="L286">        meanB /= b.length;</span>
+<span class="nc" id="L306">        meanA /= a.length;</span>
+<span class="nc" id="L307">        meanB /= b.length;</span>
 
-<span class="nc" id="L288">        double sumAB = 0, sumAA = 0, sumBB = 0;</span>
-<span class="nc bnc" id="L289" title="All 2 branches missed.">        for (int i = 0; i &lt; a.length; i++) {</span>
-<span class="nc" id="L290">            double da = a[i] - meanA;</span>
-<span class="nc" id="L291">            double db = b[i] - meanB;</span>
-<span class="nc" id="L292">            sumAB += da * db;</span>
-<span class="nc" id="L293">            sumAA += da * da;</span>
-<span class="nc" id="L294">            sumBB += db * db;</span>
+<span class="nc" id="L309">        double sumAB = 0, sumAA = 0, sumBB = 0;</span>
+<span class="nc bnc" id="L310" title="All 2 branches missed.">        for (int i = 0; i &lt; a.length; i++) {</span>
+<span class="nc" id="L311">            double da = a[i] - meanA;</span>
+<span class="nc" id="L312">            double db = b[i] - meanB;</span>
+<span class="nc" id="L313">            sumAB += da * db;</span>
+<span class="nc" id="L314">            sumAA += da * da;</span>
+<span class="nc" id="L315">            sumBB += db * db;</span>
         }
 
-<span class="nc" id="L297">        double denom = Math.sqrt(sumAA * sumBB);</span>
-<span class="nc bnc" id="L298" title="All 2 branches missed.">        if (denom &lt; 1e-10) return 1.0; // both constant → identical</span>
-<span class="nc" id="L299">        double ncc = sumAB / denom;</span>
-<span class="nc" id="L300">        return Math.max(0.0, Math.min(1.0, ncc));</span>
+<span class="nc" id="L318">        double denom = Math.sqrt(sumAA * sumBB);</span>
+<span class="nc bnc" id="L319" title="All 2 branches missed.">        if (denom &lt; 1e-10) return 1.0; // both constant → identical</span>
+<span class="nc" id="L320">        double ncc = sumAB / denom;</span>
+<span class="nc" id="L321">        return Math.max(0.0, Math.min(1.0, ncc));</span>
     }
 
     /**
      * Returns the ImageJ version string for health checks.
      */
     public String getVersion() {
-<span class="fc" id="L307">        return IJ.getVersion();</span>
+<span class="fc" id="L328">        return IJ.getVersion();</span>
     }
 
     ByteProcessor readForStacking(byte[] imageFileBytes) {
-<span class="nc" id="L311">        return readAsByteProcessor(imageFileBytes, STACK_ANALYSIS_MAX_EDGE);</span>
+<span class="nc" id="L332">        return readAsByteProcessor(imageFileBytes, STACK_ANALYSIS_MAX_EDGE);</span>
     }
 
     /**
@@ -320,77 +341,86 @@ public class ImageJProcessor {
      * so we must convert non-grayscale images before wrapping them.
      */
     private ByteProcessor readAsByteProcessor(byte[] imageFileBytes) {
-<span class="fc" id="L323">        return readAsByteProcessor(imageFileBytes, Integer.MAX_VALUE);</span>
+<span class="fc" id="L344">        return readAsByteProcessor(imageFileBytes, Integer.MAX_VALUE);</span>
     }
 
     private ByteProcessor readAsByteProcessor(byte[] imageFileBytes, int maxEdge) {
-<span class="fc bfc" id="L327" title="All 4 branches covered.">        if (imageFileBytes == null || imageFileBytes.length == 0) {</span>
-<span class="fc" id="L328">            return null;</span>
+<span class="fc bfc" id="L348" title="All 4 branches covered.">        if (imageFileBytes == null || imageFileBytes.length == 0) {</span>
+<span class="fc" id="L349">            return null;</span>
         }
         try {
-<span class="fc bfc" id="L331" title="All 2 branches covered.">            if (CapturedImageFormat.hasCr3Header(imageFileBytes)) {</span>
-<span class="fc" id="L332">                return readCr3(imageFileBytes, maxEdge);</span>
+<span class="fc bfc" id="L352" title="All 2 branches covered.">            if (CapturedImageFormat.hasCr3Header(imageFileBytes)) {</span>
+<span class="fc" id="L353">                return readCr3(imageFileBytes, maxEdge, true);</span>
             }
-<span class="fc" id="L334">            BufferedImage bi = ImageIO.read(new ByteArrayInputStream(imageFileBytes));</span>
-<span class="fc bfc" id="L335" title="All 2 branches covered.">            if (bi == null) {</span>
-<span class="fc" id="L336">                log.warn(&quot;Could not decode image from {} bytes&quot;, imageFileBytes.length);</span>
-<span class="fc" id="L337">                return null;</span>
+<span class="fc" id="L355">            BufferedImage bi = ImageIO.read(new ByteArrayInputStream(imageFileBytes));</span>
+<span class="fc bfc" id="L356" title="All 2 branches covered.">            if (bi == null) {</span>
+<span class="fc" id="L357">                log.warn(&quot;Could not decode image from {} bytes&quot;, imageFileBytes.length);</span>
+<span class="fc" id="L358">                return null;</span>
             }
-<span class="fc" id="L339">            return toGrayscale(bi, maxEdge);</span>
-<span class="fc" id="L340">        } catch (Cr3Exception | IOException e) {</span>
-<span class="fc" id="L341">            log.warn(&quot;Could not read image: {}&quot;, e.getMessage());</span>
-<span class="fc" id="L342">            return null;</span>
+<span class="fc" id="L360">            return toGrayscale(bi, maxEdge);</span>
+<span class="fc" id="L361">        } catch (Cr3Exception | IOException e) {</span>
+<span class="fc" id="L362">            log.warn(&quot;Could not read image: {}&quot;, e.getMessage());</span>
+<span class="fc" id="L363">            return null;</span>
         }
     }
 
-    private ByteProcessor readCr3(byte[] imageFileBytes, int maxEdge) throws Cr3Exception, IOException {
-<span class="fc" id="L347">        try (MemoryCacheImageInputStream iis =</span>
-                     new MemoryCacheImageInputStream(new ByteArrayInputStream(imageFileBytes))) {
-<span class="fc" id="L349">            Cr3Decoder decoder = new Cr3Decoder();</span>
-<span class="fc" id="L350">            decoder.setInput(iis);</span>
-<span class="fc" id="L351">            Cr3DecodeOptions options = Cr3DecodeOptions.rawProcessed();</span>
-            Rectangle bounds;
+    private ByteProcessor readMeasurementFrame(byte[] bytes) {
+<span class="pc bpc" id="L368" title="1 of 4 branches missed.">        if (bytes != null &amp;&amp; CapturedImageFormat.hasCr3Header(bytes)) {</span>
             try {
-<span class="fc" id="L354">                bounds = decoder.getRawProcessedBounds(options);</span>
-<span class="nc" id="L355">            } catch (Cr3Exception exception) {</span>
-<span class="nc" id="L356">                return readCr3Preview(decoder, maxEdge, exception);</span>
-<span class="fc" id="L357">            }</span>
-<span class="fc" id="L358">            long estimatedBytes = RawDecodeBudget.estimateRawBytes(bounds.width, bounds.height);</span>
-<span class="fc" id="L359">            try (RawDecodeBudget.Lease lease = rawDecodeBudget.acquire(estimatedBytes, 1)) {</span>
-<span class="fc" id="L360">                return toGrayscale(decoder.decode(options.maxWorkers(lease.workers())), maxEdge);</span>
-<span class="fc" id="L361">            } catch (Cr3Exception | IOException exception) {</span>
-<span class="fc" id="L362">                return readCr3Preview(decoder, maxEdge, exception);</span>
+<span class="nc" id="L370">                return readCr3(bytes, Integer.MAX_VALUE, false);</span>
+<span class="fc" id="L371">            } catch (Cr3Exception | IOException e) {</span>
+<span class="fc" id="L372">                throw new IllegalArgumentException(&quot;Cannot decode CR3 RAW in sensor coordinates&quot;, e);</span>
             }
-<span class="pc" id="L364">        }</span>
+        }
+<span class="fc" id="L375">        return readAsByteProcessor(bytes);</span>
+    }
+
+    private ByteProcessor readCr3(byte[] imageFileBytes, int maxEdge, boolean allowPreview) throws Cr3Exception, IOException {
+<span class="fc" id="L379">        try (MemoryCacheImageInputStream iis =</span>
+                     new MemoryCacheImageInputStream(new ByteArrayInputStream(imageFileBytes))) {
+<span class="fc" id="L381">            Cr3Decoder decoder = new Cr3Decoder();</span>
+<span class="fc" id="L382">            decoder.setInput(iis);</span>
+<span class="fc" id="L383">            Cr3DecodeOptions options = Cr3DecodeOptions.rawProcessed();</span>
+            try {
+<span class="fc" id="L385">                Rectangle bounds = decoder.getRawProcessedBounds(options);</span>
+<span class="fc" id="L386">                long estimatedBytes = RawDecodeBudget.estimateRawBytes(bounds.width, bounds.height);</span>
+<span class="fc" id="L387">                try (RawDecodeBudget.Lease lease = rawDecodeBudget.acquire(estimatedBytes, 1)) {</span>
+<span class="fc" id="L388">                    return toGrayscale(decoder.decode(options.maxWorkers(lease.workers())), maxEdge);</span>
+                }
+<span class="fc" id="L390">            } catch (Cr3Exception | IOException e) {</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">                if (!allowPreview) throw e;</span>
+<span class="fc" id="L392">                return readCr3Preview(decoder, maxEdge, e);</span>
+            }
+<span class="fc" id="L394">        }</span>
     }
 
     private ByteProcessor readCr3Preview(Cr3Decoder decoder, int maxEdge, Exception rawFailure)
             throws Cr3Exception, IOException {
-<span class="pc bpc" id="L369" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) {</span>
-<span class="nc" id="L370">            throw new IOException(&quot;CR3 analysis interrupted&quot;, rawFailure);</span>
+<span class="pc bpc" id="L399" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) {</span>
+<span class="nc" id="L400">            throw new IOException(&quot;CR3 analysis interrupted&quot;, rawFailure);</span>
         }
-<span class="fc" id="L372">        log.debug(&quot;Using embedded preview for CR3 analysis: {}&quot;, rawFailure.getMessage());</span>
-<span class="fc" id="L373">        return toGrayscale(decoder.decode(Cr3DecodeOptions.defaults()), maxEdge);</span>
+<span class="fc" id="L402">        log.debug(&quot;Using embedded preview for CR3 analysis: {}&quot;, rawFailure.getMessage());</span>
+<span class="fc" id="L403">        return toGrayscale(decoder.decode(Cr3DecodeOptions.defaults()), maxEdge);</span>
     }
 
     private static ByteProcessor toGrayscale(BufferedImage image, int maxEdge) {
-<span class="fc" id="L377">        int longestEdge = Math.max(image.getWidth(), image.getHeight());</span>
-<span class="pc bpc" id="L378" title="1 of 4 branches missed.">        if (image.getType() == BufferedImage.TYPE_BYTE_GRAY &amp;&amp; longestEdge &lt;= maxEdge) {</span>
-<span class="fc" id="L379">            return new ByteProcessor(image);</span>
+<span class="fc" id="L407">        int longestEdge = Math.max(image.getWidth(), image.getHeight());</span>
+<span class="pc bpc" id="L408" title="1 of 4 branches missed.">        if (image.getType() == BufferedImage.TYPE_BYTE_GRAY &amp;&amp; longestEdge &lt;= maxEdge) {</span>
+<span class="fc" id="L409">            return new ByteProcessor(image);</span>
         }
-<span class="fc" id="L381">        double scale = Math.min(1.0, (double) maxEdge / longestEdge);</span>
-<span class="fc" id="L382">        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));</span>
-<span class="fc" id="L383">        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));</span>
-<span class="fc" id="L384">        BufferedImage gray = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);</span>
-<span class="fc" id="L385">        Graphics2D graphics = gray.createGraphics();</span>
+<span class="fc" id="L411">        double scale = Math.min(1.0, (double) maxEdge / longestEdge);</span>
+<span class="fc" id="L412">        int width = Math.max(1, (int) Math.round(image.getWidth() * scale));</span>
+<span class="fc" id="L413">        int height = Math.max(1, (int) Math.round(image.getHeight() * scale));</span>
+<span class="fc" id="L414">        BufferedImage gray = new BufferedImage(width, height, BufferedImage.TYPE_BYTE_GRAY);</span>
+<span class="fc" id="L415">        Graphics2D graphics = gray.createGraphics();</span>
         try {
-<span class="fc" id="L387">            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,</span>
+<span class="fc" id="L417">            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION,</span>
                     RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-<span class="fc" id="L389">            graphics.drawImage(image, 0, 0, width, height, null);</span>
+<span class="fc" id="L419">            graphics.drawImage(image, 0, 0, width, height, null);</span>
         } finally {
-<span class="fc" id="L391">            graphics.dispose();</span>
+<span class="fc" id="L421">            graphics.dispose();</span>
         }
-<span class="fc" id="L393">        return new ByteProcessor(gray);</span>
+<span class="fc" id="L423">        return new ByteProcessor(gray);</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

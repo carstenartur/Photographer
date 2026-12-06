@@ -1,0 +1,221 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>JobRawFrames.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.rawframes</a> &gt; <span class="el_source">JobRawFrames.java</span></div><h1>JobRawFrames.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.rawframes;
+
+import com.photographer.focusstack.analysis.service.RawDecodeBudget;
+import com.photographer.focusstack.camera.exception.CameraException;
+import com.photographer.focusstack.camera.service.FrameDataStore;
+import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
+import com.photographer.focusstack.camera.service.StackingJobService;
+import com.photographer.focusstack.cr3.Cr3Exception;
+import com.photographer.focusstack.cr3.container.*;
+import com.photographer.focusstack.cr3.decode.Cr3Decoder;
+import com.photographer.focusstack.cr3.imageio.Cr3FrameExport;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import javax.imageio.ImageIO;
+import javax.imageio.stream.FileImageInputStream;
+import java.io.*;
+import java.nio.file.*;
+import java.util.List;
+import java.util.concurrent.Semaphore;
+import java.util.zip.*;
+
+@Service
+public final class JobRawFrames {
+    // Web inspection accepts at most 1,024 boxes and 4,096 samples, and skips embedded JPEGs.
+    // The metadata allowance includes bounded TIFF arrays, MakerNote maps and CTMD calibration.
+    private static final long INDEX_BYTES = 1L &lt;&lt; 20;
+    private static final long METADATA_BYTES = 8L &lt;&lt; 20;
+    private static final long MAX_EXPORT = 512L &lt;&lt; 20;
+    private static final long MAX_PIXELS = 100_000_000;
+<span class="fc" id="L30">    private final Semaphore requests = new Semaphore(8);</span>
+    private final StackingJobService jobs;
+    private final FrameDataStore originals;
+    private final RawDecodeBudget budget;
+
+<span class="fc" id="L35">    JobRawFrames(StackingJobService jobs, FrameDataStore originals, RawDecodeBudget budget) {</span>
+<span class="fc" id="L36">        this.jobs = jobs;</span>
+<span class="fc" id="L37">        this.originals = originals;</span>
+<span class="fc" id="L38">        this.budget = budget;</span>
+<span class="fc" id="L39">    }</span>
+
+<span class="fc" id="L41">    public record Track(int index, String role, int count, int width, int height, long timeScale) {}</span>
+<span class="fc" id="L42">    public record Catalog(int primaryTrack, boolean calibratedFirstFrame, List&lt;Track&gt; tracks) {}</span>
+<span class="fc" id="L43">    public record Sample(int index, long offset, long bytes, long decodeTime, long duration) {}</span>
+
+    public static final class Problem extends RuntimeException {
+        final HttpStatus status;
+<span class="fc" id="L47">        public HttpStatus status() { return status; }</span>
+<span class="fc" id="L48">        Problem(HttpStatus status, String message) { super(message); this.status = status; }</span>
+    }
+
+    private interface Operation&lt;T&gt; { T run(Cr3Decoder decoder) throws IOException, Cr3Exception; }
+
+    private OriginalFrame member(String jobId, String frameId) {
+        try {
+<span class="fc bfc" id="L55" title="All 2 branches covered.">            if (!jobs.getJob(jobId).frames().contains(frameId)) throw missing();</span>
+<span class="pc" id="L56">        } catch (CameraException missingJob) { throw missing(); }</span>
+<span class="fc" id="L57">        return originals.getOriginalFrame(frameId);</span>
+    }
+
+    private &lt;T&gt; T read(OriginalFrame original, long bytes, boolean metadata, Operation&lt;T&gt; operation) {
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        if (original == null) throw missing();</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        if (!requests.tryAcquire()) throw new Problem(HttpStatus.TOO_MANY_REQUESTS, &quot;RAW readers are busy&quot;);</span>
+<span class="fc" id="L63">        try (var lease = budget.acquire(bytes, 1); var decoder = new Cr3Decoder();</span>
+<span class="fc" id="L64">             var input = new FileImageInputStream(original.path().toFile())) {</span>
+<span class="pc bpc" id="L65" title="1 of 2 branches missed.">            if (!Cr3Parser.isCr3(input)) throw new Problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, &quot;This capture is not a CR3 original&quot;);</span>
+<span class="fc" id="L66">            decoder.setSensorInput(input, metadata);</span>
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">            if (decoder.getRawTracks().isEmpty()) throw new Problem(HttpStatus.UNSUPPORTED_MEDIA_TYPE, &quot;No addressable RAW sensor tracks&quot;);</span>
+<span class="fc" id="L68">            return operation.run(decoder);</span>
+<span class="nc" id="L69">        } catch (FileNotFoundException e) {</span>
+<span class="nc" id="L70">            throw missing();</span>
+<span class="fc" id="L71">        } catch (Cr3Exception | IOException e) {</span>
+<span class="fc" id="L72">            throw new Problem(HttpStatus.UNPROCESSABLE_ENTITY, &quot;Cannot read this RAW layout with the available decode budget&quot;);</span>
+<span class="fc" id="L73">        } finally { requests.release(); }</span>
+    }
+
+    /** Release the table-only preflight completely before waiting for a combined parse/pixel lease. */
+    private &lt;T&gt; T decoded(OriginalFrame original, int trackIndex, Operation&lt;T&gt; operation) {
+<span class="fc" id="L78">        long pixelBytes = read(original, INDEX_BYTES, false, decoder -&gt; memory(track(decoder, trackIndex)));</span>
+<span class="fc" id="L79">        return read(original, METADATA_BYTES + pixelBytes, true, decoder -&gt; {</span>
+<span class="pc bpc" id="L80" title="1 of 2 branches missed.">            if (memory(track(decoder, trackIndex)) &gt; pixelBytes) {</span>
+<span class="nc" id="L81">                throw new Problem(HttpStatus.CONFLICT, &quot;Original dimensions changed during RAW inspection&quot;);</span>
+            }
+<span class="fc" id="L83">            return operation.run(decoder);</span>
+        });
+    }
+
+<span class="fc" id="L87">    private static Problem missing() { return new Problem(HttpStatus.NOT_FOUND, &quot;Job frame or stored original was not found&quot;); }</span>
+
+    Catalog describe(String job, String frame) {
+<span class="fc" id="L90">        return describe(member(job, frame));</span>
+    }
+
+    /** Caller must verify ownership before resolving the stored original. */
+    public Catalog describe(OriginalFrame original) {
+<span class="fc bfc" id="L95" title="All 2 branches covered.">        boolean metadata = budget.capacityBytes() &gt;= METADATA_BYTES;</span>
+<span class="pc bpc" id="L96" title="1 of 4 branches missed.">        return read(original, metadata ? METADATA_BYTES : INDEX_BYTES, metadata, decoder -&gt; new Catalog(decoder.primaryTrack() == null ? -1 : decoder.primaryTrack().index(),</span>
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">                Cr3FrameExport.calibration(decoder) != null, decoder.getRawTracks().stream().map(t -&gt;</span>
+<span class="fc" id="L98">                new Track(t.index(), t.type().name(), t.sampleCount(), width(t), height(t), t.timeScale())).toList()));</span>
+    }
+
+    List&lt;Sample&gt; samples(String job, String frame, int track, int start, int limit) {
+<span class="fc" id="L102">        return samples(member(job, frame), track, start, limit);</span>
+    }
+
+    public List&lt;Sample&gt; samples(OriginalFrame original, int track, int start, int limit) {
+<span class="fc" id="L106">        return read(original, INDEX_BYTES, false, decoder -&gt; {</span>
+<span class="fc" id="L107">            var selected = track(decoder, track);</span>
+<span class="pc bpc" id="L108" title="4 of 8 branches missed.">            if (start &lt; 0 || start &gt;= selected.sampleCount() || limit &lt; 1 || limit &gt; 32) throw invalid();</span>
+<span class="fc" id="L109">            return java.util.stream.IntStream.range(start, Math.min(start + limit, selected.sampleCount())).mapToObj(i -&gt; {</span>
+<span class="fc" id="L110">                var s = selected.sample(i);</span>
+<span class="fc" id="L111">                return new Sample(i, s.offset(), s.size(), s.decodeTime(), s.duration());</span>
+<span class="fc" id="L112">            }).toList();</span>
+        });
+    }
+
+    byte[] preview(String job, String frame, int track, int index, int size) {
+<span class="fc" id="L117">        return preview(member(job, frame), track, index, size);</span>
+    }
+
+    public byte[] preview(OriginalFrame original, int track, int index, int size) {
+<span class="fc" id="L121">        return decoded(original, track, decoder -&gt; {</span>
+<span class="fc" id="L122">            var selected = track(decoder, track);</span>
+<span class="pc bpc" id="L123" title="4 of 8 branches missed.">            if (index &lt; 0 || index &gt;= selected.sampleCount() || size &lt; 32 || size &gt; 1600) throw invalid();</span>
+<span class="fc" id="L124">            var image = Cr3FrameExport.preview(decoder, selected, index, size, 1);</span>
+<span class="fc" id="L125">            var out = new ByteArrayOutputStream();</span>
+<span class="pc bpc" id="L126" title="1 of 2 branches missed.">            if (!ImageIO.write(image, &quot;JPEG&quot;, out)) throw new IOException(&quot;Missing JPEG writer&quot;);</span>
+<span class="fc" id="L127">            return out.toByteArray();</span>
+        });
+    }
+
+    @FunctionalInterface public interface Download { void send(String name, String type, Path file) throws IOException; }
+
+    void export(String job, String frame, int track, int first, int last, String requested, Download download) {
+<span class="fc" id="L134">        export(member(job, frame), track, first, last, requested, download);</span>
+<span class="fc" id="L135">    }</span>
+
+    public void export(OriginalFrame original, int track, int first, int last, String requested, Download download) {
+        Cr3FrameExport.Format format;
+<span class="fc" id="L139">        try { format = Cr3FrameExport.Format.valueOf(requested.toUpperCase(java.util.Locale.ROOT)); }</span>
+<span class="pc" id="L140">        catch (IllegalArgumentException ex) { throw invalid(); }</span>
+<span class="fc" id="L141">        Operation&lt;Void&gt; write = decoder -&gt; {</span>
+<span class="fc" id="L142">            var selected = track(decoder, track);</span>
+<span class="pc bpc" id="L143" title="4 of 8 branches missed.">            if (first &lt; 0 || last &lt; first || last &gt;= selected.sampleCount() || last - first &gt;= 16) throw invalid();</span>
+<span class="pc bpc" id="L144" title="2 of 6 branches missed.">            if (format == Cr3FrameExport.Format.DNG &amp;&amp; (first != 0 || last != 0</span>
+<span class="pc bpc" id="L145" title="3 of 4 branches missed.">                    || selected != decoder.primaryTrack() || Cr3FrameExport.calibration(decoder) == null)) {</span>
+<span class="fc" id="L146">                throw new Problem(HttpStatus.UNPROCESSABLE_ENTITY, &quot;DNG calibration is unavailable for this selection; use native TIFF&quot;);</span>
+            }
+<span class="pc bpc" id="L148" title="5 of 6 branches missed.">            if (selected.type() == Cr3Track.TrackType.CRX_DUAL_PIXEL &amp;&amp; format != Cr3FrameExport.Format.CRX</span>
+<span class="nc" id="L149">                    &amp;&amp; format != Cr3FrameExport.Format.TIFF) throw invalid();</span>
+<span class="fc" id="L150">            long estimated = 0;</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">            for (int i = first; i &lt;= last; i++) {</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">                estimated += format == Cr3FrameExport.Format.CRX ? selected.sample(i).size()</span>
+<span class="pc bpc" id="L153" title="2 of 4 branches missed.">                        : pixels(selected) * (format == Cr3FrameExport.Format.PNG || format == Cr3FrameExport.Format.JPEG ? 4 : 2) + 65536;</span>
+<span class="pc bpc" id="L154" title="1 of 2 branches missed.">                if (estimated &gt; MAX_EXPORT) throw new Problem(HttpStatus.PAYLOAD_TOO_LARGE, &quot;Select a smaller export range&quot;);</span>
+            }
+<span class="fc" id="L156">            Path temp = Files.createTempFile(&quot;photographer-raw-&quot;, &quot;.part&quot;);</span>
+            try {
+<span class="fc" id="L158">                try (var out = new BufferedOutputStream(new LimitedOutput(Files.newOutputStream(temp)))) {</span>
+<span class="fc bfc" id="L159" title="All 2 branches covered.">                    if (first == last) {</span>
+<span class="fc" id="L160">                        Cr3FrameExport.write(decoder, selected, first, format, 1, out);</span>
+                    } else {
+<span class="fc" id="L162">                        try (var zip = new ZipOutputStream(out)) {</span>
+<span class="fc" id="L163">                            zip.setLevel(0);</span>
+<span class="fc bfc" id="L164" title="All 2 branches covered.">                            for (int i = first; i &lt;= last; i++) {</span>
+<span class="fc" id="L165">                                zip.putNextEntry(new ZipEntry(fileName(track, i, format)));</span>
+<span class="fc" id="L166">                                Cr3FrameExport.write(decoder, selected, i, format, 1, zip);</span>
+<span class="fc" id="L167">                                zip.closeEntry();</span>
+                            }
+                        }
+                    }
+                }
+<span class="pc bpc" id="L172" title="1 of 2 branches missed.">                if (Files.size(temp) &gt; MAX_EXPORT) throw new Problem(HttpStatus.PAYLOAD_TOO_LARGE, &quot;Export exceeds byte limit&quot;);</span>
+<span class="fc bfc" id="L173" title="All 2 branches covered.">                boolean zip = first != last;</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">                download.send(zip ? &quot;track-%d-frames-%d-%d.zip&quot;.formatted(track, first, last) : fileName(track, first, format),</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                        zip ? &quot;application/zip&quot; : format.mediaType, temp);</span>
+<span class="fc" id="L176">            } finally { Files.deleteIfExists(temp); }</span>
+<span class="fc" id="L177">            return null;</span>
+        };
+<span class="fc bfc" id="L179" title="All 2 branches covered.">        if (format == Cr3FrameExport.Format.CRX) read(original, INDEX_BYTES, false, write);</span>
+<span class="fc" id="L180">        else decoded(original, track, write);</span>
+<span class="fc" id="L181">    }</span>
+
+    private static final class LimitedOutput extends FilterOutputStream {
+<span class="fc" id="L184">        long remaining = MAX_EXPORT;</span>
+<span class="fc" id="L185">        LimitedOutput(OutputStream out) { super(out); }</span>
+
+        @Override public void write(int value) throws IOException {
+<span class="nc" id="L188">            reserve(1);</span>
+<span class="nc" id="L189">            out.write(value);</span>
+<span class="nc" id="L190">        }</span>
+
+        @Override public void write(byte[] buffer, int start, int count) throws IOException {
+<span class="fc" id="L193">            reserve(count);</span>
+<span class="fc" id="L194">            out.write(buffer, start, count);</span>
+<span class="fc" id="L195">        }</span>
+
+        private void reserve(int count) {
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">            if (count &gt; remaining) throw new Problem(HttpStatus.PAYLOAD_TOO_LARGE, &quot;Export exceeds byte limit&quot;);</span>
+<span class="fc" id="L199">            remaining -= count;</span>
+<span class="fc" id="L200">        }</span>
+    }
+
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">    private static int width(Cr3Track t) { return t.cmp1() == null ? t.width() : t.cmp1().imageWidth(); }</span>
+<span class="pc bpc" id="L204" title="1 of 2 branches missed.">    private static int height(Cr3Track t) { return t.cmp1() == null ? t.height() : t.cmp1().imageHeight(); }</span>
+    private static long pixels(Cr3Track t) {
+<span class="fc" id="L206">        int w = width(t), h = height(t);</span>
+<span class="pc bpc" id="L207" title="3 of 6 branches missed.">        if (w &lt;= 0 || h &lt;= 0 || (long) w * h &gt; MAX_PIXELS) throw new Problem(HttpStatus.UNPROCESSABLE_ENTITY, &quot;Unsupported RAW dimensions&quot;);</span>
+<span class="fc" id="L208">        return (long) w * h;</span>
+    }
+    private static long memory(Cr3Track t) {
+<span class="fc" id="L211">        return Math.max(pixels(t) * 16 + (8L &lt;&lt; 20), RawDecodeBudget.estimateRawBytes(width(t), height(t)));</span>
+    }
+    private static String fileName(int track, int i, Cr3FrameExport.Format f) {
+<span class="fc" id="L214">        return &quot;track-%d-frame-%06d.%s&quot;.formatted(track, i, f.extension);</span>
+    }
+    private static Cr3Track track(Cr3Decoder decoder, int index) {
+<span class="fc bfc" id="L217" title="All 2 branches covered.">        return decoder.getRawTracks().stream().filter(t -&gt; t.index() == index).findFirst().orElseThrow(JobRawFrames::invalid);</span>
+    }
+<span class="nc" id="L219">    private static Problem invalid() { return new Problem(HttpStatus.BAD_REQUEST, &quot;Invalid RAW track, sample range, size or output format&quot;); }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

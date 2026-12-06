@@ -223,8 +223,8 @@ public class AstroModeService {
 
     /** Legacy synchronous entry point using the same prepared ownership contract. */
     public void executeSession(String sessionId) {
-<span class="nc" id="L226">        prepareExecution(sessionId).run();</span>
-<span class="nc" id="L227">    }</span>
+<span class="fc" id="L226">        prepareExecution(sessionId).run();</span>
+<span class="fc" id="L227">    }</span>
 
     private CameraBackendSession openCameraSession(AstroSessionEntity entity) {
 <span class="fc" id="L230">        String cameraProfileId = entity.getCameraProfileId();</span>
@@ -238,180 +238,175 @@ public class AstroModeService {
 <span class="fc" id="L238">                    entity.getId());</span>
         }
 
-<span class="fc" id="L241">        com.photographer.focusstack.common.model.CameraProfile mockProfile =</span>
-                new com.photographer.focusstack.common.model.CameraProfile(
-                        &quot;astro-default&quot;, &quot;Astro Camera&quot;, &quot;mock&quot;, &quot;localhost&quot;,
-                        1, 1000, 0.0);
-<span class="fc" id="L245">        return CameraBackendSession.unmanaged(</span>
-<span class="fc" id="L246">                cameraBackendFactory.getBackend(mockProfile));</span>
+<span class="fc" id="L241">        return CameraBackendSession.unmanaged(cameraBackendFactory.createMockBackend());</span>
     }
 
     public void requestCameraShutdown() {
-<span class="pc bpc" id="L250" title="1 of 2 branches missed.">        if (!shutdownRequested.compareAndSet(false, true)) {</span>
-<span class="nc" id="L251">            return;</span>
+<span class="pc bpc" id="L245" title="1 of 2 branches missed.">        if (!shutdownRequested.compareAndSet(false, true)) {</span>
+<span class="nc" id="L246">            return;</span>
         }
-<span class="fc" id="L253">        List.copyOf(activeExecutions.keySet()).forEach(this::requestAbort);</span>
-<span class="fc" id="L254">    }</span>
+<span class="fc" id="L248">        List.copyOf(activeExecutions.keySet()).forEach(this::requestAbort);</span>
+<span class="fc" id="L249">    }</span>
 
     public int activeCameraExecutions() {
-<span class="fc" id="L257">        return activeExecutions.size();</span>
+<span class="fc" id="L252">        return activeExecutions.size();</span>
     }
 
     private void ensureCameraServiceOpen() {
-<span class="pc bpc" id="L261" title="1 of 2 branches missed.">        if (shutdownRequested.get()) {</span>
-<span class="nc" id="L262">            throw new SessionUnavailableException();</span>
+<span class="pc bpc" id="L256" title="1 of 2 branches missed.">        if (shutdownRequested.get()) {</span>
+<span class="nc" id="L257">            throw new SessionUnavailableException();</span>
         }
-<span class="fc" id="L264">    }</span>
+<span class="fc" id="L259">    }</span>
 
     public void requestAbort(String sessionId) {
-<span class="fc" id="L267">        synchronized (sessionLock(sessionId)) {</span>
-<span class="fc" id="L268">            PreparedExecution execution = activeExecutions.get(sessionId);</span>
-<span class="fc" id="L269">            AstroSessionEntity entity = repository.findById(sessionId).orElse(null);</span>
-<span class="fc bfc" id="L270" title="All 2 branches covered.">            if (execution == null) {</span>
-<span class="pc bpc" id="L271" title="3 of 4 branches missed.">                if (entity != null &amp;&amp; !isTerminal(entity.getStatus())) {</span>
-<span class="nc" id="L272">                    markAborted(entity);</span>
+<span class="fc" id="L262">        synchronized (sessionLock(sessionId)) {</span>
+<span class="fc" id="L263">            PreparedExecution execution = activeExecutions.get(sessionId);</span>
+<span class="fc" id="L264">            AstroSessionEntity entity = repository.findById(sessionId).orElse(null);</span>
+<span class="fc bfc" id="L265" title="All 2 branches covered.">            if (execution == null) {</span>
+<span class="pc bpc" id="L266" title="3 of 4 branches missed.">                if (entity != null &amp;&amp; !isTerminal(entity.getStatus())) {</span>
+<span class="nc" id="L267">                    markAborted(entity);</span>
                 }
-<span class="fc" id="L274">                return;</span>
+<span class="fc" id="L269">                return;</span>
             }
-<span class="fc bfc" id="L276" title="All 2 branches covered.">            if (execution.cancelBeforeStart()) {</span>
-<span class="fc" id="L277">                activeExecutions.remove(sessionId, execution);</span>
-<span class="fc bfc" id="L278" title="All 2 branches covered.">                if (entity != null) {</span>
-<span class="fc" id="L279">                    markAborted(entity);</span>
+<span class="fc bfc" id="L271" title="All 2 branches covered.">            if (execution.cancelBeforeStart()) {</span>
+<span class="fc" id="L272">                activeExecutions.remove(sessionId, execution);</span>
+<span class="fc bfc" id="L273" title="All 2 branches covered.">                if (entity != null) {</span>
+<span class="fc" id="L274">                    markAborted(entity);</span>
                 }
-<span class="fc" id="L281">                execution.closeCamera();</span>
+<span class="fc" id="L276">                execution.closeCamera();</span>
             } else {
-<span class="fc" id="L283">                execution.requestAbort();</span>
+<span class="fc" id="L278">                execution.requestAbort();</span>
             }
-<span class="fc" id="L285">        }</span>
-<span class="fc" id="L286">        log.info(&quot;Abort requested for an active astro session&quot;);</span>
-<span class="fc" id="L287">    }</span>
+<span class="fc" id="L280">        }</span>
+<span class="fc" id="L281">        log.info(&quot;Abort requested for an active astro session&quot;);</span>
+<span class="fc" id="L282">    }</span>
 
     private void runPrepared(PreparedExecution execution) {
-<span class="fc" id="L290">        String sessionId = execution.sessionId;</span>
+<span class="fc" id="L285">        String sessionId = execution.sessionId;</span>
         try {
-<span class="fc" id="L292">            AstroSessionEntity entity = requireEntity(sessionId);</span>
-<span class="fc" id="L293">            createOutputDirectories(entity);</span>
-<span class="pc bpc" id="L294" title="1 of 2 branches missed.">            if (execution.abortRequested()) {</span>
-<span class="nc" id="L295">                markAborted(entity);</span>
-<span class="nc" id="L296">                return;</span>
+<span class="fc" id="L287">            AstroSessionEntity entity = requireEntity(sessionId);</span>
+<span class="fc" id="L288">            createOutputDirectories(entity);</span>
+<span class="pc bpc" id="L289" title="1 of 2 branches missed.">            if (execution.abortRequested()) {</span>
+<span class="nc" id="L290">                markAborted(entity);</span>
+<span class="nc" id="L291">                return;</span>
             }
 
-<span class="fc" id="L299">            CameraBackend cameraBackend = execution.cameraSession.backend();</span>
-<span class="pc bpc" id="L300" title="1 of 2 branches missed.">            if (entity.getFocusStrategy() == AstroFocusStrategy.FOCUS_SCAN) {</span>
-<span class="nc" id="L301">                executeFocusScan(</span>
+<span class="fc" id="L294">            CameraBackend cameraBackend = execution.cameraSession.backend();</span>
+<span class="pc bpc" id="L295" title="1 of 2 branches missed.">            if (entity.getFocusStrategy() == AstroFocusStrategy.FOCUS_SCAN) {</span>
+<span class="nc" id="L296">                executeFocusScan(</span>
                         entity,
-<span class="nc" id="L303">                        Path.of(entity.getOutputDirectory()).resolve(&quot;focus-scan&quot;),</span>
+<span class="nc" id="L298">                        Path.of(entity.getOutputDirectory()).resolve(&quot;focus-scan&quot;),</span>
                         cameraBackend,
                         execution);
             } else {
-<span class="fc" id="L307">                log.info(&quot;Using MANUAL_FIXED focus strategy for astro session {}&quot;, sessionId);</span>
+<span class="fc" id="L302">                log.info(&quot;Using MANUAL_FIXED focus strategy for astro session {}&quot;, sessionId);</span>
             }
 
-<span class="pc bpc" id="L310" title="1 of 2 branches missed.">            if (abortIfRequested(entity, execution)) {</span>
-<span class="nc" id="L311">                return;</span>
+<span class="pc bpc" id="L305" title="1 of 2 branches missed.">            if (abortIfRequested(entity, execution)) {</span>
+<span class="nc" id="L306">                return;</span>
             }
 
-<span class="fc" id="L314">            setStatus(entity, AstroSessionStatus.CAPTURING, false);</span>
-<span class="fc" id="L315">            List&lt;BufferedImage&gt; capturedImages = captureFrames(</span>
+<span class="fc" id="L309">            setStatus(entity, AstroSessionStatus.CAPTURING, false);</span>
+<span class="fc" id="L310">            List&lt;BufferedImage&gt; capturedImages = captureFrames(</span>
                     entity,
-<span class="fc" id="L317">                    Path.of(entity.getOutputDirectory()).resolve(&quot;frames&quot;),</span>
+<span class="fc" id="L312">                    Path.of(entity.getOutputDirectory()).resolve(&quot;frames&quot;),</span>
                     cameraBackend,
                     execution);
 
-<span class="fc bfc" id="L321" title="All 2 branches covered.">            if (abortIfRequested(entity, execution)) {</span>
-<span class="fc" id="L322">                return;</span>
+<span class="fc bfc" id="L316" title="All 2 branches covered.">            if (abortIfRequested(entity, execution)) {</span>
+<span class="fc" id="L317">                return;</span>
             }
-<span class="pc bpc" id="L324" title="1 of 2 branches missed.">            if (capturedImages.isEmpty()) {</span>
-<span class="nc" id="L325">                throw new IllegalStateException(&quot;No valid frames captured&quot;);</span>
+<span class="pc bpc" id="L319" title="1 of 2 branches missed.">            if (capturedImages.isEmpty()) {</span>
+<span class="nc" id="L320">                throw new IllegalStateException(&quot;No valid frames captured&quot;);</span>
             }
 
-<span class="fc" id="L328">            setStatus(entity, AstroSessionStatus.ANALYZING, false);</span>
-<span class="fc" id="L329">            StarDetectionService starDetection = new StarDetectionService();</span>
-<span class="fc" id="L330">            FrameRegistrationService registration = new FrameRegistrationService();</span>
-<span class="fc" id="L331">            AstroStackingService stacking = new AstroStackingService();</span>
-<span class="fc" id="L332">            AstroCapturePipeline pipeline = new AstroCapturePipeline(</span>
+<span class="fc" id="L323">            setStatus(entity, AstroSessionStatus.ANALYZING, false);</span>
+<span class="fc" id="L324">            StarDetectionService starDetection = new StarDetectionService();</span>
+<span class="fc" id="L325">            FrameRegistrationService registration = new FrameRegistrationService();</span>
+<span class="fc" id="L326">            AstroStackingService stacking = new AstroStackingService();</span>
+<span class="fc" id="L327">            AstroCapturePipeline pipeline = new AstroCapturePipeline(</span>
                     starDetection,
                     registration,
                     stacking,
                     new NoOpStarTrailDeblurService());
 
-<span class="fc" id="L338">            execution.resetStackingProgress();</span>
-<span class="fc" id="L339">            entity.setStackingProgressPercent(0);</span>
-<span class="fc" id="L340">            setStatus(entity, AstroSessionStatus.STACKING, false);</span>
-<span class="fc" id="L341">            AstroCapturePipeline.PipelineResult pipelineResult = pipeline.process(</span>
+<span class="fc" id="L333">            execution.resetStackingProgress();</span>
+<span class="fc" id="L334">            entity.setStackingProgressPercent(0);</span>
+<span class="fc" id="L335">            setStatus(entity, AstroSessionStatus.STACKING, false);</span>
+<span class="fc" id="L336">            AstroCapturePipeline.PipelineResult pipelineResult = pipeline.process(</span>
                     capturedImages,
-<span class="fc" id="L343">                    entity.resolvedStackingConfig(),</span>
-<span class="fc" id="L344">                    new AstroStackingService.StackingControl() {</span>
+<span class="fc" id="L338">                    entity.resolvedStackingConfig(),</span>
+<span class="fc" id="L339">                    new AstroStackingService.StackingControl() {</span>
                         @Override
                         public boolean isCancelled() {
-<span class="fc" id="L347">                            return execution.abortRequested();</span>
+<span class="fc" id="L342">                            return execution.abortRequested();</span>
                         }
 
                         @Override
                         public void onProgress(int completedRows, int totalRows) {
-<span class="fc" id="L352">                            execution.updateStackingProgress(completedRows, totalRows);</span>
-<span class="fc" id="L353">                        }</span>
+<span class="fc" id="L347">                            execution.updateStackingProgress(completedRows, totalRows);</span>
+<span class="fc" id="L348">                        }</span>
                     });
-<span class="fc" id="L355">            Path resultPath = Path.of(entity.getOutputDirectory())</span>
-<span class="fc" id="L356">                    .resolve(&quot;result&quot;)</span>
-<span class="fc" id="L357">                    .resolve(&quot;stacked_result.png&quot;);</span>
-<span class="fc" id="L358">            ImageIO.write(pipelineResult.stackedImage(), &quot;PNG&quot;, resultPath.toFile());</span>
-<span class="fc" id="L359">            completeSession(entity, resultPath.toString(), pipelineResult.summary());</span>
-<span class="nc" id="L360">        } catch (InterruptedException failure) {</span>
-<span class="nc" id="L361">            Thread.currentThread().interrupt();</span>
-<span class="nc" id="L362">            failOrAbort(execution, PUBLIC_EXECUTION_FAILURE);</span>
-<span class="fc" id="L363">        } catch (Exception failure) {</span>
-<span class="fc" id="L364">            log.error(&quot;Astro session {} failed with {}&quot;,</span>
-<span class="fc" id="L365">                    sessionId, failure.getClass().getSimpleName());</span>
-<span class="fc" id="L366">            failOrAbort(execution, PUBLIC_EXECUTION_FAILURE);</span>
-<span class="pc" id="L367">        }</span>
-<span class="fc" id="L368">    }</span>
+<span class="fc" id="L350">            Path resultPath = Path.of(entity.getOutputDirectory())</span>
+<span class="fc" id="L351">                    .resolve(&quot;result&quot;)</span>
+<span class="fc" id="L352">                    .resolve(&quot;stacked_result.png&quot;);</span>
+<span class="fc" id="L353">            ImageIO.write(pipelineResult.stackedImage(), &quot;PNG&quot;, resultPath.toFile());</span>
+<span class="fc" id="L354">            completeSession(entity, resultPath.toString(), pipelineResult.summary());</span>
+<span class="nc" id="L355">        } catch (InterruptedException failure) {</span>
+<span class="nc" id="L356">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L357">            failOrAbort(execution, PUBLIC_EXECUTION_FAILURE);</span>
+<span class="fc" id="L358">        } catch (Exception failure) {</span>
+<span class="fc" id="L359">            log.error(&quot;Astro session {} failed with {}&quot;,</span>
+<span class="fc" id="L360">                    sessionId, failure.getClass().getSimpleName());</span>
+<span class="fc" id="L361">            failOrAbort(execution, PUBLIC_EXECUTION_FAILURE);</span>
+<span class="pc" id="L362">        }</span>
+<span class="fc" id="L363">    }</span>
 
     private void createOutputDirectories(AstroSessionEntity entity) throws IOException {
-<span class="fc" id="L371">        Path sessionDirectory = Path.of(entity.getOutputDirectory());</span>
-<span class="fc" id="L372">        Files.createDirectories(sessionDirectory.resolve(&quot;frames&quot;));</span>
-<span class="fc" id="L373">        Files.createDirectories(sessionDirectory.resolve(&quot;analysis&quot;));</span>
-<span class="fc" id="L374">        Files.createDirectories(sessionDirectory.resolve(&quot;result&quot;));</span>
-<span class="fc" id="L375">        Files.createDirectories(sessionDirectory.resolve(&quot;focus-scan&quot;));</span>
-<span class="fc" id="L376">    }</span>
+<span class="fc" id="L366">        Path sessionDirectory = Path.of(entity.getOutputDirectory());</span>
+<span class="fc" id="L367">        Files.createDirectories(sessionDirectory.resolve(&quot;frames&quot;));</span>
+<span class="fc" id="L368">        Files.createDirectories(sessionDirectory.resolve(&quot;analysis&quot;));</span>
+<span class="fc" id="L369">        Files.createDirectories(sessionDirectory.resolve(&quot;result&quot;));</span>
+<span class="fc" id="L370">        Files.createDirectories(sessionDirectory.resolve(&quot;focus-scan&quot;));</span>
+<span class="fc" id="L371">    }</span>
 
     private List&lt;BufferedImage&gt; captureFrames(
             AstroSessionEntity entity,
             Path framesDirectory,
             CameraBackend cameraBackend,
             PreparedExecution execution) throws Exception {
-<span class="fc" id="L383">        List&lt;BufferedImage&gt; capturedImages = new ArrayList&lt;&gt;();</span>
-<span class="fc bfc" id="L384" title="All 2 branches covered.">        for (int index = 0; index &lt; entity.getFrameCount(); index++) {</span>
-<span class="fc bfc" id="L385" title="All 2 branches covered.">            if (execution.abortRequested()) {</span>
-<span class="fc" id="L386">                break;</span>
+<span class="fc" id="L378">        List&lt;BufferedImage&gt; capturedImages = new ArrayList&lt;&gt;();</span>
+<span class="fc bfc" id="L379" title="All 2 branches covered.">        for (int index = 0; index &lt; entity.getFrameCount(); index++) {</span>
+<span class="fc bfc" id="L380" title="All 2 branches covered.">            if (execution.abortRequested()) {</span>
+<span class="fc" id="L381">                break;</span>
             }
-<span class="fc" id="L388">            log.info(&quot;Capturing astro frame {}/{} for session {}&quot;,</span>
-<span class="fc" id="L389">                    index + 1, entity.getFrameCount(), entity.getId());</span>
-<span class="fc" id="L390">            CaptureResult result = cameraBackend.capture();</span>
-<span class="fc" id="L391">            BufferedImage image = image(result);</span>
-<span class="pc bpc" id="L392" title="1 of 2 branches missed.">            if (image == null) {</span>
-<span class="nc" id="L393">                log.warn(&quot;Astro frame {} contained no decodable image&quot;, index);</span>
-<span class="nc" id="L394">                continue;</span>
+<span class="fc" id="L383">            log.info(&quot;Capturing astro frame {}/{} for session {}&quot;,</span>
+<span class="fc" id="L384">                    index + 1, entity.getFrameCount(), entity.getId());</span>
+<span class="fc" id="L385">            CaptureResult result = cameraBackend.capture();</span>
+<span class="fc" id="L386">            BufferedImage image = image(result);</span>
+<span class="pc bpc" id="L387" title="1 of 2 branches missed.">            if (image == null) {</span>
+<span class="nc" id="L388">                log.warn(&quot;Astro frame {} contained no decodable image&quot;, index);</span>
+<span class="nc" id="L389">                continue;</span>
             }
-<span class="fc" id="L396">            capturedImages.add(image);</span>
-<span class="fc" id="L397">            Path framePath = framesDirectory.resolve(</span>
-<span class="fc" id="L398">                    &quot;frame_&quot; + String.format(&quot;%04d&quot;, index) + &quot;.png&quot;);</span>
-<span class="fc" id="L399">            ImageIO.write(image, &quot;PNG&quot;, framePath.toFile());</span>
+<span class="fc" id="L391">            capturedImages.add(image);</span>
+<span class="fc" id="L392">            Path framePath = framesDirectory.resolve(</span>
+<span class="fc" id="L393">                    &quot;frame_&quot; + String.format(&quot;%04d&quot;, index) + &quot;.png&quot;);</span>
+<span class="fc" id="L394">            ImageIO.write(image, &quot;PNG&quot;, framePath.toFile());</span>
 
-<span class="fc bfc" id="L401" title="All 2 branches covered.">            if (entity.getDelayBetweenFramesMs() &gt; 0</span>
-<span class="fc bfc" id="L402" title="All 2 branches covered.">                    &amp;&amp; index &lt; entity.getFrameCount() - 1</span>
-<span class="pc bpc" id="L403" title="1 of 2 branches missed.">                    &amp;&amp; !execution.abortRequested()) {</span>
-<span class="fc" id="L404">                Thread.sleep(entity.getDelayBetweenFramesMs());</span>
+<span class="fc bfc" id="L396" title="All 2 branches covered.">            if (entity.getDelayBetweenFramesMs() &gt; 0</span>
+<span class="fc bfc" id="L397" title="All 2 branches covered.">                    &amp;&amp; index &lt; entity.getFrameCount() - 1</span>
+<span class="pc bpc" id="L398" title="1 of 2 branches missed.">                    &amp;&amp; !execution.abortRequested()) {</span>
+<span class="fc" id="L399">                Thread.sleep(entity.getDelayBetweenFramesMs());</span>
             }
         }
-<span class="fc" id="L407">        return capturedImages;</span>
+<span class="fc" id="L402">        return capturedImages;</span>
     }
 
     private static BufferedImage image(CaptureResult result) throws IOException {
-<span class="pc bpc" id="L411" title="3 of 6 branches missed.">        if (result == null || result.imageData() == null || result.imageData().length == 0) {</span>
-<span class="nc" id="L412">            return null;</span>
+<span class="pc bpc" id="L406" title="3 of 6 branches missed.">        if (result == null || result.imageData() == null || result.imageData().length == 0) {</span>
+<span class="nc" id="L407">            return null;</span>
         }
-<span class="fc" id="L414">        return ImageIO.read(new ByteArrayInputStream(result.imageData()));</span>
+<span class="fc" id="L409">        return ImageIO.read(new ByteArrayInputStream(result.imageData()));</span>
     }
 
     private void executeFocusScan(
@@ -419,258 +414,258 @@ public class AstroModeService {
             Path focusScanDirectory,
             CameraBackend cameraBackend,
             PreparedExecution execution) throws IOException {
-<span class="nc" id="L422">        setStatus(entity, AstroSessionStatus.FOCUS_SCANNING, false);</span>
-<span class="nc" id="L423">        StarDetectionService starDetection = new StarDetectionService();</span>
-<span class="nc" id="L424">        AstroFocusOptimizer optimizer = new AstroFocusOptimizer(starDetection);</span>
-<span class="nc" id="L425">        List&lt;AstroFocusOptimizer.FocusEvaluation&gt; evaluations = new ArrayList&lt;&gt;();</span>
+<span class="nc" id="L417">        setStatus(entity, AstroSessionStatus.FOCUS_SCANNING, false);</span>
+<span class="nc" id="L418">        StarDetectionService starDetection = new StarDetectionService();</span>
+<span class="nc" id="L419">        AstroFocusOptimizer optimizer = new AstroFocusOptimizer(starDetection);</span>
+<span class="nc" id="L420">        List&lt;AstroFocusOptimizer.FocusEvaluation&gt; evaluations = new ArrayList&lt;&gt;();</span>
 
-<span class="nc bnc" id="L427" title="All 2 branches missed.">        for (int step = 0; step &lt; entity.getScanSteps(); step++) {</span>
-<span class="nc bnc" id="L428" title="All 2 branches missed.">            if (execution.abortRequested()) {</span>
-<span class="nc" id="L429">                break;</span>
+<span class="nc bnc" id="L422" title="All 2 branches missed.">        for (int step = 0; step &lt; entity.getScanSteps(); step++) {</span>
+<span class="nc bnc" id="L423" title="All 2 branches missed.">            if (execution.abortRequested()) {</span>
+<span class="nc" id="L424">                break;</span>
             }
-<span class="nc bnc" id="L431" title="All 2 branches missed.">            FocusCommand.Direction direction = step &lt; entity.getScanSteps() / 2</span>
-<span class="nc" id="L432">                    ? FocusCommand.Direction.NEAR</span>
-<span class="nc" id="L433">                    : FocusCommand.Direction.FAR;</span>
-<span class="nc" id="L434">            cameraBackend.setFocus(new FocusCommand(</span>
-<span class="nc" id="L435">                    direction, Math.abs(entity.getScanStepSize())));</span>
-<span class="nc" id="L436">            CaptureResult result = cameraBackend.capture();</span>
-<span class="nc" id="L437">            BufferedImage image = image(result);</span>
-<span class="nc bnc" id="L438" title="All 2 branches missed.">            if (image != null) {</span>
-<span class="nc" id="L439">                Path scanPath = focusScanDirectory.resolve(</span>
+<span class="nc bnc" id="L426" title="All 2 branches missed.">            FocusCommand.Direction direction = step &lt; entity.getScanSteps() / 2</span>
+<span class="nc" id="L427">                    ? FocusCommand.Direction.NEAR</span>
+<span class="nc" id="L428">                    : FocusCommand.Direction.FAR;</span>
+<span class="nc" id="L429">            cameraBackend.setFocus(new FocusCommand(</span>
+<span class="nc" id="L430">                    direction, Math.abs(entity.getScanStepSize())));</span>
+<span class="nc" id="L431">            CaptureResult result = cameraBackend.capture();</span>
+<span class="nc" id="L432">            BufferedImage image = image(result);</span>
+<span class="nc bnc" id="L433" title="All 2 branches missed.">            if (image != null) {</span>
+<span class="nc" id="L434">                Path scanPath = focusScanDirectory.resolve(</span>
                         &quot;focus_scan_&quot; + step + &quot;.png&quot;);
-<span class="nc" id="L441">                ImageIO.write(image, &quot;PNG&quot;, scanPath.toFile());</span>
-<span class="nc" id="L442">                evaluations.add(optimizer.evaluate(image, step));</span>
+<span class="nc" id="L436">                ImageIO.write(image, &quot;PNG&quot;, scanPath.toFile());</span>
+<span class="nc" id="L437">                evaluations.add(optimizer.evaluate(image, step));</span>
             }
         }
 
-<span class="nc bnc" id="L446" title="All 4 branches missed.">        if (!evaluations.isEmpty() &amp;&amp; !execution.abortRequested()) {</span>
-<span class="nc" id="L447">            updateBestFocusPosition(</span>
-<span class="nc" id="L448">                    entity.getId(), optimizer.selectBestPosition(evaluations));</span>
+<span class="nc bnc" id="L441" title="All 4 branches missed.">        if (!evaluations.isEmpty() &amp;&amp; !execution.abortRequested()) {</span>
+<span class="nc" id="L442">            updateBestFocusPosition(</span>
+<span class="nc" id="L443">                    entity.getId(), optimizer.selectBestPosition(evaluations));</span>
         }
-<span class="nc" id="L450">    }</span>
+<span class="nc" id="L445">    }</span>
 
     private boolean abortIfRequested(
             AstroSessionEntity entity,
             PreparedExecution execution) {
-<span class="fc bfc" id="L455" title="All 2 branches covered.">        if (!execution.abortRequested()) {</span>
-<span class="fc" id="L456">            return false;</span>
+<span class="fc bfc" id="L450" title="All 2 branches covered.">        if (!execution.abortRequested()) {</span>
+<span class="fc" id="L451">            return false;</span>
         }
-<span class="fc" id="L458">        entity.setStackingProgressPercent(execution.stackingProgressPercent());</span>
-<span class="fc" id="L459">        markAborted(entity);</span>
-<span class="fc" id="L460">        return true;</span>
+<span class="fc" id="L453">        entity.setStackingProgressPercent(execution.stackingProgressPercent());</span>
+<span class="fc" id="L454">        markAborted(entity);</span>
+<span class="fc" id="L455">        return true;</span>
     }
 
     private void failOrAbort(PreparedExecution execution, String publicFailure) {
-<span class="fc" id="L464">        synchronized (sessionLock(execution.sessionId)) {</span>
-<span class="fc" id="L465">            AstroSessionEntity entity = requireEntity(execution.sessionId);</span>
-<span class="fc" id="L466">            entity.setStackingProgressPercent(execution.stackingProgressPercent());</span>
-<span class="pc bpc" id="L467" title="1 of 2 branches missed.">            if (execution.abortRequested()) {</span>
-<span class="nc" id="L468">                markAborted(entity);</span>
+<span class="fc" id="L459">        synchronized (sessionLock(execution.sessionId)) {</span>
+<span class="fc" id="L460">            AstroSessionEntity entity = requireEntity(execution.sessionId);</span>
+<span class="fc" id="L461">            entity.setStackingProgressPercent(execution.stackingProgressPercent());</span>
+<span class="pc bpc" id="L462" title="1 of 2 branches missed.">            if (execution.abortRequested()) {</span>
+<span class="nc" id="L463">                markAborted(entity);</span>
             } else {
-<span class="fc" id="L470">                failSession(entity, publicFailure);</span>
+<span class="fc" id="L465">                failSession(entity, publicFailure);</span>
             }
-<span class="fc" id="L472">        }</span>
-<span class="fc" id="L473">    }</span>
+<span class="fc" id="L467">        }</span>
+<span class="fc" id="L468">    }</span>
 
     private void rejectExecution(
             PreparedExecution execution,
             RuntimeException failure) {
-<span class="fc" id="L478">        synchronized (sessionLock(execution.sessionId)) {</span>
-<span class="pc bpc" id="L479" title="1 of 2 branches missed.">            if (activeExecutions.remove(execution.sessionId, execution)) {</span>
-<span class="fc" id="L480">                AstroSessionEntity entity = requireEntity(execution.sessionId);</span>
-<span class="fc" id="L481">                failSession(entity, PUBLIC_SCHEDULING_FAILURE);</span>
+<span class="fc" id="L473">        synchronized (sessionLock(execution.sessionId)) {</span>
+<span class="pc bpc" id="L474" title="1 of 2 branches missed.">            if (activeExecutions.remove(execution.sessionId, execution)) {</span>
+<span class="fc" id="L475">                AstroSessionEntity entity = requireEntity(execution.sessionId);</span>
+<span class="fc" id="L476">                failSession(entity, PUBLIC_SCHEDULING_FAILURE);</span>
             }
-<span class="fc" id="L483">        }</span>
+<span class="fc" id="L478">        }</span>
+<span class="fc" id="L479">        execution.closeCamera();</span>
+<span class="fc" id="L480">    }</span>
+
+    private void finishExecution(PreparedExecution execution) {
+<span class="fc" id="L483">        activeExecutions.remove(execution.sessionId, execution);</span>
 <span class="fc" id="L484">        execution.closeCamera();</span>
 <span class="fc" id="L485">    }</span>
 
-    private void finishExecution(PreparedExecution execution) {
-<span class="fc" id="L488">        activeExecutions.remove(execution.sessionId, execution);</span>
-<span class="fc" id="L489">        execution.closeCamera();</span>
-<span class="fc" id="L490">    }</span>
-
     private AstroSessionEntity requireEntity(String sessionId) {
-<span class="fc" id="L493">        return repository.findById(sessionId).orElseThrow(</span>
-<span class="nc" id="L494">                () -&gt; new IllegalStateException(&quot;Astro session not found&quot;));</span>
+<span class="fc" id="L488">        return repository.findById(sessionId).orElseThrow(</span>
+<span class="nc" id="L489">                () -&gt; new IllegalStateException(&quot;Astro session not found&quot;));</span>
     }
 
     private void setStatus(
             AstroSessionEntity entity,
             AstroSessionStatus status,
             boolean start) {
-<span class="fc" id="L501">        entity.setStatus(status);</span>
-<span class="fc bfc" id="L502" title="All 2 branches covered.">        if (start) {</span>
-<span class="fc" id="L503">            entity.setStartedAt(Instant.now());</span>
+<span class="fc" id="L496">        entity.setStatus(status);</span>
+<span class="fc bfc" id="L497" title="All 2 branches covered.">        if (start) {</span>
+<span class="fc" id="L498">            entity.setStartedAt(Instant.now());</span>
         }
-<span class="fc" id="L505">        repository.save(entity);</span>
-<span class="fc" id="L506">    }</span>
+<span class="fc" id="L500">        repository.save(entity);</span>
+<span class="fc" id="L501">    }</span>
 
     private void persistStackingProgress(String sessionId, int progressPercent) {
-<span class="fc" id="L509">        synchronized (sessionLock(sessionId)) {</span>
-<span class="fc" id="L510">            repository.findById(sessionId).ifPresent(entity -&gt; {</span>
-<span class="pc bpc" id="L511" title="1 of 2 branches missed.">                if (entity.getStatus() == AstroSessionStatus.STACKING</span>
-<span class="pc bpc" id="L512" title="1 of 2 branches missed.">                        &amp;&amp; progressPercent &gt; entity.getStackingProgressPercent()) {</span>
-<span class="fc" id="L513">                    entity.setStackingProgressPercent(progressPercent);</span>
-<span class="fc" id="L514">                    repository.save(entity);</span>
+<span class="fc" id="L504">        synchronized (sessionLock(sessionId)) {</span>
+<span class="fc" id="L505">            repository.findById(sessionId).ifPresent(entity -&gt; {</span>
+<span class="pc bpc" id="L506" title="1 of 2 branches missed.">                if (entity.getStatus() == AstroSessionStatus.STACKING</span>
+<span class="pc bpc" id="L507" title="1 of 2 branches missed.">                        &amp;&amp; progressPercent &gt; entity.getStackingProgressPercent()) {</span>
+<span class="fc" id="L508">                    entity.setStackingProgressPercent(progressPercent);</span>
+<span class="fc" id="L509">                    repository.save(entity);</span>
                 }
-<span class="fc" id="L516">            });</span>
-<span class="fc" id="L517">        }</span>
-<span class="fc" id="L518">    }</span>
+<span class="fc" id="L511">            });</span>
+<span class="fc" id="L512">        }</span>
+<span class="fc" id="L513">    }</span>
 
     private void markAborted(AstroSessionEntity entity) {
-<span class="fc" id="L521">        entity.setStatus(AstroSessionStatus.ABORTED);</span>
-<span class="fc" id="L522">        entity.setFinishedAt(Instant.now());</span>
-<span class="fc" id="L523">        entity.setErrorMessage(&quot;Session aborted by user&quot;);</span>
-<span class="fc" id="L524">        repository.save(entity);</span>
-<span class="fc" id="L525">        log.info(&quot;Astro session {} aborted&quot;, entity.getId());</span>
-<span class="fc" id="L526">    }</span>
+<span class="fc" id="L516">        entity.setStatus(AstroSessionStatus.ABORTED);</span>
+<span class="fc" id="L517">        entity.setFinishedAt(Instant.now());</span>
+<span class="fc" id="L518">        entity.setErrorMessage(&quot;Session aborted by user&quot;);</span>
+<span class="fc" id="L519">        repository.save(entity);</span>
+<span class="fc" id="L520">        log.info(&quot;Astro session {} aborted&quot;, entity.getId());</span>
+<span class="fc" id="L521">    }</span>
 
     private void completeSession(
             AstroSessionEntity entity,
             String resultPath,
             String summary) {
-<span class="fc" id="L532">        entity.setStatus(AstroSessionStatus.COMPLETED);</span>
-<span class="fc" id="L533">        entity.setFinishedAt(Instant.now());</span>
-<span class="fc" id="L534">        entity.setResultImagePath(resultPath);</span>
-<span class="fc" id="L535">        entity.setStackingSummary(summary);</span>
-<span class="fc" id="L536">        entity.setStackingProgressPercent(100);</span>
-<span class="fc" id="L537">        entity.setErrorMessage(null);</span>
-<span class="fc" id="L538">        repository.save(entity);</span>
-<span class="fc" id="L539">        log.info(&quot;Astro session {} completed&quot;, entity.getId());</span>
-<span class="fc" id="L540">    }</span>
+<span class="fc" id="L527">        entity.setStatus(AstroSessionStatus.COMPLETED);</span>
+<span class="fc" id="L528">        entity.setFinishedAt(Instant.now());</span>
+<span class="fc" id="L529">        entity.setResultImagePath(resultPath);</span>
+<span class="fc" id="L530">        entity.setStackingSummary(summary);</span>
+<span class="fc" id="L531">        entity.setStackingProgressPercent(100);</span>
+<span class="fc" id="L532">        entity.setErrorMessage(null);</span>
+<span class="fc" id="L533">        repository.save(entity);</span>
+<span class="fc" id="L534">        log.info(&quot;Astro session {} completed&quot;, entity.getId());</span>
+<span class="fc" id="L535">    }</span>
 
     private void failSession(AstroSessionEntity entity, String publicError) {
-<span class="fc" id="L543">        entity.setStatus(AstroSessionStatus.FAILED);</span>
-<span class="fc" id="L544">        entity.setFinishedAt(Instant.now());</span>
-<span class="fc" id="L545">        entity.setErrorMessage(publicError);</span>
-<span class="fc" id="L546">        repository.save(entity);</span>
-<span class="fc" id="L547">        log.error(&quot;Astro session {} failed&quot;, entity.getId());</span>
-<span class="fc" id="L548">    }</span>
+<span class="fc" id="L538">        entity.setStatus(AstroSessionStatus.FAILED);</span>
+<span class="fc" id="L539">        entity.setFinishedAt(Instant.now());</span>
+<span class="fc" id="L540">        entity.setErrorMessage(publicError);</span>
+<span class="fc" id="L541">        repository.save(entity);</span>
+<span class="fc" id="L542">        log.error(&quot;Astro session {} failed&quot;, entity.getId());</span>
+<span class="fc" id="L543">    }</span>
 
     private static boolean isTerminal(AstroSessionStatus status) {
-<span class="nc bnc" id="L551" title="All 6 branches missed.">        return status == AstroSessionStatus.COMPLETED</span>
+<span class="nc bnc" id="L546" title="All 6 branches missed.">        return status == AstroSessionStatus.COMPLETED</span>
                 || status == AstroSessionStatus.FAILED
                 || status == AstroSessionStatus.ABORTED;
     }
 
     @Transactional
     void updateBestFocusPosition(String sessionId, int position) {
-<span class="nc" id="L558">        repository.findById(sessionId).ifPresent(entity -&gt; {</span>
-<span class="nc" id="L559">            entity.setBestFocusPosition(position);</span>
-<span class="nc" id="L560">            repository.save(entity);</span>
-<span class="nc" id="L561">        });</span>
-<span class="nc" id="L562">    }</span>
+<span class="nc" id="L553">        repository.findById(sessionId).ifPresent(entity -&gt; {</span>
+<span class="nc" id="L554">            entity.setBestFocusPosition(position);</span>
+<span class="nc" id="L555">            repository.save(entity);</span>
+<span class="nc" id="L556">        });</span>
+<span class="nc" id="L557">    }</span>
 
-<span class="fc" id="L564">    private enum ExecutionState {</span>
-<span class="fc" id="L565">        QUEUED,</span>
-<span class="fc" id="L566">        RUNNING,</span>
-<span class="fc" id="L567">        CANCELLED,</span>
-<span class="fc" id="L568">        FINISHED</span>
+<span class="fc" id="L559">    private enum ExecutionState {</span>
+<span class="fc" id="L560">        QUEUED,</span>
+<span class="fc" id="L561">        RUNNING,</span>
+<span class="fc" id="L562">        CANCELLED,</span>
+<span class="fc" id="L563">        FINISHED</span>
     }
 
     public static final class PreparedExecution implements Runnable {
         private final AstroModeService owner;
         private final String sessionId;
         private final CameraBackendSession cameraSession;
-<span class="fc" id="L575">        private final AtomicReference&lt;ExecutionState&gt; state =</span>
+<span class="fc" id="L570">        private final AtomicReference&lt;ExecutionState&gt; state =</span>
                 new AtomicReference&lt;&gt;(ExecutionState.QUEUED);
-<span class="fc" id="L577">        private final AtomicBoolean abortRequested = new AtomicBoolean();</span>
-<span class="fc" id="L578">        private final AtomicInteger stackingRowsCompleted = new AtomicInteger();</span>
-<span class="fc" id="L579">        private final AtomicInteger stackingRowsTotal = new AtomicInteger();</span>
-<span class="fc" id="L580">        private final AtomicInteger lastPersistedStackingPercent = new AtomicInteger();</span>
+<span class="fc" id="L572">        private final AtomicBoolean abortRequested = new AtomicBoolean();</span>
+<span class="fc" id="L573">        private final AtomicInteger stackingRowsCompleted = new AtomicInteger();</span>
+<span class="fc" id="L574">        private final AtomicInteger stackingRowsTotal = new AtomicInteger();</span>
+<span class="fc" id="L575">        private final AtomicInteger lastPersistedStackingPercent = new AtomicInteger();</span>
 
         private PreparedExecution(
                 AstroModeService owner,
                 String sessionId,
-<span class="fc" id="L585">                CameraBackendSession cameraSession) {</span>
-<span class="fc" id="L586">            this.owner = owner;</span>
-<span class="fc" id="L587">            this.sessionId = sessionId;</span>
-<span class="fc" id="L588">            this.cameraSession = cameraSession;</span>
-<span class="fc" id="L589">        }</span>
+<span class="fc" id="L580">                CameraBackendSession cameraSession) {</span>
+<span class="fc" id="L581">            this.owner = owner;</span>
+<span class="fc" id="L582">            this.sessionId = sessionId;</span>
+<span class="fc" id="L583">            this.cameraSession = cameraSession;</span>
+<span class="fc" id="L584">        }</span>
 
         public String sessionId() {
-<span class="nc" id="L592">            return sessionId;</span>
+<span class="nc" id="L587">            return sessionId;</span>
         }
 
         @Override
         public void run() {
-<span class="fc bfc" id="L597" title="All 2 branches covered.">            if (!state.compareAndSet(ExecutionState.QUEUED, ExecutionState.RUNNING)) {</span>
-<span class="fc" id="L598">                return;</span>
+<span class="fc bfc" id="L592" title="All 2 branches covered.">            if (!state.compareAndSet(ExecutionState.QUEUED, ExecutionState.RUNNING)) {</span>
+<span class="fc" id="L593">                return;</span>
             }
             try {
-<span class="fc" id="L601">                owner.runPrepared(this);</span>
+<span class="fc" id="L596">                owner.runPrepared(this);</span>
             } finally {
-<span class="fc" id="L603">                state.set(ExecutionState.FINISHED);</span>
-<span class="fc" id="L604">                owner.finishExecution(this);</span>
+<span class="fc" id="L598">                state.set(ExecutionState.FINISHED);</span>
+<span class="fc" id="L599">                owner.finishExecution(this);</span>
             }
-<span class="fc" id="L606">        }</span>
+<span class="fc" id="L601">        }</span>
 
         public void reject(RuntimeException failure) {
-<span class="pc bpc" id="L609" title="1 of 2 branches missed.">            if (failure == null) {</span>
-<span class="nc" id="L610">                throw new IllegalArgumentException(&quot;failure is required&quot;);</span>
+<span class="pc bpc" id="L604" title="1 of 2 branches missed.">            if (failure == null) {</span>
+<span class="nc" id="L605">                throw new IllegalArgumentException(&quot;failure is required&quot;);</span>
             }
-<span class="fc bfc" id="L612" title="All 2 branches covered.">            if (state.compareAndSet(ExecutionState.QUEUED, ExecutionState.CANCELLED)) {</span>
-<span class="fc" id="L613">                owner.rejectExecution(this, failure);</span>
+<span class="fc bfc" id="L607" title="All 2 branches covered.">            if (state.compareAndSet(ExecutionState.QUEUED, ExecutionState.CANCELLED)) {</span>
+<span class="fc" id="L608">                owner.rejectExecution(this, failure);</span>
             }
-<span class="fc" id="L615">        }</span>
+<span class="fc" id="L610">        }</span>
 
         private boolean cancelBeforeStart() {
-<span class="fc" id="L618">            return state.compareAndSet(ExecutionState.QUEUED, ExecutionState.CANCELLED);</span>
+<span class="fc" id="L613">            return state.compareAndSet(ExecutionState.QUEUED, ExecutionState.CANCELLED);</span>
         }
 
         private void requestAbort() {
-<span class="fc" id="L622">            abortRequested.set(true);</span>
-<span class="fc" id="L623">        }</span>
+<span class="fc" id="L617">            abortRequested.set(true);</span>
+<span class="fc" id="L618">        }</span>
 
         private boolean abortRequested() {
-<span class="fc" id="L626">            return abortRequested.get();</span>
+<span class="fc" id="L621">            return abortRequested.get();</span>
         }
 
         private void resetStackingProgress() {
-<span class="fc" id="L630">            stackingRowsCompleted.set(0);</span>
-<span class="fc" id="L631">            stackingRowsTotal.set(0);</span>
-<span class="fc" id="L632">            lastPersistedStackingPercent.set(0);</span>
-<span class="fc" id="L633">        }</span>
+<span class="fc" id="L625">            stackingRowsCompleted.set(0);</span>
+<span class="fc" id="L626">            stackingRowsTotal.set(0);</span>
+<span class="fc" id="L627">            lastPersistedStackingPercent.set(0);</span>
+<span class="fc" id="L628">        }</span>
 
         private void updateStackingProgress(int completedRows, int totalRows) {
-<span class="pc bpc" id="L636" title="1 of 2 branches missed.">            if (totalRows &lt;= 0) {</span>
-<span class="nc" id="L637">                return;</span>
+<span class="pc bpc" id="L631" title="1 of 2 branches missed.">            if (totalRows &lt;= 0) {</span>
+<span class="nc" id="L632">                return;</span>
             }
-<span class="fc" id="L639">            int boundedCompleted = Math.max(0, Math.min(completedRows, totalRows));</span>
-<span class="fc" id="L640">            stackingRowsTotal.set(totalRows);</span>
-<span class="fc" id="L641">            stackingRowsCompleted.accumulateAndGet(boundedCompleted, Math::max);</span>
-<span class="fc" id="L642">            persistCheckpointIfNeeded(stackingProgressPercent());</span>
-<span class="fc" id="L643">        }</span>
+<span class="fc" id="L634">            int boundedCompleted = Math.max(0, Math.min(completedRows, totalRows));</span>
+<span class="fc" id="L635">            stackingRowsTotal.set(totalRows);</span>
+<span class="fc" id="L636">            stackingRowsCompleted.accumulateAndGet(boundedCompleted, Math::max);</span>
+<span class="fc" id="L637">            persistCheckpointIfNeeded(stackingProgressPercent());</span>
+<span class="fc" id="L638">        }</span>
 
         private void persistCheckpointIfNeeded(int actualPercent) {
-<span class="fc bfc" id="L646" title="All 2 branches covered.">            int checkpoint = actualPercent &gt;= 100</span>
-<span class="fc" id="L647">                    ? 100</span>
+<span class="fc bfc" id="L641" title="All 2 branches covered.">            int checkpoint = actualPercent &gt;= 100</span>
+<span class="fc" id="L642">                    ? 100</span>
                     : (actualPercent / PROGRESS_PERSISTENCE_STEP_PERCENT)
-<span class="fc" id="L649">                    * PROGRESS_PERSISTENCE_STEP_PERCENT;</span>
-<span class="fc bfc" id="L650" title="All 2 branches covered.">            while (checkpoint &gt; 0) {</span>
-<span class="fc" id="L651">                int previous = lastPersistedStackingPercent.get();</span>
-<span class="fc bfc" id="L652" title="All 2 branches covered.">                if (checkpoint &lt;= previous) {</span>
-<span class="fc" id="L653">                    return;</span>
+<span class="fc" id="L644">                    * PROGRESS_PERSISTENCE_STEP_PERCENT;</span>
+<span class="fc bfc" id="L645" title="All 2 branches covered.">            while (checkpoint &gt; 0) {</span>
+<span class="fc" id="L646">                int previous = lastPersistedStackingPercent.get();</span>
+<span class="fc bfc" id="L647" title="All 2 branches covered.">                if (checkpoint &lt;= previous) {</span>
+<span class="fc" id="L648">                    return;</span>
                 }
-<span class="pc bpc" id="L655" title="1 of 2 branches missed.">                if (lastPersistedStackingPercent.compareAndSet(previous, checkpoint)) {</span>
-<span class="fc" id="L656">                    owner.persistStackingProgress(sessionId, checkpoint);</span>
-<span class="fc" id="L657">                    return;</span>
+<span class="pc bpc" id="L650" title="1 of 2 branches missed.">                if (lastPersistedStackingPercent.compareAndSet(previous, checkpoint)) {</span>
+<span class="fc" id="L651">                    owner.persistStackingProgress(sessionId, checkpoint);</span>
+<span class="fc" id="L652">                    return;</span>
                 }
-<span class="nc" id="L659">            }</span>
-<span class="fc" id="L660">        }</span>
+<span class="nc" id="L654">            }</span>
+<span class="fc" id="L655">        }</span>
 
         private int stackingProgressPercent() {
-<span class="fc" id="L663">            int total = stackingRowsTotal.get();</span>
-<span class="fc bfc" id="L664" title="All 2 branches covered.">            if (total &lt;= 0) {</span>
-<span class="fc" id="L665">                return 0;</span>
+<span class="fc" id="L658">            int total = stackingRowsTotal.get();</span>
+<span class="fc bfc" id="L659" title="All 2 branches covered.">            if (total &lt;= 0) {</span>
+<span class="fc" id="L660">                return 0;</span>
             }
-<span class="fc" id="L667">            return (int) Math.min(100L,</span>
-<span class="fc" id="L668">                    (stackingRowsCompleted.get() * 100L) / total);</span>
+<span class="fc" id="L662">            return (int) Math.min(100L,</span>
+<span class="fc" id="L663">                    (stackingRowsCompleted.get() * 100L) / total);</span>
         }
 
         private void closeCamera() {
-<span class="fc" id="L672">            cameraSession.close();</span>
-<span class="fc" id="L673">        }</span>
+<span class="fc" id="L667">            cameraSession.close();</span>
+<span class="fc" id="L668">        }</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

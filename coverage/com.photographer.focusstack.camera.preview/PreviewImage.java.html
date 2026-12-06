@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PreviewImage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.preview</a> &gt; <span class="el_source">PreviewImage.java</span></div><h1>PreviewImage.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.preview;
+
+import com.photographer.focusstack.common.camera.LiveViewFrame;
+
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+
+final class PreviewImage {
+
+    private PreviewImage() {}
+
+    static LiveViewFrame validate(LiveViewFrame frame) {
+<span class="pc bpc" id="L15" title="2 of 6 branches missed.">        if (frame == null || frame.data() == null || frame.data().length == 0) return null;</span>
+<span class="pc bpc" id="L16" title="1 of 4 branches missed.">        if (frame.data().length &gt; com.photographer.focusstack.camera.backend.LiveViewPayload.MAX_BYTES || !(&quot;image/png&quot;.equals(frame.contentType())</span>
+<span class="pc bpc" id="L17" title="1 of 2 branches missed.">                || &quot;image/jpeg&quot;.equals(frame.contentType()))) throw new IllegalArgumentException(&quot;Invalid preview&quot;);</span>
+<span class="fc" id="L18">        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(frame.data()))) {</span>
+<span class="fc" id="L19">            var readers = ImageIO.getImageReaders(input);</span>
+<span class="fc bfc" id="L20" title="All 2 branches covered.">            if (!readers.hasNext()) throw new IllegalArgumentException(&quot;Invalid preview&quot;);</span>
+<span class="fc" id="L21">            var reader = readers.next();</span>
+            try {
+<span class="pc bpc" id="L23" title="1 of 2 branches missed.">                if (!frame.contentType().equalsIgnoreCase(&quot;image/&quot; + reader.getFormatName())) {</span>
+<span class="nc" id="L24">                    throw new IllegalArgumentException(&quot;Invalid preview media type&quot;);</span>
+                }
+<span class="fc" id="L26">                reader.setInput(input, true, true);</span>
+<span class="fc" id="L27">                int width = reader.getWidth(0);</span>
+<span class="fc" id="L28">                int height = reader.getHeight(0);</span>
+<span class="pc bpc" id="L29" title="3 of 6 branches missed.">                if (width &lt;= 0 || height &lt;= 0 || (long) width * height &gt; 16_000_000) {</span>
+<span class="nc" id="L30">                    throw new IllegalArgumentException(&quot;Invalid preview dimensions&quot;);</span>
+                }
+<span class="fc" id="L32">                return new LiveViewFrame(frame.data(), width, height, frame.timestamp(), frame.contentType());</span>
+            } finally {
+<span class="fc" id="L34">                reader.dispose();</span>
+            }
+<span class="nc" id="L36">        } catch (IOException invalid) {</span>
+<span class="nc" id="L37">            throw new IllegalArgumentException(&quot;Invalid preview image&quot;);</span>
+        }
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

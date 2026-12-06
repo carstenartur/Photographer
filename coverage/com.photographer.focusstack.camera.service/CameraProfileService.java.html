@@ -5,51 +5,74 @@ import com.photographer.focusstack.camera.repository.CameraProfileRepository;
 import com.photographer.focusstack.common.model.CameraProfile;
 import com.photographer.focusstack.camera.exception.CameraNotFoundException;
 import org.springframework.stereotype.Service;
+import org.springframework.dao.DataIntegrityViolationException;
+import com.photographer.focusstack.camera.exception.CameraProfileAlreadyExistsException;
 
 import java.util.List;
+import java.util.function.Supplier;
+import com.photographer.focusstack.camera.exception.CameraProfileChangedException;
 
 @Service
 public class CameraProfileService {
 
     private final CameraProfileRepository repository;
 
-<span class="fc" id="L16">    public CameraProfileService(CameraProfileRepository repository) {</span>
-<span class="fc" id="L17">        this.repository = repository;</span>
-<span class="fc" id="L18">    }</span>
+<span class="fc" id="L20">    private final Object[] bindingLocks = new Object[128];</span>
+
+<span class="fc" id="L22">    public CameraProfileService(CameraProfileRepository repository) {</span>
+<span class="fc" id="L23">        java.util.Arrays.setAll(bindingLocks, i -&gt; new Object());</span>
+<span class="fc" id="L24">        this.repository = repository;</span>
+<span class="fc" id="L25">    }</span>
+
+    /** Check the post-lease binding and serialize cache resolution with profile replacement/eviction. */
+    public &lt;T&gt; T whileCurrent(CameraProfile selected, Supplier&lt;T&gt; operation) {
+<span class="fc" id="L29">        Object lock = bindingLocks[Math.floorMod(selected.id().hashCode(), bindingLocks.length)];</span>
+<span class="fc" id="L30">        synchronized (lock) {</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">            if (repository.currentSnapshot(selected.id()).filter(selected::equals).isEmpty()) {</span>
+<span class="fc" id="L32">                throw new CameraProfileChangedException();</span>
+            }
+<span class="fc" id="L34">            return operation.get();</span>
+        }
+    }
 
     public CameraProfile createProfile(CameraProfile profile) {
-<span class="fc" id="L21">        CameraProfileEntity entity = CameraProfileEntity.fromRecord(profile);</span>
-<span class="fc" id="L22">        return repository.save(entity).toRecord();</span>
+<span class="fc" id="L39">        CameraProfileEntity entity = CameraProfileEntity.fromRecord(profile);</span>
+        try {
+<span class="fc" id="L41">            return repository.insert(entity).toRecord();</span>
+<span class="fc" id="L42">        } catch (DataIntegrityViolationException collision) {</span>
+<span class="pc bpc" id="L43" title="1 of 2 branches missed.">            if (repository.existsById(profile.id())) throw new CameraProfileAlreadyExistsException();</span>
+<span class="nc" id="L44">            throw collision;</span>
+        }
     }
 
     public CameraProfile getProfile(String id) {
-<span class="fc" id="L26">        return repository.findById(id)</span>
-<span class="fc" id="L27">                .map(CameraProfileEntity::toRecord)</span>
-<span class="fc" id="L28">                .orElseThrow(() -&gt; new CameraNotFoundException(&quot;Camera profile not found: &quot; + id));</span>
+<span class="fc" id="L49">        return repository.findById(id)</span>
+<span class="fc" id="L50">                .map(CameraProfileEntity::toRecord)</span>
+<span class="fc" id="L51">                .orElseThrow(() -&gt; new CameraNotFoundException(&quot;Camera profile not found: &quot; + id));</span>
     }
 
     public List&lt;CameraProfile&gt; getAllProfiles() {
-<span class="fc" id="L32">        return repository.findAll().stream()</span>
-<span class="fc" id="L33">                .map(CameraProfileEntity::toRecord)</span>
-<span class="fc" id="L34">                .toList();</span>
+<span class="fc" id="L55">        return repository.findAll().stream()</span>
+<span class="fc" id="L56">                .map(CameraProfileEntity::toRecord)</span>
+<span class="fc" id="L57">                .toList();</span>
     }
 
     public CameraProfile updateProfile(String id, CameraProfile profile) {
-<span class="fc bfc" id="L38" title="All 2 branches covered.">        if (!repository.existsById(id)) {</span>
-<span class="fc" id="L39">            throw new CameraNotFoundException(&quot;Camera profile not found: &quot; + id);</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (!repository.existsById(id)) {</span>
+<span class="fc" id="L62">            throw new CameraNotFoundException(&quot;Camera profile not found: &quot; + id);</span>
         }
-<span class="fc" id="L41">        CameraProfileEntity entity = CameraProfileEntity.fromRecord(</span>
-<span class="fc" id="L42">                new CameraProfile(id, profile.name(), profile.backendType(), profile.host(),</span>
-<span class="fc" id="L43">                        profile.defaultStepSize(), profile.maxFrames(), profile.movementThreshold())</span>
+<span class="fc" id="L64">        CameraProfileEntity entity = CameraProfileEntity.fromRecord(</span>
+<span class="fc" id="L65">                new CameraProfile(id, profile.name(), profile.backendType(), profile.host(),</span>
+<span class="fc" id="L66">                        profile.defaultStepSize(), profile.maxFrames(), profile.movementThreshold())</span>
         );
-<span class="fc" id="L45">        return repository.save(entity).toRecord();</span>
+<span class="fc" id="L68">        return repository.save(entity).toRecord();</span>
     }
 
     public void deleteProfile(String id) {
-<span class="fc bfc" id="L49" title="All 2 branches covered.">        if (!repository.existsById(id)) {</span>
-<span class="fc" id="L50">            throw new CameraNotFoundException(&quot;Camera profile not found: &quot; + id);</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (!repository.existsById(id)) {</span>
+<span class="fc" id="L73">            throw new CameraNotFoundException(&quot;Camera profile not found: &quot; + id);</span>
         }
-<span class="fc" id="L52">        repository.deleteById(id);</span>
-<span class="fc" id="L53">    }</span>
+<span class="fc" id="L75">        repository.deleteById(id);</span>
+<span class="fc" id="L76">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,403 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CaptureRecipeService.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.recipes</a> &gt; <span class="el_source">CaptureRecipeService.java</span></div><h1>CaptureRecipeService.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.recipes;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.backend.CameraBackendTypes;
+import com.photographer.focusstack.camera.service.CameraProfileService;
+import com.photographer.focusstack.camera.service.FrameDataStore;
+import com.photographer.focusstack.camera.session.*;
+import com.photographer.focusstack.capture.CaptureRecipe;
+import com.photographer.focusstack.capture.RecipeCaptureService;
+import com.photographer.focusstack.capture.ExposureRestoreException;
+import com.photographer.focusstack.common.camera.CameraBackend;
+import jakarta.annotation.PreDestroy;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+/** Durable recipe definitions/history; each execution retains one camera lease. */
+@Service
+public final class CaptureRecipeService implements AutoCloseable, CameraShutdownParticipant {
+    private static final int MAX_RECORDS = 1000;
+    private static final int MAX_FRAME_BYTES = 128 * 1024 * 1024;
+    private static final long MAX_RUN_BYTES = 4L * 1024 * 1024 * 1024;
+    private final CameraProfileService profiles;
+    private final CameraBackendFactory backends;
+    private final CameraSessionLeaseManager leases;
+    private final CameraLeaseIdentityProvider identities;
+    private final FrameDataStore frameStore;
+    private final Path root;
+<span class="fc" id="L53">    private final ObjectMapper json = new ObjectMapper();</span>
+<span class="fc" id="L54">    private final Map&lt;String, Definition&gt; definitions = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L55">    private final Map&lt;String, RunRecord&gt; runs = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L56">    private final Map&lt;String, Active&gt; active = new ConcurrentHashMap&lt;&gt;();</span>
+<span class="fc" id="L57">    private final Semaphore capacity = new Semaphore(2);</span>
+<span class="fc" id="L58">    private final ExecutorService workers = Executors.newFixedThreadPool(2,</span>
+<span class="fc" id="L59">            Thread.ofPlatform().name(&quot;capture-recipe-&quot;, 0).daemon(true).factory());</span>
+<span class="fc" id="L60">    private final AtomicBoolean stopping = new AtomicBoolean();</span>
+<span class="fc" id="L61">    private final AtomicBoolean closed = new AtomicBoolean();</span>
+    private FileChannel lockChannel;
+    private FileLock lock;
+
+<span class="fc" id="L65">    public record Definition(String id, String owner, CaptureRecipe recipe) { }</span>
+<span class="fc" id="L66">    public record SavedRecipe(String id, CaptureRecipe recipe) { }</span>
+<span class="fc" id="L67">    public record FrameView(String id, String fileName, long bytes, String sha256,</span>
+                            int index, int repeat, int step, double evOffset, Double acknowledgedEv) { }
+<span class="fc" id="L69">    public record RunRecord(String id, String owner, String cameraId, CaptureRecipe recipe,</span>
+                            String startedAt, String status, String failureCode, List&lt;FrameView&gt; frames) { }
+<span class="fc" id="L71">    public record RunView(String id, String cameraId, CaptureRecipe recipe, String startedAt,</span>
+                          String status, String failureCode, int completedFrames, List&lt;FrameView&gt; frames) { }
+<span class="fc" id="L73">    public record PendingFrame(String id, String runId) { }</span>
+<span class="fc" id="L74">    private record Active(AtomicBoolean cancelled, CameraBackend backend, CameraSessionLease lease) { }</span>
+
+    public CaptureRecipeService(CameraProfileService profiles, CameraBackendFactory backends,
+                                CameraSessionLeaseManager leases, CameraLeaseIdentityProvider identities,
+                                FrameDataStore frameStore,
+<span class="fc" id="L79">                                @Value(&quot;${focusstack.recipes.root:./data/recipes}&quot;) String directory) {</span>
+<span class="fc" id="L80">        this.profiles = profiles;</span>
+<span class="fc" id="L81">        this.backends = backends;</span>
+<span class="fc" id="L82">        this.leases = leases;</span>
+<span class="fc" id="L83">        this.identities = identities;</span>
+<span class="fc" id="L84">        this.frameStore = frameStore;</span>
+<span class="fc" id="L85">        this.root = Path.of(directory).toAbsolutePath().normalize();</span>
+        try {
+<span class="fc" id="L87">            ensurePrivateDirectory(root);</span>
+<span class="fc" id="L88">            ensurePrivateDirectory(root.resolve(&quot;definitions&quot;));</span>
+<span class="fc" id="L89">            ensurePrivateDirectory(root.resolve(&quot;runs&quot;));</span>
+<span class="fc" id="L90">            ensurePrivateDirectory(root.resolve(&quot;pending&quot;));</span>
+<span class="fc" id="L91">            lockChannel = FileChannel.open(root.resolve(&quot;owner.lock&quot;), StandardOpenOption.CREATE,</span>
+                    StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS);
+<span class="fc" id="L93">            lock = lockChannel.tryLock();</span>
+<span class="pc bpc" id="L94" title="1 of 2 branches missed.">            if (lock == null) throw new IOException(&quot;Recipe directory already in use&quot;);</span>
+<span class="fc" id="L95">            clearStaged(root, &quot;capture-*.part&quot;);</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            for (String folder : List.of(&quot;definitions&quot;, &quot;runs&quot;, &quot;pending&quot;)) {</span>
+<span class="fc" id="L97">                clearStaged(root.resolve(folder), &quot;journal-*.part&quot;);</span>
+<span class="fc" id="L98">            }</span>
+<span class="fc" id="L99">            load(&quot;definitions&quot;, Definition.class).forEach(value -&gt; definitions.put(value.id(), value));</span>
+<span class="fc bfc" id="L100" title="All 2 branches covered.">            for (RunRecord run : load(&quot;runs&quot;, RunRecord.class)) {</span>
+<span class="fc bfc" id="L101" title="All 2 branches covered.">                RunRecord restored = run.status().equals(&quot;RUNNING&quot;)</span>
+<span class="fc" id="L102">                        ? new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),</span>
+<span class="fc" id="L103">                                &quot;INTERRUPTED&quot;, &quot;APPLICATION_RESTARTED&quot;, List.copyOf(run.frames())) : run;</span>
+<span class="fc" id="L104">                runs.put(restored.id(), restored);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">                if (restored != run) write(&quot;runs&quot;, restored.id(), restored);</span>
+<span class="fc" id="L106">            }</span>
+<span class="fc bfc" id="L107" title="All 2 branches covered.">            for (PendingFrame pending : load(&quot;pending&quot;, PendingFrame.class)) {</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">                if (!pending.id().matches(&quot;[a-f0-9-]{36}&quot;) || !pending.runId().matches(&quot;[a-f0-9-]{36}&quot;)) {</span>
+<span class="nc" id="L109">                    throw new IOException(&quot;Invalid pending frame identity&quot;);</span>
+                }
+<span class="fc" id="L111">                var run = runs.get(pending.runId());</span>
+<span class="pc bpc" id="L112" title="1 of 4 branches missed.">                if (run == null || run.frames().stream().noneMatch(frame -&gt; frame.id().equals(pending.id()))) {</span>
+<span class="fc" id="L113">                    frameStore.discard(pending.id());</span>
+                }
+<span class="fc" id="L115">                Files.deleteIfExists(root.resolve(&quot;pending&quot;).resolve(pending.id() + &quot;.json&quot;));</span>
+<span class="fc" id="L116">            }</span>
+<span class="nc" id="L117">        } catch (IOException | RuntimeException failure) {</span>
+<span class="nc bnc" id="L118" title="All 2 branches missed.">            try { if (lockChannel != null) lockChannel.close(); } catch (IOException ignored) { }</span>
+<span class="nc" id="L119">            workers.shutdownNow();</span>
+<span class="nc" id="L120">            throw new IllegalStateException(&quot;Recipe storage is unavailable&quot;, failure);</span>
+<span class="fc" id="L121">        }</span>
+<span class="fc" id="L122">    }</span>
+
+    public synchronized SavedRecipe save(String owner, CaptureRecipe recipe) {
+<span class="fc" id="L125">        requireOwner(owner);</span>
+<span class="pc bpc" id="L126" title="1 of 2 branches missed.">        if (recipe == null) throw new IllegalArgumentException(&quot;Recipe is required&quot;);</span>
+<span class="pc bpc" id="L127" title="1 of 2 branches missed.">        if (definitions.size() &gt;= MAX_RECORDS) throw busy(&quot;Recipe definition limit reached&quot;);</span>
+<span class="fc" id="L128">        String id = UUID.randomUUID().toString();</span>
+<span class="fc" id="L129">        var definition = new Definition(id, owner, recipe);</span>
+<span class="fc" id="L130">        write(&quot;definitions&quot;, id, definition);</span>
+<span class="fc" id="L131">        definitions.put(id, definition);</span>
+<span class="fc" id="L132">        return new SavedRecipe(id, recipe);</span>
+    }
+
+    public List&lt;SavedRecipe&gt; listRecipes(String owner) {
+<span class="fc" id="L136">        requireOwner(owner);</span>
+<span class="fc" id="L137">        return definitions.values().stream().filter(value -&gt; value.owner().equals(owner))</span>
+<span class="pc" id="L138">                .sorted(Comparator.comparing(value -&gt; value.recipe().name()))</span>
+<span class="fc" id="L139">                .map(value -&gt; new SavedRecipe(value.id(), value.recipe())).toList();</span>
+    }
+
+    public synchronized void deleteRecipe(String owner, String id) {
+<span class="nc" id="L143">        Definition definition = definition(owner, id);</span>
+        try {
+<span class="nc" id="L145">            Files.delete(root.resolve(&quot;definitions&quot;).resolve(definition.id() + &quot;.json&quot;));</span>
+<span class="nc" id="L146">            definitions.remove(id);</span>
+<span class="nc" id="L147">        } catch (IOException failure) { throw new UncheckedIOException(&quot;Recipe could not be deleted&quot;, failure); }</span>
+<span class="nc" id="L148">    }</span>
+
+    public RunView start(String owner, String recipeId, String cameraId) {
+<span class="fc" id="L151">        Definition definition = definition(owner, recipeId);</span>
+<span class="pc bpc" id="L152" title="3 of 6 branches missed.">        if (cameraId == null || cameraId.isBlank() || cameraId.length() &gt; 200) {</span>
+<span class="nc" id="L153">            throw new IllegalArgumentException(&quot;Camera profile is required&quot;);</span>
+        }
+<span class="pc bpc" id="L155" title="3 of 6 branches missed.">        if (stopping.get() || runs.size() &gt;= MAX_RECORDS || !capacity.tryAcquire()) {</span>
+<span class="nc" id="L156">            throw busy(&quot;Recipe execution capacity is unavailable&quot;);</span>
+        }
+<span class="fc" id="L158">        String id = UUID.randomUUID().toString();</span>
+<span class="fc" id="L159">        CameraSessionLease lease = null;</span>
+        try {
+<span class="fc" id="L161">            var profile = profiles.getProfile(cameraId);</span>
+<span class="fc" id="L162">            var identity = identities.resolve(profile);</span>
+<span class="pc bpc" id="L163" title="1 of 4 branches missed.">            if (identity.isEmpty() &amp;&amp; !&quot;folder&quot;.equals(CameraBackendTypes.canonical(profile.backendType()))) {</span>
+<span class="fc" id="L164">                throw new UnsupportedOperationException(&quot;This camera backend has no physical ownership identity&quot;);</span>
+            }
+<span class="fc" id="L166">            lease = identity.map(key -&gt; leases.acquire(new CameraLeaseRequest(</span>
+<span class="fc" id="L167">                    key, CameraWorkflowType.CAPTURE_RECIPE, id, &quot;recipe:&quot; + id, Duration.ofHours(6))))</span>
+<span class="fc" id="L168">                    .orElseGet(CameraSessionLease::noop);</span>
+<span class="fc" id="L169">            var backend = backends.getBackend(profile);</span>
+<span class="fc" id="L170">            var execution = new Active(new AtomicBoolean(), backend, lease);</span>
+<span class="fc" id="L171">            var run = new RunRecord(id, owner, cameraId, definition.recipe(), Instant.now().toString(),</span>
+<span class="fc" id="L172">                    &quot;RUNNING&quot;, null, List.of());</span>
+<span class="fc" id="L173">            synchronized (this) {</span>
+<span class="pc bpc" id="L174" title="1 of 2 branches missed.">                if (stopping.get()) throw busy(&quot;Recipe service is stopping&quot;);</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">                if (runs.size() &gt;= MAX_RECORDS) throw busy(&quot;Recipe history limit reached&quot;);</span>
+<span class="fc" id="L176">                write(&quot;runs&quot;, id, run);</span>
+<span class="fc" id="L177">                runs.put(id, run);</span>
+<span class="fc" id="L178">                active.put(id, execution);</span>
+<span class="fc" id="L179">                workers.execute(() -&gt; execute(run, execution));</span>
+<span class="fc" id="L180">            }</span>
+<span class="fc" id="L181">            return get(owner, id);</span>
+<span class="fc" id="L182">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L183">            active.remove(id);</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            if (lease != null) lease.close();</span>
+<span class="fc" id="L185">            capacity.release();</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">            if (runs.containsKey(id)) terminal(id, &quot;FAILED&quot;, &quot;START_FAILED&quot;);</span>
+<span class="fc" id="L187">            throw failure;</span>
+        }
+    }
+
+    private void execute(RunRecord run, Active execution) {
+<span class="fc" id="L192">        String status = &quot;COMPLETED&quot;;</span>
+<span class="fc" id="L193">        String failureCode = null;</span>
+        try {
+<span class="fc" id="L195">            long started = System.nanoTime();</span>
+<span class="fc" id="L196">            new RecipeCaptureService().execute(execution.backend(), run.recipe(),</span>
+<span class="pc bpc" id="L197" title="1 of 4 branches missed.">                    () -&gt; stopping.get() || execution.cancelled().get()</span>
+<span class="pc bpc" id="L198" title="1 of 2 branches missed.">                            || System.nanoTime() - started &gt;= Duration.ofHours(6).toNanos(),</span>
+<span class="fc" id="L199">                    frame -&gt; persistFrame(run.id(), frame));</span>
+<span class="pc bpc" id="L200" title="1 of 2 branches missed.">            if (execution.cancelled().get()) status = &quot;CANCELLED&quot;;</span>
+<span class="fc" id="L201">        } catch (CancellationException cancelled) {</span>
+<span class="pc bpc" id="L202" title="1 of 2 branches missed.">            status = ExposureRestoreException.occurred(cancelled) ? &quot;FAILED&quot; : &quot;CANCELLED&quot;;</span>
+<span class="pc bpc" id="L203" title="1 of 2 branches missed.">            if (status.equals(&quot;FAILED&quot;)) failureCode = &quot;EXPOSURE_RESTORE_FAILED&quot;;</span>
+<span class="fc" id="L204">        } catch (RuntimeException failure) {</span>
+<span class="fc" id="L205">            status = &quot;FAILED&quot;;</span>
+<span class="pc bpc" id="L206" title="1 of 2 branches missed.">            failureCode = ExposureRestoreException.occurred(failure)</span>
+<span class="fc" id="L207">                    ? &quot;EXPOSURE_RESTORE_FAILED&quot;</span>
+<span class="nc bnc" id="L208" title="All 2 branches missed.">                    : failure instanceof UnsupportedOperationException ? &quot;CAPABILITY_UNAVAILABLE&quot;</span>
+<span class="pc bnc" id="L209" title="All 2 branches missed.">                    : failure instanceof IllegalArgumentException ? &quot;RECIPE_UNSUPPORTED&quot; : &quot;CAPTURE_OR_STORAGE_FAILED&quot;;</span>
+        } finally {
+            try {
+<span class="fc" id="L212">                execution.backend().stopLiveView();</span>
+<span class="fc" id="L213">            } catch (RuntimeException cleanup) {</span>
+<span class="fc" id="L214">                status = &quot;FAILED&quot;;</span>
+<span class="pc bpc" id="L215" title="1 of 2 branches missed.">                if (!&quot;EXPOSURE_RESTORE_FAILED&quot;.equals(failureCode)) failureCode = &quot;CAMERA_CLEANUP_FAILED&quot;;</span>
+            } finally {
+<span class="fc" id="L217">                execution.lease().close();</span>
+<span class="fc" id="L218">                try { terminal(run.id(), status, failureCode); }</span>
+<span class="fc" id="L219">                finally { active.remove(run.id()); capacity.release(); }</span>
+            }
+        }
+<span class="fc" id="L222">    }</span>
+
+    private synchronized void persistFrame(String runId, RecipeCaptureService.Frame frame) {
+<span class="fc" id="L225">        byte[] data = frame.capture().imageData();</span>
+<span class="fc" id="L226">        RunRecord run = runs.get(runId);</span>
+<span class="pc bpc" id="L227" title="3 of 6 branches missed.">        if (data == null || data.length == 0 || data.length &gt; MAX_FRAME_BYTES</span>
+<span class="pc bpc" id="L228" title="1 of 2 branches missed.">                || run.frames().stream().mapToLong(FrameView::bytes).sum() + data.length &gt; MAX_RUN_BYTES) {</span>
+<span class="nc" id="L229">            throw new IllegalStateException(&quot;Captured original is empty or exceeds the recipe storage limit&quot;);</span>
+        }
+<span class="fc" id="L231">        String id = UUID.randomUUID().toString();</span>
+<span class="fc" id="L232">        Path temporary = null;</span>
+        try {
+<span class="fc" id="L234">            temporary = Files.createTempFile(root, &quot;capture-&quot;, &quot;.part&quot;);</span>
+<span class="fc" id="L235">            try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L236">                var buffer = ByteBuffer.wrap(data);</span>
+<span class="fc bfc" id="L237" title="All 2 branches covered.">                while (buffer.hasRemaining()) channel.write(buffer);</span>
+<span class="fc" id="L238">                channel.force(true);</span>
+            }
+<span class="fc" id="L240">            String digest = HexFormat.of().formatHex(MessageDigest.getInstance(&quot;SHA-256&quot;).digest(data));</span>
+            // Persist intent before the independently committed frame. On restart the manifest
+            // determines whether this frame was published or must be discarded.
+<span class="fc" id="L243">            write(&quot;pending&quot;, id, new PendingFrame(id, runId));</span>
+<span class="fc" id="L244">            frameStore.putFile(id, frame.capture().fileName(), temporary);</span>
+<span class="fc" id="L245">            var stored = frameStore.getOriginalFrame(id);</span>
+<span class="pc bpc" id="L246" title="2 of 4 branches missed.">            if (stored == null || Files.size(stored.path()) != data.length) throw new IOException(&quot;Original was not retained&quot;);</span>
+<span class="fc" id="L247">            var frames = new ArrayList&lt;&gt;(run.frames());</span>
+<span class="fc" id="L248">            frames.add(new FrameView(id, stored.fileName(), data.length, digest, frame.index(), frame.repeat(),</span>
+<span class="fc" id="L249">                    frame.step(), frame.evOffset(), frame.acknowledgedEv()));</span>
+<span class="fc" id="L250">            var updated = new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),</span>
+<span class="fc" id="L251">                    run.status(), run.failureCode(), List.copyOf(frames));</span>
+<span class="fc" id="L252">            write(&quot;runs&quot;, runId, updated);</span>
+<span class="fc" id="L253">            runs.put(runId, updated);</span>
+<span class="fc" id="L254">            try { Files.deleteIfExists(root.resolve(&quot;pending&quot;).resolve(id + &quot;.json&quot;)); }</span>
+<span class="pc" id="L255">            catch (IOException ignored) { /* The startup reconciler can safely finish this. */ }</span>
+<span class="nc" id="L256">        } catch (IOException | java.security.NoSuchAlgorithmException failure) {</span>
+<span class="nc" id="L257">            throw new IllegalStateException(&quot;Captured original could not be retained&quot;, failure);</span>
+        } finally {
+<span class="pc bpc" id="L259" title="1 of 2 branches missed.">            if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }</span>
+        }
+<span class="fc" id="L261">    }</span>
+
+    private synchronized void terminal(String id, String status, String failureCode) {
+<span class="fc" id="L264">        var run = runs.get(id);</span>
+<span class="fc" id="L265">        var updated = new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),</span>
+<span class="fc" id="L266">                status, failureCode, List.copyOf(run.frames()));</span>
+<span class="fc" id="L267">        write(&quot;runs&quot;, id, updated);</span>
+<span class="fc" id="L268">        runs.put(id, updated);</span>
+<span class="fc" id="L269">    }</span>
+
+<span class="fc" id="L271">    public RunView get(String owner, String id) { return view(ownedRun(owner, id)); }</span>
+
+    public List&lt;RunView&gt; listRuns(String owner) {
+<span class="fc" id="L274">        requireOwner(owner);</span>
+<span class="fc" id="L275">        return runs.values().stream().filter(run -&gt; run.owner().equals(owner))</span>
+<span class="fc" id="L276">                .sorted(Comparator.comparing(RunRecord::startedAt).reversed()).limit(100)</span>
+<span class="fc" id="L277">                .map(run -&gt; new RunView(run.id(), run.cameraId(), run.recipe(), run.startedAt(), run.status(),</span>
+<span class="fc" id="L278">                        run.failureCode(), run.frames().size(), List.of())).toList();</span>
+    }
+
+    public void cancel(String owner, String id) {
+<span class="nc" id="L282">        ownedRun(owner, id);</span>
+<span class="nc" id="L283">        Active execution = active.get(id);</span>
+<span class="nc bnc" id="L284" title="All 2 branches missed.">        if (execution != null) execution.cancelled().set(true);</span>
+<span class="nc" id="L285">    }</span>
+
+    public FrameDataStore.OriginalFrame original(String owner, String id, String frameId) {
+<span class="fc" id="L288">        var run = ownedRun(owner, id);</span>
+<span class="pc bpc" id="L289" title="1 of 2 branches missed.">        if (run.frames().stream().noneMatch(frame -&gt; frame.id().equals(frameId))) throw missing();</span>
+<span class="fc" id="L290">        var original = frameStore.getOriginalFrame(frameId);</span>
+<span class="pc bpc" id="L291" title="1 of 2 branches missed.">        if (original == null) throw missing();</span>
+<span class="fc" id="L292">        return original;</span>
+    }
+
+    public synchronized void requestCameraShutdown() {
+<span class="fc" id="L296">        stopping.set(true);</span>
+<span class="fc" id="L297">        active.values().forEach(execution -&gt; execution.cancelled().set(true));</span>
+<span class="fc" id="L298">    }</span>
+
+<span class="fc" id="L300">    public int activeCameraExecutions() { return active.size(); }</span>
+
+    @Override @PreDestroy
+    public void close() {
+<span class="pc bpc" id="L304" title="1 of 2 branches missed.">        if (!closed.compareAndSet(false, true)) return;</span>
+<span class="fc" id="L305">        requestCameraShutdown();</span>
+<span class="fc" id="L306">        workers.shutdown();</span>
+        try {
+<span class="pc bpc" id="L308" title="1 of 2 branches missed.">            if (!workers.awaitTermination(30, TimeUnit.SECONDS)) {</span>
+<span class="nc" id="L309">                throw new IllegalStateException(&quot;Camera recipe shutdown is still waiting for a camera operation&quot;);</span>
+            }
+<span class="pc bpc" id="L311" title="1 of 2 branches missed.">            if (lock != null) lock.release();</span>
+<span class="pc bpc" id="L312" title="1 of 2 branches missed.">            if (lockChannel != null) lockChannel.close();</span>
+<span class="nc" id="L313">        } catch (InterruptedException interrupted) {</span>
+<span class="nc" id="L314">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L315">            throw new IllegalStateException(&quot;Recipe shutdown interrupted&quot;);</span>
+<span class="pc" id="L316">        } catch (IOException failure) { throw new UncheckedIOException(failure); }</span>
+<span class="fc" id="L317">    }</span>
+
+    private Definition definition(String owner, String id) {
+<span class="fc" id="L320">        requireOwner(owner);</span>
+<span class="fc" id="L321">        var definition = definitions.get(id);</span>
+<span class="pc bpc" id="L322" title="1 of 4 branches missed.">        if (definition == null || !definition.owner().equals(owner)) throw missing();</span>
+<span class="fc" id="L323">        return definition;</span>
+    }
+
+    private RunRecord ownedRun(String owner, String id) {
+<span class="fc" id="L327">        requireOwner(owner);</span>
+<span class="fc" id="L328">        var run = runs.get(id);</span>
+<span class="pc bpc" id="L329" title="1 of 4 branches missed.">        if (run == null || !run.owner().equals(owner)) throw missing();</span>
+<span class="fc" id="L330">        return run;</span>
+    }
+
+    private static RunView view(RunRecord run) {
+<span class="fc" id="L334">        return new RunView(run.id(), run.cameraId(), run.recipe(), run.startedAt(),</span>
+<span class="fc" id="L335">                run.status(), run.failureCode(), run.frames().size(), List.copyOf(run.frames()));</span>
+    }
+
+    private &lt;T&gt; List&lt;T&gt; load(String folder, Class&lt;T&gt; type) throws IOException {
+<span class="fc" id="L339">        List&lt;T&gt; result = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L340">        try (var files = Files.newDirectoryStream(root.resolve(folder), &quot;*.json&quot;)) {</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">            for (Path file : files) {</span>
+<span class="pc bpc" id="L342" title="2 of 4 branches missed.">                if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) &gt; 1_048_576</span>
+                        // Recover the two worker slots from older concurrent admission, but
+                        // reject further starts until history is below the normal limit.
+<span class="pc bpc" id="L345" title="1 of 4 branches missed.">                        || result.size() &gt;= MAX_RECORDS + (folder.equals(&quot;runs&quot;) ? 2 : 0)) {</span>
+<span class="nc" id="L346">                    throw new IOException(&quot;Invalid recipe journal&quot;);</span>
+                }
+<span class="fc" id="L348">                try (var stream = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L349">                    result.add(json.readValue(stream, type));</span>
+                }
+<span class="fc" id="L351">            }</span>
+        }
+<span class="fc" id="L353">        return result;</span>
+    }
+
+    private void write(String folder, String id, Object value) {
+<span class="pc bpc" id="L357" title="1 of 2 branches missed.">        if (!id.matches(&quot;[a-f0-9-]{36}&quot;)) throw new IllegalArgumentException(&quot;Invalid recipe identity&quot;);</span>
+<span class="fc" id="L358">        Path temporary = null;</span>
+        try {
+<span class="fc" id="L360">            byte[] data = json.writeValueAsBytes(value);</span>
+<span class="pc bpc" id="L361" title="1 of 2 branches missed.">            if (data.length &gt; 1_048_576) throw new IOException(&quot;Recipe journal exceeds its limit&quot;);</span>
+<span class="fc" id="L362">            Path directory = root.resolve(folder);</span>
+<span class="fc" id="L363">            temporary = Files.createTempFile(directory, &quot;journal-&quot;, &quot;.part&quot;);</span>
+<span class="fc" id="L364">            try (var channel = FileChannel.open(temporary, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L365">                var buffer = ByteBuffer.wrap(data);</span>
+<span class="fc bfc" id="L366" title="All 2 branches covered.">                while (buffer.hasRemaining()) channel.write(buffer);</span>
+<span class="fc" id="L367">                channel.force(true);</span>
+            }
+<span class="fc" id="L369">            Files.move(temporary, directory.resolve(id + &quot;.json&quot;), StandardCopyOption.ATOMIC_MOVE,</span>
+                    StandardCopyOption.REPLACE_EXISTING);
+            // Directory fsync is available on Unix; Windows does not expose it through FileChannel.
+<span class="fc" id="L372">            try (var channel = FileChannel.open(directory, StandardOpenOption.READ)) { channel.force(true); }</span>
+<span class="pc" id="L373">            catch (java.nio.file.AccessDeniedException ignored) { }</span>
+<span class="nc" id="L374">        } catch (IOException failure) { throw new UncheckedIOException(&quot;Recipe journal is unavailable&quot;, failure); }</span>
+        finally {
+<span class="pc bpc" id="L376" title="1 of 2 branches missed.">            if (temporary != null) try { Files.deleteIfExists(temporary); } catch (IOException ignored) { }</span>
+        }
+<span class="fc" id="L378">    }</span>
+
+    private static void ensurePrivateDirectory(Path path) throws IOException {
+<span class="fc bfc" id="L381" title="All 2 branches covered.">        for (Path current = path; current != null; current = current.getParent()) {</span>
+<span class="pc bpc" id="L382" title="1 of 2 branches missed.">            if (Files.isSymbolicLink(current)) throw new IOException(&quot;Symbolic recipe storage path&quot;);</span>
+        }
+<span class="fc" id="L384">        Files.createDirectories(path);</span>
+<span class="pc bpc" id="L385" title="1 of 2 branches missed.">        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)) throw new IOException(&quot;Invalid recipe directory&quot;);</span>
+<span class="fc" id="L386">    }</span>
+
+    /** Called only while holding the exclusive store lock; these names belong to this writer. */
+    private static void clearStaged(Path directory, String pattern) throws IOException {
+<span class="fc" id="L390">        try (var files = Files.newDirectoryStream(directory, pattern)) {</span>
+<span class="fc bfc" id="L391" title="All 2 branches covered.">            for (Path file : files) Files.deleteIfExists(file);</span>
+        }
+<span class="fc" id="L393">    }</span>
+
+    private static void requireOwner(String owner) {
+<span class="pc bpc" id="L396" title="2 of 4 branches missed.">        if (owner == null || owner.isBlank()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);</span>
+<span class="fc" id="L397">    }</span>
+<span class="fc" id="L398">    private static ResponseStatusException missing() { return new ResponseStatusException(HttpStatus.NOT_FOUND); }</span>
+    private static ResponseStatusException busy(String message) {
+<span class="fc" id="L400">        return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, message);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

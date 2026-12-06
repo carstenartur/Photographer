@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusStackCoverage.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusStackCoverage.java</span></div><h1>FocusStackCoverage.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import com.photographer.focusstack.common.analysis.SharpnessMap;
+import de.regelsuche.measurement.MinimumCover;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+
+/** Spatial coverage for equally registered frames, in acquisition order. All indices are zero based. */
+public final class FocusStackCoverage {
+    private FocusStackCoverage() {}
+
+    public static final int MAX_FRAMES = 48;
+    public static final int MAX_TILES = 16_384;
+
+<span class="fc" id="L16">    public record FrameMap(int imageWidth, int imageHeight, SharpnessMap map) {}</span>
+<span class="fc" id="L17">    public record Report(int columns, int rows, int requiredTiles, List&lt;Integer&gt; coveredTilesPerPrefix,</span>
+            Integer firstCoveredPrefixLength, List&lt;Integer&gt; unresolvedTiles, List&lt;Integer&gt; greedyFrames,
+            List&lt;Integer&gt; selectedFrames, String subsetStatus, int searchNodes) {}
+
+    public static Report evaluate(List&lt;FrameMap&gt; frames, double threshold, List&lt;Integer&gt; tiles, int maxSearchNodes) {
+<span class="pc bpc" id="L22" title="3 of 6 branches missed.">        if (frames == null || frames.isEmpty() || frames.size() &gt; MAX_FRAMES)</span>
+<span class="nc" id="L23">            throw new IllegalArgumentException(&quot;Supply 1 to &quot; + MAX_FRAMES + &quot; registered frames&quot;);</span>
+<span class="pc bpc" id="L24" title="1 of 4 branches missed.">        if (!(threshold &gt; 0 &amp;&amp; threshold &lt;= 1)) throw new IllegalArgumentException(&quot;threshold must be in (0,1]&quot;);</span>
+<span class="pc bpc" id="L25" title="2 of 4 branches missed.">        if (maxSearchNodes &lt; 1 || maxSearchNodes &gt; 100_000)</span>
+<span class="nc" id="L26">            throw new IllegalArgumentException(&quot;maxSearchNodes must be in 1..100000&quot;);</span>
+<span class="fc" id="L27">        FrameMap reference = frames.getFirst();</span>
+<span class="fc" id="L28">        SharpnessMap base = reference.map();</span>
+<span class="fc" id="L29">        int cols = base.width(), rows = base.height();</span>
+<span class="pc bpc" id="L30" title="3 of 6 branches missed.">        if (cols &lt; 1 || rows &lt; 1 || (long) cols * rows &gt; MAX_TILES ||</span>
+<span class="pc bpc" id="L31" title="3 of 6 branches missed.">                reference.imageWidth() &lt; 1 || reference.imageHeight() &lt; 1 || base.blockSize() &lt; 1 ||</span>
+<span class="pc bpc" id="L32" title="1 of 2 branches missed.">                cols != Math.ceilDiv(reference.imageWidth(), base.blockSize()) ||</span>
+<span class="pc bpc" id="L33" title="1 of 2 branches missed.">                rows != Math.ceilDiv(reference.imageHeight(), base.blockSize()))</span>
+<span class="nc" id="L34">            throw new IllegalArgumentException(&quot;Invalid spatial grid or too many tiles&quot;);</span>
+<span class="fc" id="L35">        int size = cols * rows;</span>
+<span class="fc" id="L36">        var target = new BitSet(size);</span>
+<span class="fc bfc" id="L37" title="All 2 branches covered.">        if (tiles == null) target.set(0, size);</span>
+        else {
+<span class="fc bfc" id="L39" title="All 2 branches covered.">            for (Integer index : tiles) {</span>
+<span class="pc bpc" id="L40" title="2 of 6 branches missed.">                if (index == null || index &lt; 0 || index &gt;= size) throw new IllegalArgumentException(&quot;ROI tile outside grid&quot;);</span>
+<span class="fc" id="L41">                target.set(index);</span>
+<span class="fc" id="L42">            }</span>
+<span class="pc bpc" id="L43" title="1 of 2 branches missed.">            if (target.isEmpty()) throw new IllegalArgumentException(&quot;Choose at least one ROI tile&quot;);</span>
+        }
+<span class="fc" id="L45">        var sets = new ArrayList&lt;BitSet&gt;();</span>
+<span class="fc" id="L46">        var prefix = new ArrayList&lt;Integer&gt;();</span>
+<span class="fc" id="L47">        var covered = new BitSet(size);</span>
+<span class="fc" id="L48">        Integer first = null;</span>
+<span class="fc" id="L49">        int required = target.cardinality();</span>
+<span class="fc bfc" id="L50" title="All 2 branches covered.">        for (FrameMap frame : frames) {</span>
+<span class="fc" id="L51">            SharpnessMap m = frame.map();</span>
+<span class="pc bpc" id="L52" title="1 of 4 branches missed.">            if (frame.imageWidth() != reference.imageWidth() || frame.imageHeight() != reference.imageHeight() ||</span>
+<span class="pc bpc" id="L53" title="3 of 6 branches missed.">                    m.width() != cols || m.height() != rows || m.blockSize() != base.blockSize() ||</span>
+<span class="pc bpc" id="L54" title="2 of 4 branches missed.">                    m.scores() == null || m.scores().length != rows)</span>
+<span class="fc" id="L55">                throw new IllegalArgumentException(&quot;Frames must share registered image and tile dimensions&quot;);</span>
+<span class="fc" id="L56">            var passes = new BitSet(size);</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">            for (int y = 0; y &lt; rows; y++) {</span>
+<span class="pc bpc" id="L58" title="2 of 4 branches missed.">                if (m.scores()[y] == null || m.scores()[y].length != cols)</span>
+<span class="nc" id="L59">                    throw new IllegalArgumentException(&quot;Ragged score grid&quot;);</span>
+<span class="fc bfc" id="L60" title="All 2 branches covered.">                for (int x = 0; x &lt; cols; x++) {</span>
+<span class="fc" id="L61">                    double score = m.scores()[y][x];</span>
+<span class="pc bpc" id="L62" title="2 of 4 branches missed.">                    if (!(score &gt;= 0 &amp;&amp; score &lt;= 1)) throw new IllegalArgumentException(&quot;Scores must be in [0,1]&quot;);</span>
+<span class="pc bpc" id="L63" title="1 of 4 branches missed.">                    if (score &gt;= threshold &amp;&amp; target.get(y * cols + x)) passes.set(y * cols + x);</span>
+                }
+            }
+<span class="fc" id="L66">            sets.add(passes);</span>
+<span class="fc" id="L67">            covered.or(passes);</span>
+<span class="fc" id="L68">            int count = covered.cardinality();</span>
+<span class="fc" id="L69">            prefix.add(count);</span>
+<span class="fc bfc" id="L70" title="All 4 branches covered.">            if (first == null &amp;&amp; count == required) first = prefix.size();</span>
+<span class="fc" id="L71">        }</span>
+<span class="fc" id="L72">        var unresolved = (BitSet) target.clone();</span>
+<span class="fc" id="L73">        unresolved.andNot(covered);</span>
+<span class="fc" id="L74">        var cover = MinimumCover.solve(target, sets, maxSearchNodes, false, units -&gt; {});</span>
+<span class="fc" id="L75">        return new Report(cols, rows, required, List.copyOf(prefix), first, unresolved.stream().boxed().toList(), cover.greedy(),</span>
+<span class="fc" id="L76">                cover.selected(), cover.status().name(), Math.toIntExact(cover.nodes()));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

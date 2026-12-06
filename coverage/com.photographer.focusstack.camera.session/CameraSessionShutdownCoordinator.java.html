@@ -13,6 +13,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.LongSupplier;
@@ -20,7 +21,7 @@ import java.util.function.LongSupplier;
 /** Coordinates cooperative camera shutdown before transports and lease state are destroyed. */
 @Component
 public final class CameraSessionShutdownCoordinator {
-<span class="fc" id="L23">    private static final Logger log = LoggerFactory.getLogger(CameraSessionShutdownCoordinator.class);</span>
+<span class="fc" id="L24">    private static final Logger log = LoggerFactory.getLogger(CameraSessionShutdownCoordinator.class);</span>
 
     @FunctionalInterface
     interface Waiter {
@@ -33,11 +34,12 @@ public final class CameraSessionShutdownCoordinator {
     private final FaceOrbitService faceOrbit;
     private final AstroModeService astroMode;
     private final LocalBirdObserverService birdObserver;
+    private final List&lt;CameraShutdownParticipant&gt; participants;
     private final Duration timeout;
     private final Duration pollInterval;
     private final LongSupplier nanoTime;
     private final Waiter waiter;
-<span class="fc" id="L40">    private final AtomicBoolean shutdownStarted = new AtomicBoolean();</span>
+<span class="fc" id="L42">    private final AtomicBoolean shutdownStarted = new AtomicBoolean();</span>
 
     @Autowired
     public CameraSessionShutdownCoordinator(
@@ -47,12 +49,13 @@ public final class CameraSessionShutdownCoordinator {
   FaceOrbitService faceOrbit,
   AstroModeService astroMode,
   LocalBirdObserverService birdObserver,
+  List&lt;CameraShutdownParticipant&gt; participants,
   @Value(&quot;${camera.session-lease.shutdown-timeout:PT30S}&quot;) Duration timeout,
   @Value(&quot;${camera.session-lease.shutdown-poll-interval:PT0.05S}&quot;) Duration pollInterval) {
-<span class="fc" id="L52">        this(leaseManager, stackingJobs, hdrTimelapse, faceOrbit, astroMode, birdObserver,</span>
-      timeout, pollInterval, System::nanoTime,
+<span class="fc" id="L55">        this(leaseManager, stackingJobs, hdrTimelapse, faceOrbit, astroMode, birdObserver,</span>
+      participants, timeout, pollInterval, System::nanoTime,
       Thread::sleep);
-<span class="fc" id="L55">    }</span>
+<span class="fc" id="L58">    }</span>
 
     CameraSessionShutdownCoordinator(
   CameraSessionLeaseManager leaseManager,
@@ -64,71 +67,90 @@ public final class CameraSessionShutdownCoordinator {
   Duration timeout,
   Duration pollInterval,
   LongSupplier nanoTime,
-<span class="fc" id="L67">  Waiter waiter) {</span>
-<span class="fc" id="L68">        this.leaseManager = Objects.requireNonNull(leaseManager, &quot;leaseManager&quot;);</span>
-<span class="fc" id="L69">        this.stackingJobs = Objects.requireNonNull(stackingJobs, &quot;stackingJobs&quot;);</span>
-<span class="fc" id="L70">        this.hdrTimelapse = Objects.requireNonNull(hdrTimelapse, &quot;hdrTimelapse&quot;);</span>
-<span class="fc" id="L71">        this.faceOrbit = Objects.requireNonNull(faceOrbit, &quot;faceOrbit&quot;);</span>
-<span class="fc" id="L72">        this.astroMode = Objects.requireNonNull(astroMode, &quot;astroMode&quot;);</span>
-<span class="fc" id="L73">        this.birdObserver = Objects.requireNonNull(birdObserver, &quot;birdObserver&quot;);</span>
-<span class="fc" id="L74">        this.timeout = positive(timeout, &quot;timeout&quot;);</span>
-<span class="fc" id="L75">        this.pollInterval = positive(pollInterval, &quot;pollInterval&quot;);</span>
-<span class="fc" id="L76">        this.nanoTime = Objects.requireNonNull(nanoTime, &quot;nanoTime&quot;);</span>
-<span class="fc" id="L77">        this.waiter = Objects.requireNonNull(waiter, &quot;waiter&quot;);</span>
-<span class="fc" id="L78">    }</span>
+  Waiter waiter) {
+<span class="fc" id="L71">        this(leaseManager, stackingJobs, hdrTimelapse, faceOrbit, astroMode, birdObserver,</span>
+<span class="fc" id="L72">                List.of(), timeout, pollInterval, nanoTime, waiter);</span>
+<span class="fc" id="L73">    }</span>
+
+    CameraSessionShutdownCoordinator(
+  CameraSessionLeaseManager leaseManager,
+  StackingJobService stackingJobs,
+  HdrTimelapseService hdrTimelapse,
+  FaceOrbitService faceOrbit,
+  AstroModeService astroMode,
+  LocalBirdObserverService birdObserver,
+  List&lt;CameraShutdownParticipant&gt; participants,
+  Duration timeout,
+  Duration pollInterval,
+  LongSupplier nanoTime,
+<span class="fc" id="L86">  Waiter waiter) {</span>
+<span class="fc" id="L87">        this.participants = List.copyOf(participants);</span>
+<span class="fc" id="L88">        this.leaseManager = Objects.requireNonNull(leaseManager, &quot;leaseManager&quot;);</span>
+<span class="fc" id="L89">        this.stackingJobs = Objects.requireNonNull(stackingJobs, &quot;stackingJobs&quot;);</span>
+<span class="fc" id="L90">        this.hdrTimelapse = Objects.requireNonNull(hdrTimelapse, &quot;hdrTimelapse&quot;);</span>
+<span class="fc" id="L91">        this.faceOrbit = Objects.requireNonNull(faceOrbit, &quot;faceOrbit&quot;);</span>
+<span class="fc" id="L92">        this.astroMode = Objects.requireNonNull(astroMode, &quot;astroMode&quot;);</span>
+<span class="fc" id="L93">        this.birdObserver = Objects.requireNonNull(birdObserver, &quot;birdObserver&quot;);</span>
+<span class="fc" id="L94">        this.timeout = positive(timeout, &quot;timeout&quot;);</span>
+<span class="fc" id="L95">        this.pollInterval = positive(pollInterval, &quot;pollInterval&quot;);</span>
+<span class="fc" id="L96">        this.nanoTime = Objects.requireNonNull(nanoTime, &quot;nanoTime&quot;);</span>
+<span class="fc" id="L97">        this.waiter = Objects.requireNonNull(waiter, &quot;waiter&quot;);</span>
+<span class="fc" id="L98">    }</span>
 
     @PreDestroy
     public void close() {
-<span class="fc" id="L82">        shutdown();</span>
-<span class="fc" id="L83">    }</span>
+<span class="fc" id="L102">        shutdown();</span>
+<span class="fc" id="L103">    }</span>
 
     public void shutdown() {
-<span class="fc bfc" id="L86" title="All 2 branches covered.">        if (!shutdownStarted.compareAndSet(false, true)) {</span>
-<span class="fc" id="L87">  return;</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">        if (!shutdownStarted.compareAndSet(false, true)) {</span>
+<span class="fc" id="L107">  return;</span>
         }
-<span class="fc" id="L89">        leaseManager.beginShutdown();</span>
-<span class="fc" id="L90">        stackingJobs.requestCameraShutdown();</span>
-<span class="fc" id="L91">        hdrTimelapse.requestCameraShutdown();</span>
-<span class="fc" id="L92">        faceOrbit.requestCameraShutdown();</span>
-<span class="fc" id="L93">        astroMode.requestCameraShutdown();</span>
-<span class="fc" id="L94">        birdObserver.requestCameraShutdown();</span>
+<span class="fc" id="L109">        leaseManager.beginShutdown();</span>
+<span class="fc" id="L110">        stackingJobs.requestCameraShutdown();</span>
+<span class="fc" id="L111">        hdrTimelapse.requestCameraShutdown();</span>
+<span class="fc" id="L112">        faceOrbit.requestCameraShutdown();</span>
+<span class="fc" id="L113">        astroMode.requestCameraShutdown();</span>
+<span class="fc" id="L114">        birdObserver.requestCameraShutdown();</span>
+<span class="fc" id="L115">        participants.forEach(CameraShutdownParticipant::requestCameraShutdown);</span>
 
-<span class="fc" id="L96">        long deadline = Math.addExact(nanoTime.getAsLong(), timeout.toNanos());</span>
+<span class="fc" id="L117">        long deadline = Math.addExact(nanoTime.getAsLong(), timeout.toNanos());</span>
         while (true) {
-<span class="fc" id="L98">  int executions = activeExecutions();</span>
-<span class="fc" id="L99">  int leases = leaseManager.metrics().activeLeases();</span>
-<span class="fc bfc" id="L100" title="All 4 branches covered.">  if (executions == 0 &amp;&amp; leases == 0) {</span>
-<span class="fc" id="L101">      log.info(&quot;Camera shutdown completed with zero active workflows and leases&quot;);</span>
-<span class="fc" id="L102">      return;</span>
+<span class="fc" id="L119">  int executions = activeExecutions();</span>
+<span class="fc" id="L120">  int leases = leaseManager.metrics().activeLeases();</span>
+<span class="fc bfc" id="L121" title="All 4 branches covered.">  if (executions == 0 &amp;&amp; leases == 0) {</span>
+<span class="fc" id="L122">      log.info(&quot;Camera shutdown completed with zero active workflows and leases&quot;);</span>
+<span class="fc" id="L123">      return;</span>
   }
-<span class="fc bfc" id="L104" title="All 2 branches covered.">  if (nanoTime.getAsLong() &gt;= deadline) {</span>
-<span class="fc" id="L105">      throw new IllegalStateException(</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">  if (nanoTime.getAsLong() &gt;= deadline) {</span>
+<span class="fc" id="L126">      throw new IllegalStateException(</span>
               &quot;Camera shutdown timed out with &quot; + executions
                       + &quot; active workflow(s) and &quot; + leases + &quot; active lease(s)&quot;);
   }
   try {
-<span class="fc" id="L110">      waiter.await(pollInterval);</span>
-<span class="nc" id="L111">  } catch (InterruptedException interrupted) {</span>
-<span class="nc" id="L112">      Thread.currentThread().interrupt();</span>
-<span class="nc" id="L113">      throw new IllegalStateException(&quot;Camera shutdown was interrupted&quot;, interrupted);</span>
-<span class="fc" id="L114">  }</span>
-<span class="fc" id="L115">        }</span>
+<span class="fc" id="L131">      waiter.await(pollInterval);</span>
+<span class="nc" id="L132">  } catch (InterruptedException interrupted) {</span>
+<span class="nc" id="L133">      Thread.currentThread().interrupt();</span>
+<span class="nc" id="L134">      throw new IllegalStateException(&quot;Camera shutdown was interrupted&quot;, interrupted);</span>
+<span class="fc" id="L135">  }</span>
+<span class="fc" id="L136">        }</span>
     }
 
     private int activeExecutions() {
-<span class="fc" id="L119">        return stackingJobs.activeCameraExecutions()</span>
-<span class="fc" id="L120">      + hdrTimelapse.activeCameraExecutions()</span>
-<span class="fc" id="L121">      + faceOrbit.activeCameraExecutions()</span>
-<span class="fc" id="L122">      + astroMode.activeCameraExecutions()</span>
-<span class="fc" id="L123">      + birdObserver.activeCameraExecutions();</span>
+<span class="fc" id="L140">        return stackingJobs.activeCameraExecutions()</span>
+<span class="fc" id="L141">      + hdrTimelapse.activeCameraExecutions()</span>
+<span class="fc" id="L142">      + faceOrbit.activeCameraExecutions()</span>
+<span class="fc" id="L143">      + astroMode.activeCameraExecutions()</span>
+<span class="fc" id="L144">      + birdObserver.activeCameraExecutions()</span>
+<span class="fc" id="L145">      + participants.stream().mapToInt(CameraShutdownParticipant::activeCameraExecutions).sum();</span>
     }
 
     private static Duration positive(Duration value, String name) {
-<span class="fc" id="L127">        Objects.requireNonNull(value, name);</span>
-<span class="pc bpc" id="L128" title="2 of 4 branches missed.">        if (value.isZero() || value.isNegative()) {</span>
-<span class="nc" id="L129">  throw new IllegalArgumentException(name + &quot; must be positive&quot;);</span>
+<span class="fc" id="L149">        Objects.requireNonNull(value, name);</span>
+<span class="pc bpc" id="L150" title="2 of 4 branches missed.">        if (value.isZero() || value.isNegative()) {</span>
+<span class="nc" id="L151">  throw new IllegalArgumentException(name + &quot; must be positive&quot;);</span>
         }
-<span class="fc" id="L131">        return value;</span>
+<span class="fc" id="L153">        return value;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

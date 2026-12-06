@@ -81,9 +81,9 @@ import java.nio.file.Path;
     private PreviewResult extractPreview(ImageInputStream iis, String originalFileName) {
         try {
 <span class="fc" id="L83">            Cr3Container container = Cr3Parser.parse(iis);</span>
-<span class="pc bpc" id="L84" title="1 of 2 branches missed.">            if (!Cr3PreviewExtractor.hasPreview(container)) {</span>
-<span class="nc" id="L85">                log.warn(&quot;CR3 file {} has no embedded JPEG preview&quot;, originalFileName);</span>
-<span class="nc" id="L86">                return null;</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (!Cr3PreviewExtractor.hasPreview(container)) {</span>
+<span class="fc" id="L85">                log.warn(&quot;CR3 file {} has no embedded JPEG preview&quot;, originalFileName);</span>
+<span class="fc" id="L86">                return null;</span>
             }
 <span class="fc" id="L88">            byte[] jpegBytes = Cr3PreviewExtractor.extractPreviewBytes(iis, container);</span>
 <span class="pc bpc" id="L89" title="2 of 4 branches missed.">            if (jpegBytes == null || jpegBytes.length == 0) {</span>

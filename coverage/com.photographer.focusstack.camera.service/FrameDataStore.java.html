@@ -226,75 +226,79 @@ public class FrameDataStore {
 
     /** Removes a frame from cache and disk storage. */
     public void remove(String imageId) {
-<span class="fc" id="L229">        FramePaths paths = framePaths(imageId);</span>
-<span class="fc bfc" id="L230" title="All 2 branches covered.">        if (paths == null) {</span>
-<span class="fc" id="L231">            return;</span>
-        }
-<span class="fc" id="L233">        cache.invalidate(imageId);</span>
         try {
-<span class="fc" id="L235">            Files.deleteIfExists(paths.image());</span>
-<span class="fc" id="L236">            Files.deleteIfExists(paths.metadata());</span>
-<span class="nc" id="L237">        } catch (IOException exception) {</span>
-<span class="nc" id="L238">            log.warn(&quot;Failed to remove frame {} from disk: {}&quot;,</span>
-<span class="nc" id="L239">                    imageId, exception.getMessage());</span>
-<span class="fc" id="L240">        }</span>
-<span class="fc" id="L241">    }</span>
+<span class="fc" id="L230">            discard(imageId);</span>
+<span class="nc" id="L231">        } catch (IOException exception) {</span>
+<span class="nc" id="L232">            log.warn(&quot;Failed to remove frame {} from disk: {}&quot;, imageId, exception.getMessage());</span>
+<span class="fc" id="L233">        }</span>
+<span class="fc" id="L234">    }</span>
+
+    /** Removes an unpublished frame, reporting cleanup failure to a recovery journal. */
+    public void discard(String imageId) throws IOException {
+<span class="fc" id="L238">        FramePaths paths = framePaths(imageId);</span>
+<span class="fc bfc" id="L239" title="All 2 branches covered.">        if (paths == null) {</span>
+<span class="fc" id="L240">            return;</span>
+        }
+<span class="fc" id="L242">        cache.invalidate(imageId);</span>
+<span class="fc" id="L243">        Files.deleteIfExists(paths.image());</span>
+<span class="fc" id="L244">        Files.deleteIfExists(paths.metadata());</span>
+<span class="fc" id="L245">    }</span>
 
     private FrameEntry loadFromDisk(String imageId, FramePaths paths) {
-<span class="fc" id="L244">        Path imageFile = paths.image();</span>
-<span class="fc bfc" id="L245" title="All 2 branches covered.">        if (!Files.isRegularFile(imageFile, LinkOption.NOFOLLOW_LINKS)) {</span>
-<span class="fc" id="L246">            return null;</span>
+<span class="fc" id="L248">        Path imageFile = paths.image();</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        if (!Files.isRegularFile(imageFile, LinkOption.NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L250">            return null;</span>
         }
-<span class="fc" id="L248">        try (var input = Files.newInputStream(imageFile, LinkOption.NOFOLLOW_LINKS)) {</span>
-<span class="fc" id="L249">            byte[] data = input.readAllBytes();</span>
-<span class="fc" id="L250">            FrameEntry entry = new FrameEntry(safeFileName(imageId, getFileName(imageId, paths.metadata())), data);</span>
-<span class="fc" id="L251">            cache.put(imageId, entry);</span>
-<span class="fc" id="L252">            return entry;</span>
-<span class="nc" id="L253">        } catch (IOException exception) {</span>
-<span class="nc" id="L254">            log.warn(&quot;Failed to load frame {} from disk: {}&quot;,</span>
-<span class="nc" id="L255">                    imageId, exception.getMessage());</span>
-<span class="nc" id="L256">            return null;</span>
+<span class="fc" id="L252">        try (var input = Files.newInputStream(imageFile, LinkOption.NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L253">            byte[] data = input.readAllBytes();</span>
+<span class="fc" id="L254">            FrameEntry entry = new FrameEntry(safeFileName(imageId, getFileName(imageId, paths.metadata())), data);</span>
+<span class="fc" id="L255">            cache.put(imageId, entry);</span>
+<span class="fc" id="L256">            return entry;</span>
+<span class="nc" id="L257">        } catch (IOException exception) {</span>
+<span class="nc" id="L258">            log.warn(&quot;Failed to load frame {} from disk: {}&quot;,</span>
+<span class="nc" id="L259">                    imageId, exception.getMessage());</span>
+<span class="nc" id="L260">            return null;</span>
         }
     }
 
     private FramePaths framePaths(String imageId) {
         // Backend IDs may predate UUIDs. Accept a single filename component on any platform.
-<span class="pc bpc" id="L262" title="1 of 8 branches missed.">        if (imageId == null || imageId.isBlank() || imageId.equals(&quot;.&quot;) || imageId.equals(&quot;..&quot;)</span>
-<span class="fc bfc" id="L263" title="All 6 branches covered.">                || imageId.indexOf('/') &gt;= 0 || imageId.indexOf('\\') &gt;= 0 || imageId.indexOf('\0') &gt;= 0) {</span>
-<span class="fc" id="L264">            return null;</span>
+<span class="pc bpc" id="L266" title="1 of 8 branches missed.">        if (imageId == null || imageId.isBlank() || imageId.equals(&quot;.&quot;) || imageId.equals(&quot;..&quot;)</span>
+<span class="fc bfc" id="L267" title="All 6 branches covered.">                || imageId.indexOf('/') &gt;= 0 || imageId.indexOf('\\') &gt;= 0 || imageId.indexOf('\0') &gt;= 0) {</span>
+<span class="fc" id="L268">            return null;</span>
         }
         try {
-<span class="fc" id="L267">            Path fileName = Path.of(imageId);</span>
-<span class="pc bpc" id="L268" title="1 of 2 branches missed.">            if (fileName.getRoot() != null) {</span>
-<span class="nc" id="L269">                return null;</span>
+<span class="fc" id="L271">            Path fileName = Path.of(imageId);</span>
+<span class="pc bpc" id="L272" title="1 of 2 branches missed.">            if (fileName.getRoot() != null) {</span>
+<span class="nc" id="L273">                return null;</span>
             }
-<span class="fc" id="L271">            Path image = storageDir.resolve(fileName).normalize();</span>
-<span class="fc" id="L272">            Path metadata = storageDir.resolve(imageId + &quot;.meta&quot;).normalize();</span>
-<span class="pc bpc" id="L273" title="2 of 4 branches missed.">            if (!image.startsWith(storageDir) || !metadata.startsWith(storageDir)</span>
-<span class="pc bpc" id="L274" title="2 of 4 branches missed.">                    || !storageDir.equals(image.getParent()) || !storageDir.equals(metadata.getParent())) {</span>
-<span class="nc" id="L275">                return null;</span>
+<span class="fc" id="L275">            Path image = storageDir.resolve(fileName).normalize();</span>
+<span class="fc" id="L276">            Path metadata = storageDir.resolve(imageId + &quot;.meta&quot;).normalize();</span>
+<span class="pc bpc" id="L277" title="2 of 4 branches missed.">            if (!image.startsWith(storageDir) || !metadata.startsWith(storageDir)</span>
+<span class="pc bpc" id="L278" title="2 of 4 branches missed.">                    || !storageDir.equals(image.getParent()) || !storageDir.equals(metadata.getParent())) {</span>
+<span class="nc" id="L279">                return null;</span>
             }
-<span class="fc" id="L277">            return new FramePaths(image, metadata);</span>
-<span class="nc" id="L278">        } catch (InvalidPathException exception) {</span>
-<span class="nc" id="L279">            return null;</span>
+<span class="fc" id="L281">            return new FramePaths(image, metadata);</span>
+<span class="nc" id="L282">        } catch (InvalidPathException exception) {</span>
+<span class="nc" id="L283">            return null;</span>
         }
     }
 
     private static String safeFileName(String imageId, String fileName) {
-<span class="pc bpc" id="L284" title="2 of 4 branches missed.">        return fileName != null &amp;&amp; !fileName.isBlank()</span>
-<span class="pc" id="L285">                ? fileName : imageId + &quot;.bin&quot;;</span>
+<span class="pc bpc" id="L288" title="2 of 4 branches missed.">        return fileName != null &amp;&amp; !fileName.isBlank()</span>
+<span class="pc" id="L289">                ? fileName : imageId + &quot;.bin&quot;;</span>
     }
 
     boolean isCached(String imageId) {
-<span class="pc bpc" id="L289" title="1 of 4 branches missed.">        return imageId != null &amp;&amp; cache.getIfPresent(imageId) != null;</span>
+<span class="pc bpc" id="L293" title="1 of 4 branches missed.">        return imageId != null &amp;&amp; cache.getIfPresent(imageId) != null;</span>
     }
 
     void cleanUpCache() {
-<span class="fc" id="L293">        cache.cleanUp();</span>
-<span class="fc" id="L294">    }</span>
+<span class="fc" id="L297">        cache.cleanUp();</span>
+<span class="fc" id="L298">    }</span>
 
     int cachedEntryCount() {
-<span class="fc" id="L297">        return cache.asMap().size();</span>
+<span class="fc" id="L301">        return cache.asMap().size();</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
