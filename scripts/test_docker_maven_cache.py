@@ -73,7 +73,7 @@ if arguments[arguments.index('--target') + 1] == 'maven-cache-export':
         path.write_text(content, encoding="utf-8")
         return path
 
-    def test_restore_uses_explicit_context_builder_and_uncached_target(self):
+    def test_restore_uses_explicit_context_builder_without_pruning_cache_mounts(self):
         self.write(self.repository, "org/example/old.jar", "keep")
         result = self.invoke("restore")
         self.assertEqual(0, result.returncode, result.stderr)
@@ -81,7 +81,7 @@ if arguments[arguments.index('--target') + 1] == 'maven-cache-export':
         self.assertEqual(["buildx", "build"], arguments[:2])
         self.assertEqual("fixture-builder", arguments[arguments.index("--builder") + 1])
         self.assertEqual("maven-cache-restore", arguments[arguments.index("--target") + 1])
-        self.assertIn("--no-cache", arguments)
+        self.assertNotIn("--no-cache", arguments)
         self.assertIn("maven-repository=" + str(self.repository), arguments)
         self.assertEqual(str(SCRIPT.parent.parent / "Dockerfile"),
                          arguments[arguments.index("--file") + 1])
@@ -101,7 +101,7 @@ if arguments[arguments.index('--target') + 1] == 'maven-cache-export':
         result = self.invoke("save")
         self.assertEqual(0, result.returncode, result.stderr)
         arguments = self.recorded_call()
-        self.assertIn("--no-cache", arguments)
+        self.assertNotIn("--no-cache", arguments)
         self.assertEqual("maven-cache-export", arguments[arguments.index("--target") + 1])
         options = dict(item.split("=", 1) for item in next(csv.reader([
             arguments[arguments.index("--output") + 1]])))
@@ -125,10 +125,26 @@ if arguments[arguments.index('--target') + 1] == 'maven-cache-export':
         self.assertIn("export", result.stderr.lower())
         self.recorded_call()
 
-    def test_empty_export_does_not_remove_existing_artifacts(self):
+    def test_each_transfer_gets_a_fresh_layer_key_without_pruning_mounts(self):
+        self.write(self.export, "org/example/new.jar", "new")
+        for mode in ("restore", "restore", "save", "save"):
+            result = self.invoke(mode)
+            self.assertEqual(0, result.returncode, result.stderr)
+        calls = [json.loads(line) for line in self.calls.read_text().splitlines()]
+        keys = []
+        for arguments in calls:
+            self.assertNotIn("--no-cache", arguments)
+            self.assertNotIn("--no-cache-filter", arguments)
+            value = arguments[arguments.index("--build-arg") + 1]
+            self.assertRegex(value, r"^MAVEN_CACHE_TRANSFER=[a-f0-9]{32}$")
+            keys.append(value)
+        self.assertEqual(4, len(set(keys)))
+
+    def test_empty_export_fails_without_removing_existing_artifacts(self):
         artifact = self.write(self.repository, "org/example/old.jar", "keep")
         result = self.invoke("save")
-        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("empty Maven cache", result.stderr)
         self.assertEqual("keep", artifact.read_text())
 
     def test_exported_symlink_cannot_copy_outside_the_repository(self):

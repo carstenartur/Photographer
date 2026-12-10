@@ -211,7 +211,7 @@ jobs:
         id: maven-cache
         uses: ./.github/actions/maven-cache
         with:
-          scope: docker
+          scope: docker-v2
 
       - name: Restore Docker Maven cache mount
         env:

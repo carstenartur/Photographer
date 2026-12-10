@@ -8,13 +8,17 @@ FROM maven:3.10.0-eclipse-temurin-27 AS maven-base
 # These independent targets let scripts/docker_maven_cache.py restore and save
 # the mount on fresh CI builders. Normal image builds skip these targets.
 FROM maven-base AS maven-cache-restore
+ARG MAVEN_CACHE_TRANSFER
 RUN --mount=type=bind,from=maven-repository,target=/maven-cache-seed \
     --mount=type=cache,id=photographer-maven,target=/root/.m2/repository,sharing=locked \
-    cp -a /maven-cache-seed/. /root/.m2/repository/
+    test -n "$MAVEN_CACHE_TRANSFER" \
+    && cp -a /maven-cache-seed/. /root/.m2/repository/
 
 FROM maven-base AS maven-cache-copy
+ARG MAVEN_CACHE_TRANSFER
 RUN --mount=type=cache,id=photographer-maven,target=/root/.m2/repository,sharing=locked \
-    mkdir -p /maven-cache-export \
+    test -n "$MAVEN_CACHE_TRANSFER" \
+    && mkdir -p /maven-cache-export \
     && cp -a /root/.m2/repository/. /maven-cache-export/
 
 FROM scratch AS maven-cache-export

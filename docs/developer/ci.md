@@ -73,7 +73,7 @@ caches cannot replace caches used by `main`.
 Fiji distribution uses the same keys in a direct restore-only step, allowing it
 to build historical source tags that predate the local cache action.
 
-Docker builds use the same artifact cache under the `docker` scope. The project's
+Docker builds use the same artifact cache under the `docker-v2` scope. The project's
 [Docker Maven cache script](../../scripts/docker_maven_cache.py) loads it into the
 `photographer-maven` cache mount before the build and exports new downloads before
 the cache action saves it. It uses the Maven image already declared in the
@@ -91,9 +91,12 @@ python3 scripts/docker_maven_cache.py save --repository "$HOME/.m2/repository"
 ```
 
 When using a named builder, pass the same `--builder` value to all three commands.
-The restore and export targets always run, because changes inside a mutable cache
-mount do not invalidate Docker's layer cache. Export adds downloaded artifacts to
-the host repository without deleting unrelated existing dependencies.
+The restore and export targets receive a fresh build argument on each invocation,
+because changes inside a mutable cache mount do not invalidate Docker's layer
+cache. Do not use `--no-cache` for these transfers: BuildKit also prunes referenced
+cache mounts, leaving nothing to export. Export adds downloaded artifacts to the
+host repository without deleting unrelated existing dependencies. An empty export
+fails the transfer instead of silently reporting a successful cache save.
 
 ## CodeQL from a checkout
 

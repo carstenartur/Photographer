@@ -8,16 +8,18 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import uuid
 
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 
 def build_cache_target(target, builder, arguments):
-    # Mutable cache mounts are not inputs to Docker's layer-cache key. Both
-    # transfers must execute even when the Dockerfile and artifacts are unchanged.
+    # A fresh build argument reruns the transfer without pruning the mount.
+    # --no-cache also clears referenced cache mounts before the build starts.
     command = ["docker", "buildx", "build", "--file", str(PROJECT_ROOT / "Dockerfile"),
-               "--target", target, "--no-cache"]
+               "--target", target,
+               "--build-arg", f"MAVEN_CACHE_TRANSFER={uuid.uuid4().hex}"]
     if builder:
         command.extend(["--builder", builder])
     subprocess.run([*command, *arguments, str(PROJECT_ROOT)], check=True)
@@ -27,6 +29,9 @@ def merge_artifacts(exported, repository):
     if exported.is_symlink() or not exported.is_dir():
         raise ValueError("Docker did not produce a regular Maven cache export directory")
     entries = list(exported.rglob("*"))
+    if not any(source.is_file() for source in entries):
+        raise ValueError("Docker exported an empty Maven cache; use the same builder "
+                         "for restore, build and save")
     # Validate the complete export before writing, including existing destination
     # directories, so symlinks cannot redirect writes outside this repository.
     for source in entries:
