@@ -12,6 +12,7 @@ on:
       - 'app/src/main/java/com/photographer/focusstack/FocusStackApplication.java'
       - 'app/src/main/resources/application-docker.yml'
       - 'app/src/test/java/com/photographer/focusstack/app/config/Ccapi*.java'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/ccapi-packaged-runtime.yml'
   workflow_dispatch:
 
@@ -35,8 +36,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: ccapi-runtime
       - name: Test external binding and startup validation
         shell: bash
         run: |

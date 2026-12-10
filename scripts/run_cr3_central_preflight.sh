@@ -31,9 +31,7 @@ repo_root=$(git rev-parse --show-toplevel)
 cd "$repo_root"
 
 if [[ $# -eq 0 ]]; then
-  revision=$(mvn -B -ntp -N -q help:evaluate \
-    -Dexpression=revision -DforceStdout -Dstyle.color=never)
-  version=${revision%-SNAPSHOT}
+  version=$(python3 scripts/cr3_repository.py --print-candidate)
 else
   version=$1
 fi

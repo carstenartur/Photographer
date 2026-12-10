@@ -16,6 +16,7 @@ on:
       - 'docs/cleanroom/generated-evidence.json'
       - 'scripts/manage_cr3_generated_evidence.py'
       - 'scripts/test_manage_cr3_generated_evidence.py'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/cr3-research.yml'
       - 'pom.xml'
       - 'scripts/verify-cr3-research.sh'
@@ -46,8 +47,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-research
       - name: Test research verification command
         run: python3 scripts/test_verify_cr3_research.py
       - name: Run focused pull-request evidence

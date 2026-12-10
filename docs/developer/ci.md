@@ -53,6 +53,30 @@ bash scripts/verify-cr3-research.sh --focused
 bash scripts/verify-cr3-research.sh --full
 ```
 
+## Maven dependency caching
+
+CI restores Maven's local repository through the shared
+[Maven cache action](../../.github/actions/maven-cache/action.yml). Its key includes
+the runner OS and architecture, the build family and all reactor POMs, Maven
+extensions and wrapper configuration. Each build family saves its completed cache
+after a successful job, so a short consumer build cannot occupy the product
+build's cache key with an incomplete dependency set.
+
+When a dependency update changes that key, the action first restores the latest
+cache for the same build family, then tries another Maven build family and the
+previous `setup-java` cache format. Existing artifacts remain available; Maven
+downloads only the additional versions or metadata it needs. This differs from
+`setup-java`'s exact-key-only Maven restore. GitHub's normal branch isolation still
+applies: pull requests can read the default branch's cache, while their saved
+caches cannot replace caches used by `main`.
+
+Docker builds use the same artifact cache under the `docker` scope. The pinned
+BuildKit Cache Dance action loads it into the `photographer-maven` cache mount
+before the build and extracts new downloads before the cache action saves it.
+Both Maven build steps share that locked mount, preserving dependencies across
+POM changes and fresh CI builders. The separate Docker layer cache can also skip
+unchanged build steps; local Docker builds retain the mount on their own builder.
+
 ## CodeQL from a checkout
 
 Run the actual CodeQL analysis for all five configured languages through Maven:
@@ -75,8 +99,8 @@ The other identifiers are `javascript-typescript`, `python`, `c-cpp` and `action
 The runner uses two threads and a 4096 MB CodeQL memory budget by default; override
 them with `-Dcodeql.threads` and `-Dcodeql.ram` when needed.
 
-The CodeQL jobs restore the product build's Maven dependency cache using the same
-root `pom.xml` key. They have read-only cache access, so the five language jobs do
+The CodeQL jobs restore the product build's Maven dependency cache using its
+`product` scope and the same fallback keys. They have read-only cache access, so the five language jobs do
 not publish incomplete dependency caches under the shared key.
 On a cache miss, Maven still resolves dependencies normally. CI wraps the same
 Maven command with the repository's bounded retry helper for transient transfer

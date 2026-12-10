@@ -18,6 +18,43 @@ import run_maven_with_retry
 from test_validate_cr3_central_bundle import valid_entries, VERSION
 
 
+class ReleaseCandidateTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        scripts = self.root / 'scripts'
+        scripts.mkdir()
+        for name in ('cr3_repository.py', 'validate_cr3_central_bundle.py'):
+            (scripts / name).write_bytes(Path(__file__).with_name(name).read_bytes())
+        self.command = [sys.executable, str(scripts / 'cr3_repository.py'), '--print-candidate']
+
+    def resolve(self, revision):
+        (self.root / 'pom.xml').write_text(
+            '<project xmlns="http://maven.apache.org/POM/4.0.0">'
+            '<parent><version>9.9.9</version></parent>'
+            f'<version>{revision}</version><properties><revision>{revision}</revision>'
+            '</properties></project>', encoding='utf-8')
+        return subprocess.run(self.command, cwd=self.root, text=True, capture_output=True,
+                              env={**os.environ, 'PATH': ''}, timeout=10)
+
+    def test_reads_snapshot_and_release_candidates_without_maven(self):
+        for revision in ('1.2.3-SNAPSHOT', '1.2.3'):
+            with self.subTest(revision=revision):
+                result = self.resolve(revision)
+                self.assertEqual(0, result.returncode, result.stderr)
+                self.assertEqual('1.2.3\n', result.stdout)
+                self.assertEqual('', result.stderr)
+
+    def test_rejects_missing_unresolved_and_malformed_revisions(self):
+        for revision in ('', '${unknown}', '1.2', '1.2.3-SNAPSHOT-SNAPSHOT', '../1.2.3'):
+            with self.subTest(revision=revision):
+                result = self.resolve(revision)
+                self.assertNotEqual(0, result.returncode)
+                self.assertEqual('', result.stdout)
+                self.assertIn('revision', result.stderr)
+
+
 class RepositoryTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()

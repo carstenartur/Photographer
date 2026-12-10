@@ -209,6 +209,19 @@ def stage_release(root: Path, version: str):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('version', help='release version X.Y.Z')
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('version', nargs='?', help='release version X.Y.Z')
+    mode.add_argument('--print-candidate', action='store_true',
+                      help='read the release candidate from the root POM without starting Maven')
     args = parser.parse_args()
-    print('Verified Maven release payload SHA-256:', stage_release(ROOT, args.version))
+    if args.print_candidate:
+        try:
+            revision = ET.parse(ROOT / 'pom.xml').findtext('{*}properties/{*}revision', '').strip()
+        except (OSError, ET.ParseError) as error:
+            parser.error(f'Cannot read the root POM revision: {error}')
+        candidate = revision.removesuffix('-SNAPSHOT')
+        if not VERSION.fullmatch(candidate):
+            parser.error(f'Expected an X.Y.Z release candidate, found root POM revision {revision!r}')
+        print(candidate)
+    else:
+        print('Verified Maven release payload SHA-256:', stage_release(ROOT, args.version))

@@ -21,6 +21,7 @@ on:
       - 'session-core/src/main/java/com/photographer/focusstack/session/**'
       - 'session-core/src/test/java/com/photographer/focusstack/session/**'
       - 'docs/ccapi-session-ownership.md'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/ccapi-session-lease.yml'
   workflow_dispatch:
 
@@ -46,8 +47,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: ccapi-session
       - name: Run app and dependency unit tests
         shell: bash
         run: |

@@ -36,10 +36,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          # Share the product build's dependency cache without five competing writers.
-          cache: maven
-          cache-dependency-path: pom.xml
-          cache-read-only: true
+
+      - name: Restore the product dependency cache
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: product
+          read-only: 'true'
 
       - name: Run CodeQL through Maven
         run: >-

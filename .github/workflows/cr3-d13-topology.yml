@@ -8,6 +8,7 @@ on:
       - 'docs/cleanroom/d13-*.md'
       - 'docs/cleanroom/experiment-ledger.json'
       - 'docs/cr3-results/*D13*.md'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/cr3-d13-topology.yml'
   workflow_dispatch:
 
@@ -33,8 +34,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-topology
       - name: Stage research dependencies
         # Downstream modules consume the test JARs produced by the reactor.
         run: >-
