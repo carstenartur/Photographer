@@ -70,6 +70,9 @@ downloads only the additional versions or metadata it needs. This differs from
 applies: pull requests can read the default branch's cache, while their saved
 caches cannot replace caches used by `main`.
 
+Fiji distribution uses the same keys in a direct restore-only step, allowing it
+to build historical source tags that predate the local cache action.
+
 Docker builds use the same artifact cache under the `docker` scope. The project's
 [Docker Maven cache script](../../scripts/docker_maven_cache.py) loads it into the
 `photographer-maven` cache mount before the build and exports new downloads before

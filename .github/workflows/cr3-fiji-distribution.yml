@@ -103,9 +103,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
-          cache: maven
 
       - name: Read Maven retry tooling from the workflow revision
+        id: maven-tooling
         env:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
@@ -114,6 +114,19 @@ jobs:
           mkdir -p "$RUNNER_TEMP/maven-retry"
           git show "$WORKFLOW_SHA:scripts/run_maven_with_retry.py" > "$RUNNER_TEMP/maven-retry/run_maven_with_retry.py"
           git show "$WORKFLOW_SHA:scripts/test_run_maven_with_retry.py" > "$RUNNER_TEMP/maven-retry/test_run_maven_with_retry.py"
+          printf 'repository-path=%s/.m2/repository\n' "$HOME" >> "$GITHUB_OUTPUT"
+          printf 'legacy-architecture=%s\n' "${RUNNER_ARCH,,}" >> "$GITHUB_OUTPUT"
+
+      # Historical source tags can predate the local Maven cache action.
+      - name: Restore the product dependency cache without saving
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ steps.maven-tooling.outputs.repository-path }}
+          key: maven-v1-${{ runner.os }}-${{ runner.arch }}-product-${{ hashFiles('**/pom.xml', '**/.mvn/extensions.xml', '**/.mvn/wrapper/maven-wrapper.properties') }}
+          restore-keys: |
+            maven-v1-${{ runner.os }}-${{ runner.arch }}-product-
+            maven-v1-${{ runner.os }}-${{ runner.arch }}-
+            setup-java-${{ runner.os }}-${{ steps.maven-tooling.outputs.legacy-architecture }}-maven-
 
       - name: Test update-site publication
         run: |
