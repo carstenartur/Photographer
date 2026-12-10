@@ -89,6 +89,7 @@ jobs:
         run: |
           python3 scripts/test_check_ci_results.py
           python3 scripts/test_ci_change_scope.py
+          python3 scripts/test_docker_maven_cache.py
           python3 scripts/test_verify_cr3_research.py
           python3 scripts/test_compare_jmh.py
           python3 scripts/test_run_jmh_compare_refs.py
@@ -212,20 +213,11 @@ jobs:
         with:
           scope: docker
 
-      # Its post step exports the mount before the Maven cache action saves it.
       - name: Restore Docker Maven cache mount
-        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          scratch-dir: ${{ steps.maven-cache.outputs.repository-path }}-dance
-          cache-map: |
-            {
-              "${{ steps.maven-cache.outputs.repository-path }}": {
-                "target": "/root/.m2/repository",
-                "id": "photographer-maven",
-                "sharing": "locked"
-              }
-            }
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+          MAVEN_REPOSITORY: ${{ steps.maven-cache.outputs.repository-path }}
+        run: python3 scripts/docker_maven_cache.py restore --builder "$BUILDER" --repository "$MAVEN_REPOSITORY"
 
       - name: Build Docker image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -237,6 +229,12 @@ jobs:
           tags: focusstack:test
           cache-from: type=gha,scope=photographer
           cache-to: type=gha,scope=photographer,mode=max
+
+      - name: Export Docker Maven cache before saving
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+          MAVEN_REPOSITORY: ${{ steps.maven-cache.outputs.repository-path }}
+        run: python3 scripts/docker_maven_cache.py save --builder "$BUILDER" --repository "$MAVEN_REPOSITORY"
 
       - name: Verify existing volume ownership remains compatible
         shell: bash

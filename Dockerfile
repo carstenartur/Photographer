@@ -3,7 +3,24 @@
 # CI restores and saves this mount separately from the exported layer cache.
 # Local Docker builds reuse the same mount on their builder.
 # Stage 1: Build — Maven (frontend-maven-plugin manages its own Node for React build)
-FROM maven:3.10.0-eclipse-temurin-27 AS build
+FROM maven:3.10.0-eclipse-temurin-27 AS maven-base
+
+# These independent targets let scripts/docker_maven_cache.py restore and save
+# the mount on fresh CI builders. Normal image builds skip these targets.
+FROM maven-base AS maven-cache-restore
+RUN --mount=type=bind,from=maven-repository,target=/maven-cache-seed \
+    --mount=type=cache,id=photographer-maven,target=/root/.m2/repository,sharing=locked \
+    cp -a /maven-cache-seed/. /root/.m2/repository/
+
+FROM maven-base AS maven-cache-copy
+RUN --mount=type=cache,id=photographer-maven,target=/root/.m2/repository,sharing=locked \
+    mkdir -p /maven-cache-export \
+    && cp -a /root/.m2/repository/. /maven-cache-export/
+
+FROM scratch AS maven-cache-export
+COPY --from=maven-cache-copy /maven-cache-export/ /
+
+FROM maven-base AS build
 
 WORKDIR /app
 

@@ -70,12 +70,27 @@ downloads only the additional versions or metadata it needs. This differs from
 applies: pull requests can read the default branch's cache, while their saved
 caches cannot replace caches used by `main`.
 
-Docker builds use the same artifact cache under the `docker` scope. The pinned
-BuildKit Cache Dance action loads it into the `photographer-maven` cache mount
-before the build and extracts new downloads before the cache action saves it.
+Docker builds use the same artifact cache under the `docker` scope. The project's
+[Docker Maven cache script](../../scripts/docker_maven_cache.py) loads it into the
+`photographer-maven` cache mount before the build and exports new downloads before
+the cache action saves it. It uses the Maven image already declared in the
+Dockerfile and requires no additional third-party GitHub Action.
 Both Maven build steps share that locked mount, preserving dependencies across
 POM changes and fresh CI builders. The separate Docker layer cache can also skip
 unchanged build steps; local Docker builds retain the mount on their own builder.
+
+The same transfer is available from a checkout:
+
+```bash
+python3 scripts/docker_maven_cache.py restore --repository "$HOME/.m2/repository"
+docker buildx build --load -t photographer:local .
+python3 scripts/docker_maven_cache.py save --repository "$HOME/.m2/repository"
+```
+
+When using a named builder, pass the same `--builder` value to all three commands.
+The restore and export targets always run, because changes inside a mutable cache
+mount do not invalidate Docker's layer cache. Export adds downloaded artifacts to
+the host repository without deleting unrelated existing dependencies.
 
 ## CodeQL from a checkout
 

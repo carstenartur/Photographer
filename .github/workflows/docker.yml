@@ -59,20 +59,11 @@ jobs:
         with:
           scope: docker
 
-      # Its post step exports the mount before the Maven cache action saves it.
       - name: Restore Docker Maven cache mount
-        uses: reproducible-containers/buildkit-cache-dance@5422eac04292c961a382e0f584ea0f03ad9da723 # v3.4.0
-        with:
-          builder: ${{ steps.buildx.outputs.name }}
-          scratch-dir: ${{ steps.maven-cache.outputs.repository-path }}-dance
-          cache-map: |
-            {
-              "${{ steps.maven-cache.outputs.repository-path }}": {
-                "target": "/root/.m2/repository",
-                "id": "photographer-maven",
-                "sharing": "locked"
-              }
-            }
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+          MAVEN_REPOSITORY: ${{ steps.maven-cache.outputs.repository-path }}
+        run: python3 scripts/docker_maven_cache.py restore --builder "$BUILDER" --repository "$MAVEN_REPOSITORY"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -102,3 +93,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=photographer
           cache-to: type=gha,scope=photographer,mode=max
+
+      - name: Export Docker Maven cache before saving
+        env:
+          BUILDER: ${{ steps.buildx.outputs.name }}
+          MAVEN_REPOSITORY: ${{ steps.maven-cache.outputs.repository-path }}
+        run: python3 scripts/docker_maven_cache.py save --builder "$BUILDER" --repository "$MAVEN_REPOSITORY"
