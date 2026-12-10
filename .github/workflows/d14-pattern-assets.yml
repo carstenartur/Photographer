@@ -8,6 +8,7 @@ on:
       - 'docs/cr3-patterns/**'
       - 'tools/cr3/*d14*.py'
       - 'canon-cr3-research/**/D14DifferentialAnalyzer*.java'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/d14-pattern-assets.yml'
   pull_request:
     branches: [main]
@@ -15,6 +16,7 @@ on:
       - 'docs/cr3-patterns/**'
       - 'tools/cr3/*d14*.py'
       - 'canon-cr3-research/**/D14DifferentialAnalyzer*.java'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/d14-pattern-assets.yml'
   workflow_dispatch:
 
@@ -46,8 +48,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-pattern-assets
 
       - name: Install deterministic PDF toolchain
         run: >-

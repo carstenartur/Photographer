@@ -25,6 +25,7 @@ on:
       - 'scripts/test_run_maven_with_retry.py'
       - 'scripts/prepare_jmh_history.py'
       - 'scripts/test_prepare_jmh_history.py'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/cr3-benchmark.yml'
   pull_request:
     branches: [main]
@@ -50,6 +51,7 @@ on:
       - 'scripts/test_run_maven_with_retry.py'
       - 'scripts/prepare_jmh_history.py'
       - 'scripts/test_prepare_jmh_history.py'
+      - '.github/actions/maven-cache/**'
       - '.github/workflows/cr3-benchmark.yml'
   schedule:
     # Longitudinal full-suite history; PRs use the short same-runner sentinel below.
@@ -96,8 +98,12 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        if: steps.scope.outputs.measure == 'true'
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-calibration
       - name: Measure fork count and execution order on one runner
         if: steps.scope.outputs.measure == 'true'
         run: python3 scripts/calibrate_cr3_sentinels.py --output-dir "$RUNNER_TEMP/calibration"
@@ -131,8 +137,11 @@ jobs:
         with:
           java-version: '25'
           distribution: temurin
-          cache: maven
-          cache-dependency-path: pom.xml
+
+      - name: Restore Maven dependencies
+        uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-benchmark
 
       - name: Prepare benchmark output directory
         shell: bash
