@@ -52,6 +52,7 @@ cleanup() {
   rm -rf "$gnupg_home"
 }
 trap cleanup EXIT INT TERM
+python3 scripts/cr3_repository.py --seed-dependencies "$maven_repository"
 
 cat > "$gnupg_home/key-parameters" <<'EOF'
 Key-Type: RSA
@@ -79,7 +80,7 @@ python3 scripts/test_validate_cr3_source_coordinates.py
 python3 scripts/validate_cr3_source_coordinates.py "$repo_root"
 
 # Point the official plugin at a fresh output directory, and validate its unmodified ZIP.
-mvn -B --no-transfer-progress \
+python3 scripts/run_maven_with_retry.py -B --no-transfer-progress \
   -Dmaven.repo.local="$maven_repository" \
   -f release/canon-cr3-public/pom.xml \
   -Pcentral-release \
@@ -99,6 +100,7 @@ python3 scripts/validate_cr3_central_bundle.py \
   "$bundle" \
   "$version" \
   --gnupg-home "$gnupg_home"
+python3 scripts/cr3_repository.py --save-dependencies "$maven_repository"
 
 (
   cd "$output_dir"

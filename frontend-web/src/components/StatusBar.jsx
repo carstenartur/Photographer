@@ -33,17 +33,19 @@ export default function StatusBar() {
 
   useEffect(() => {
     let active = true;
+    let timer;
     async function poll() {
       try {
         const data = await fetchSystemInfo();
         if (active) setInfo(data);
       } catch {
         // ignore – will retry
+      } finally {
+        if (active) timer = setTimeout(poll, 10_000);
       }
     }
     poll();
-    const id = setInterval(poll, 10_000);
-    return () => { active = false; clearInterval(id); };
+    return () => { active = false; clearTimeout(timer); };
   }, []);
 
   if (!info) return null;

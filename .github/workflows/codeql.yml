@@ -40,7 +40,7 @@ jobs:
       - name: Restore the product dependency cache
         uses: ./.github/actions/maven-cache
         with:
-          scope: product
+          scope: product-v2
           read-only: 'true'
 
       - name: Run CodeQL through Maven

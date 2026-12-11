@@ -8,13 +8,36 @@ For Java 21 or newer, add `io.github.carstenartur:cr3-imageio:0.1.8` to your app
 
 ## Git-backed repository
 
-Run from the Photographer checkout with JDK 25, Maven 3.9.x, Git and Python 3. The first command performs the Maven file deployment alone. The second performs a fresh deployment, validates every payload, checksums and flattened POM, and resolves `cr3-imageio` and its five sibling libraries using an empty Maven consumer cache.
+Run from the Photographer checkout with JDK 25, Maven 3.9.x, Git and Python 3. The first command performs the Maven file deployment alone. The second performs a fresh deployment, validates every payload, checksums and flattened POM, and resolves `cr3-imageio` and its five sibling libraries using an isolated Maven consumer repository.
 
 ```bash
 mvn -B -ntp -f release/canon-cr3-public/pom.xml -Ppublic-repository-release \
   -Drevision=0.1.5 clean deploy
 python3 scripts/cr3_repository.py 0.1.5
 ```
+
+The automated consumers and Central preflight reuse third-party plugins and
+dependencies from `~/.m2/repository`. Both Photographer groups,
+`io.github.carstenartur` and `com.photographer.focusstack` (including subgroups),
+are excluded from the copy. The staged consumer must still download every
+candidate POM and JAR from the staged repository and match its bytes. Existing
+Maven origin metadata
+is copied unchanged; failed-download markers, partial files and symlinks are
+excluded. After successful verification, third-party downloads are copied back
+so that subsequent consumers can reuse them. The temporary candidate repository
+is then deleted.
+
+If Maven uses a different local repository through settings or `-Dmaven.repo.local`,
+select that same path explicitly for these helpers:
+
+```bash
+PHOTOGRAPHER_MAVEN_DEPENDENCY_CACHE=/path/to/maven-repository \
+  python3 scripts/cr3_repository.py 0.1.5
+```
+
+The same environment variable applies to `run_cr3_central_preflight.sh` and
+`verify_central_release.py`. The dependency copy needs no Maven invocation or
+network access.
 
 Both commands produce `target/public-maven-repository/`. Ordinary dependency downloads use Maven's configured repositories. Neither command publishes remotely or needs a Central token or signing key. Select one publisher profile per build.
 

@@ -340,7 +340,10 @@ def exercise(browser, page, url, password, captures, keep_camera=False):
     assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
     if not keep_camera:
         page.once('dialog', lambda dialog: dialog.accept())
-        camera.get_by_role('button', name='Delete').click()
+        with page.expect_response(lambda response: response.request.method == 'DELETE'
+                                  and response.url == url + '/api/v1/cameras/' + profile_id) as deletion:
+            camera.get_by_role('button', name='Delete').click()
+        assert deletion.value.status == 204, deletion.value.text()
         expect(camera).to_have_count(0)
 
     page.goto(url + '/jobs/missing-browser-test')

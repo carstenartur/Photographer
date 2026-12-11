@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -24,6 +25,68 @@ VERSION = re.compile(r'[0-9]+\.[0-9]+\.[0-9]+')
 ROOT = Path(__file__).resolve().parents[1]
 STAGE = Path('target/public-maven-repository')
 CHECKSUMS = ('md5', 'sha1', 'sha256', 'sha512')
+PROJECT_GROUP_PATHS = (Path(PUBLIC_GROUP_PATH), Path('com/photographer/focusstack'))
+
+
+def dependency_cache_source() -> Path:
+    override = os.environ.get('PHOTOGRAPHER_MAVEN_DEPENDENCY_CACHE')
+    if override is not None:
+        if not override.strip():
+            raise ValueError('PHOTOGRAPHER_MAVEN_DEPENDENCY_CACHE must not be empty')
+        return Path(override)
+    return Path.home() / '.m2/repository'
+
+
+def copy_dependency_cache(source: Path, destination: Path, *, require_empty: bool) -> int:
+    """Copy third-party files and actual Maven origin metadata, excluding project groups."""
+    source = source.expanduser().resolve()
+    destination = destination.expanduser().resolve()
+    if source.is_relative_to(destination) or destination.is_relative_to(source):
+        raise ValueError('Dependency cache source and destination must be separate directories')
+    destination.mkdir(parents=True, exist_ok=True)
+    if require_empty and any(destination.iterdir()):
+        raise ValueError('Dependency cache destination must be empty')
+    count = 0
+    for directory, directories, files in os.walk(source, followlinks=False):
+        parent = Path(directory)
+        relative = parent.relative_to(source)
+        directories[:] = [name for name in directories
+                          if not (parent / name).is_symlink()
+                          and not any((relative / name).is_relative_to(group)
+                                      for group in PROJECT_GROUP_PATHS)]
+        for name in files:
+            artifact = parent / name
+            if (artifact.is_symlink() or not artifact.is_file()
+                    or name.endswith(('.lastUpdated', '.part', '.lock', '.tmp'))
+                    or name == 'resolver-status.properties'):
+                continue
+            target = destination / relative / name
+            if any(path.is_symlink() for path in (target, *target.parents)
+                   if path.is_relative_to(destination)):
+                raise ValueError(f'Dependency cache destination contains a symlink: {target}')
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # Copy, do not hard-link: Maven may change its disposable repository.
+            # Keep _remote.repositories unchanged so Resolver still checks origin.
+            with tempfile.NamedTemporaryFile(dir=target.parent, prefix='.dependency-cache-',
+                                             delete=False) as output:
+                temporary = Path(output.name)
+            try:
+                shutil.copy2(artifact, temporary)
+                temporary.replace(target)
+            finally:
+                temporary.unlink(missing_ok=True)
+            count += 1
+    return count
+
+
+def seed_dependency_cache(destination: Path, source: Path | None = None) -> int:
+    """Populate an isolated repository without admitting installed Photographer artifacts."""
+    return copy_dependency_cache(source or dependency_cache_source(), destination, require_empty=True)
+
+
+def save_dependency_cache(source: Path, destination: Path | None = None) -> int:
+    """Retain successful third-party downloads for the next independent consumer."""
+    return copy_dependency_cache(source, destination or dependency_cache_source(), require_empty=False)
 
 
 def validate_stage(stage: Path, version: str) -> str:
@@ -165,9 +228,10 @@ def serve_stage(stage: Path):
 
 
 def verify_consumer(root: Path, stage: Path, version: str):
-    """A fresh independent Maven consumer resolves cr3-imageio and all five siblings."""
+    """Resolve every candidate from the stage, reusing only third-party downloads."""
     with tempfile.TemporaryDirectory(prefix='cr3-maven-consumer-') as tmp:
         cache = Path(tmp) / 'repository'
+        print(f'Seeded {seed_dependency_cache(cache)} third-party Maven cache files')
         jars = Path(tmp) / 'jars'
         with serve_stage(stage) as (url, served):
             subprocess.run([sys.executable, str(Path(__file__).with_name('run_maven_with_retry.py')),
@@ -187,6 +251,7 @@ def verify_consumer(root: Path, stage: Path, version: str):
                     raise ValueError(f'consumer did not resolve {name} from the staged repository')
             if not (jars / (artifact + '-' + version + '.jar')).is_file():
                 raise ValueError(f'missing transitive dependency {artifact}')
+        print(f'Saved {save_dependency_cache(cache)} third-party Maven cache files')
 
 
 def stage_release(root: Path, version: str):
@@ -213,6 +278,10 @@ if __name__ == '__main__':
     mode.add_argument('version', nargs='?', help='release version X.Y.Z')
     mode.add_argument('--print-candidate', action='store_true',
                       help='read the release candidate from the root POM without starting Maven')
+    mode.add_argument('--seed-dependencies', type=Path, metavar='DIRECTORY',
+                      help='seed an empty Maven repository with cached third-party dependencies')
+    mode.add_argument('--save-dependencies', type=Path, metavar='DIRECTORY',
+                      help='retain third-party downloads from a verified isolated Maven repository')
     args = parser.parse_args()
     if args.print_candidate:
         try:
@@ -223,5 +292,9 @@ if __name__ == '__main__':
         if not VERSION.fullmatch(candidate):
             parser.error(f'Expected an X.Y.Z release candidate, found root POM revision {revision!r}')
         print(candidate)
+    elif args.seed_dependencies is not None:
+        print(f'Seeded {seed_dependency_cache(args.seed_dependencies)} third-party Maven cache files')
+    elif args.save_dependencies is not None:
+        print(f'Saved {save_dependency_cache(args.save_dependencies)} third-party Maven cache files')
     else:
         print('Verified Maven release payload SHA-256:', stage_release(ROOT, args.version))
