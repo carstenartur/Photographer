@@ -1,5 +1,6 @@
-import { useEffect, useState, useRef, useCallback } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { runCameraRequest } from '../api/cameraRequests';
 import {
   getAllCameras,
   createCamera,
@@ -178,18 +179,6 @@ export default function CameraList() {
     () => searchParams.get('new') === '1',
   );
   const [error, setError] = useState(null);
-  const cameraRequests = useRef(new Map());
-
-  // Polling and profile edits need the same server-side camera lease.
-  const runCameraRequest = useCallback((id, operation) => {
-    const requests = cameraRequests.current;
-    const result = (requests.get(id) ?? Promise.resolve()).then(operation);
-    const tail = result.catch(() => {});
-    requests.set(id, tail);
-    return result.finally(() => {
-      if (requests.get(id) === tail) requests.delete(id);
-    });
-  }, []);
 
   useEffect(() => {
     let cancelled = false;

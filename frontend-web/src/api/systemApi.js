@@ -1,5 +1,6 @@
 import { request } from './auth';
+import { runCameraInventoryRequest } from './cameraRequests';
 
 export async function fetchSystemInfo() {
-  return request('/system/info');
+  return runCameraInventoryRequest(() => request('/system/info'));
 }

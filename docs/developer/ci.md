@@ -34,6 +34,8 @@ mvn -B --no-transfer-progress -pl frontend-web -P frontend-checks verify
 ```
 
 Use the [testing guide](testing.md) for the frontend and packaged-browser smoke commands.
+The Docker browser-smoke job uses Ubuntu 24.04 with the pinned Playwright version,
+so `ubuntu-latest` runner migrations do not change its browser system dependencies.
 
 To verify the installed CR3 artifacts against the isolated Maven consumer, stage the six Maven libraries with JDK 25, then run the smoke module with JDK 21.
 
@@ -120,9 +122,11 @@ The other identifiers are `javascript-typescript`, `python`, `c-cpp` and `action
 The runner uses two threads and a 4096 MB CodeQL memory budget by default; override
 them with `-Dcodeql.threads` and `-Dcodeql.ram` when needed.
 
-The CodeQL jobs restore the product build's Maven dependency cache using its
-`product` scope and the same fallback keys. They have read-only cache access, so the five language jobs do
-not publish incomplete dependency caches under the shared key.
+The product build runs repository utility tests through the Maven
+`repository-checks` profile, so its cache includes the `exec-maven-plugin` and
+dependencies also needed by the CodeQL profile. CodeQL restores this cache using
+the `product-v2` scope and the same fallback keys. Its five language jobs have
+read-only cache access and do not publish partial caches under the shared key.
 On a cache miss, Maven still resolves dependencies normally. CI wraps the same
 Maven command with the repository's bounded retry helper for transient transfer
 errors such as HTTP 429 or 503. To reproduce that invocation locally:

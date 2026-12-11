@@ -11,7 +11,7 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from validate_cr3_central_bundle import PRIMARY_SUFFIXES, PUBLIC_ARTIFACTS, PUBLIC_GROUP_PATH
-from cr3_repository import VERSION
+from cr3_repository import VERSION, save_dependency_cache, seed_dependency_cache
 
 CENTRAL = 'https://repo.maven.apache.org/maven2/'
 
@@ -44,8 +44,10 @@ def state(distribution, version, fetch=urlopen):
 def verify_consumer(version, distribution):
     with tempfile.TemporaryDirectory(prefix='cr3-central-consumer-') as directory:
         cache = Path(directory, 'cache')
+        print(f'Seeded {seed_dependency_cache(cache)} third-party Maven cache files')
         jars = Path(directory, 'jars')
-        subprocess.run(['mvn', '-B', '-ntp', '-f', 'release/canon-cr3-consumer/pom.xml',
+        subprocess.run([sys.executable, str(Path(__file__).with_name('run_maven_with_retry.py')),
+                        '-B', '-ntp', '-f', 'release/canon-cr3-consumer/pom.xml',
                         '-Dmaven.repo.local=' + str(cache), '-DoutputDirectory=' + str(jars),
                         '-Dcr3.version=' + version,
                         'org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies'], check=True)
@@ -54,6 +56,7 @@ def verify_consumer(version, distribution):
             actual = (jars / name).read_bytes()
             if actual != (distribution / PUBLIC_GROUP_PATH / artifact / version / name).read_bytes():
                 raise ValueError('External consumer resolved different bytes for ' + name)
+        print(f'Saved {save_dependency_cache(cache)} third-party Maven cache files')
 
 
 def main():

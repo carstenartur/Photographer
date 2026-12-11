@@ -80,21 +80,14 @@ jobs:
       - name: Restore Maven dependencies
         uses: ./.github/actions/maven-cache
         with:
-          scope: product
+          scope: product-v2
 
       - name: Validate CR3 reference manifest
         run: python3 scripts/validate_cr3_reference_manifest.py
 
       - name: Test repository utility scripts
         run: |
-          python3 scripts/test_check_ci_results.py
-          python3 scripts/test_ci_change_scope.py
-          python3 scripts/test_docker_maven_cache.py
-          python3 scripts/test_verify_cr3_research.py
-          python3 scripts/test_compare_jmh.py
-          python3 scripts/test_run_jmh_compare_refs.py
-          python3 scripts/test_prepare_jmh_history.py
-          python3 scripts/test_validate_ccapi_transport_boundary.py
+          python3 scripts/run_maven_with_retry.py -B --no-transfer-progress -N -P repository-checks verify
           python3 scripts/validate_ccapi_transport_boundary.py .
 
       - name: Build and verify product modules
@@ -187,7 +180,8 @@ jobs:
 
   docker-build:
     name: Docker Build Smoke Test
-    runs-on: ubuntu-latest
+    # Keep Playwright's browser dependencies on a supported, stable runner image.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     needs: [java-verify, frontend-build]
     # Scheduled and manual runs skip the upstream path classifier.
