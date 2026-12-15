@@ -408,6 +408,90 @@
       "productionDecision": "Keep the current codec and evaluate prediction changes separately from C-RAW runs.",
       "missingRunMetadataReason": "Local JVM comparisons. The digest covers forks.tsv. The report identifies the overlays and replay parameters.",
       "status": "complete"
+    },
+    {
+      "id": "PERF3",
+      "title": "Mirrored optical sampling",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Share radial geometry and shading for four reflections while retaining independent coordinate rounding.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Optical-only screen, then paired ImageIO imports with the combined candidate on 9fff8aa.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED on the three profiled originals with 16.3–29.8% less elapsed time for complete imports. No benefit claimed for the unprofiled R5.",
+      "productionDecision": "Use the guarded optical path and retain the original tone curve. The extra tone shortcut increased CPU time.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF4",
+      "title": "Lossless prediction loop",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Retain the bit reservoir and predicted Rice width across ordinary codes.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3.",
+      "implementationScope": "Isolated prediction screen followed by one-worker and four-worker mosaic reads with the combined candidate.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED on both cameras. Single-worker time fell and native fingerprints agreed.",
+      "productionDecision": "Keep bounded handling for runs, escapes, final codes and invalid samples.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF5",
+      "title": "Adaptive quantization groups",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Expand groups of two and four coefficients with a separate bounded tail.",
+      "fixedInputs": "R5 Mark II frames 000, 499 and 998, with 24 detail bands per frame.",
+      "implementationScope": "Only the expansion class changes in the standalone replay. The combined sensor check covers all 999 frames.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:d45086655608f62eb4fa55dc1e74c0687f153cd417193ded59899e35dd0342ca",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED for isolated expansion. All six process pairs improved with identical coefficient hashes. End-to-end RGB16 speed on the R5 remains uncertain.",
+      "productionDecision": "Use the grouped loop and preserve the original map and final partial group.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers expansion.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF6",
+      "title": "Bounded CRX input windows",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Size input windows by subband resolution and reduce the lossless window.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Measure Java thread allocation and process RSS in combined imports. Check window limits independently of the caller-owned mosaic.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED for allocation. The four Bayer imports allocate 128 to 874 KiB less per read. Peak RSS changes little.",
+      "productionDecision": "Keep smaller read windows. Reject shared lifting rows because sparse synthesis exposed stale samples.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
     }
   ]
 }

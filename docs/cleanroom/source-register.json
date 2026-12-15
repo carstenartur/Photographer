@@ -360,6 +360,24 @@
         "algorithm": "sha256",
         "digest": "388a35703e56c19fe5bf90ff01d893ce881621a3142a124bcdc5abcf3acba9d2"
       }
+    },
+    {
+      "id": "SRC-023",
+      "class": "black-box-reference",
+      "title": "LibRaw 0.22.3 prebuilt Linux binary for paired import measurements",
+      "citation": "conda-forge, https://conda.anaconda.org/conda-forge/linux-64/libraw-0.22.3-hab3bfc1_0.conda, SHA-256 998bd633349c75ff01549c398e990d0e0b34df1f3673f63c880becd99d8fcc90",
+      "verifiedDate": "2026-12-15",
+      "permittedUse": "Measure a separate client using the public API, compare timing and check complete native mosaic fingerprints.",
+      "prohibitedUse": "Using implementation details to derive decoder behaviour or treating different RGB outputs as equivalent.",
+      "repositoryEvidence": [
+        "docs/cr3/import-comparison-2026-11-22/manifest.json",
+        "scripts/benchmarks/libraw_bench.c",
+        "docs/cr3-results/2026-12-15-profiled-import/fingerprints.tsv"
+      ],
+      "integrity": {
+        "algorithm": "sha256",
+        "digest": "2438367b851633f3a8584ba63cf9fae2f432fefef544933eed2c572890d91a85"
+      }
     }
   ]
 }

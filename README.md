@@ -108,22 +108,18 @@ The high-ISO example reaches 1.99 with lens shading set to zero and the other co
 
 ### RGB16 import performance
 
-The current fully profiled RGB16 default has a further exact sRGB quantization optimization. Paired complete imports against `567983ff` on Java 21 and 25 with Serial GC reduced median elapsed time by 7–26% across three recordings, with 10–22% less CPU time. The comparison uses four logical CPUs, a warm JVM, unchanged full-image fingerprints, and no Vector API flag. [Measurements, memory accounting and reproduction](docs/cr3/srgb-quantization-performance-2026-11-25/README.md)
+On three originals with supported optical profiles, the changes in [PR #504](https://github.com/carstenartur/Photographer/pull/504) reduced the median time for `ImageIO.read(File)` by **16.3–29.8%**. The R5 Mark II macro capture had no matching lens profile. Its RGB16 time increased in this panel. The [full comparison](docs/cr3-results/2026-12-15-profiled-import/README.md) includes the R5 follow-up, all measured times, CPU use, peak memory and reproduction steps.
 
-The following historical comparison measures neutral RGB16 at commit `6cb25a7`, before lens and camera tone profiles became the default. Each timed import opened one original and returned a fresh, full-resolution RGB16 image. The table gives median times on four AMD EPYC logical CPUs with a warm filesystem cache. Photographer used `ImageIO.read(File)` on Java 21. LibRaw used bilinear demosaicing. Each process made three warmup reads before timing. See [profiled rendering and its import cost](docs/cr3/camera-rendering.md#import-cost) for the current processing path.
+| Original | Before (`9fff8aa`), ms | PR #504, ms | LibRaw 0.22.3, ms |
+|---|---:|---:|---:|
+| G5 X II RAW | 673.6 | 563.7 | 692.9 |
+| G5 X II C-RAW | 757.3 | 531.9 | 643.7 |
+| EOS R RAW | 1302.0 | 1004.9 | 1090.5 |
+| R5 II C-RAW | 185.4 | 216.7 | 713.9 |
 
-| Camera and recording | Photographer (`6cb25a7`), ms | LibRaw 0.21.4, ms |
-| --- | ---: | ---: |
-| PowerShot G5 X Mark II RAW | 229 | 685 |
-| PowerShot G5 X Mark II C-RAW | 215 | 700 |
-| EOS R RAW | 342 | 1,040 |
-| EOS R8 C-RAW | 315 | 784 |
-| PowerShot G7 X Mark III C-RAW | 237 | 642 |
-| EOS R5 Mark II C-RAW (APS-C) | 231 | 689 |
+These are warm imports on four AMD EPYC logical CPUs with Java 25 and the Vector API. Each read returns a fresh RGB16 image. Photographer finished sooner than LibRaw on these four recordings, with higher total CPU time on the three profiled files. The engines use different crops and colour processing. For the full Bayer mosaic the sample fingerprints agreed on all four files, and LibRaw was faster on three.
 
-Peak process memory (RSS) was 40–49% lower for Photographer across these six files. The engines apply different crops and color processing. On the EOS R their output dimensions were nearly identical and peak RSS was 239 versus 469 MiB. For an assessment of the developed image itself, see the [comparison with Canon’s embedded camera JPEG](docs/cr3/camera-jpeg-comparison.md).
-
-For applications that only need the Bayer mosaic, the two decoders returned byte-identical sensor values on three tested originals. On G5 X Mark II RAW the timings overlapped across runs (79 versus 86 ms). LibRaw was faster on G5 X Mark II C-RAW (82 versus 58 ms) and EOS R RAW (136 versus 102 ms). [Measurements, image dimensions and reproduction](docs/cr3/import-comparison-2026-11-24/README.md) · [Earlier release comparison with LibRaw 0.22.3](docs/cr3/import-comparison-2026-11-22/README.md)
+[Camera rendering](docs/cr3/camera-rendering.md#import-cost) · [Comparison with Canon JPEGs](docs/cr3/camera-jpeg-comparison.md) · [Earlier neutral RGB16 comparison](docs/cr3/import-comparison-2026-11-24/README.md)
 
 ## Run the web application
 
