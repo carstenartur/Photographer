@@ -87,15 +87,13 @@ final class CrxWaveletDetail implements CrxWaveletTile.RowReader {
             int aboveRight = x + 1 < width ? history[x + 1] : 0;
             boolean guard = x + 1 < width && ((left | above | aboveRight) & NONZERO) == 0;
             int leading = Long.numberOfLeadingZeros(word);
-            int size = leading + k + 1;
             int quotient = leading - (guard ? 1 : 0);
+            int size = leading + k + 1;
             int symbol;
             if (quotient >= 0 && quotient < CrxEntropyState.ESCAPE_QUOTIENT && size <= remaining) {
                 // A zero guard extends the prefix. The extracted remainder includes the terminator.
                 int value = ((quotient - 1) << k) + (int) (word >>> (Long.SIZE - size));
-                // Align past the optional run flag so the width lookup always
-                // takes the high six bits. The reservoir still advances by size.
-                int prefix = (int) ((word << (guard ? 1 : 0)) >>> (Long.SIZE - PREFIX_BITS));
+                int prefix = (int) (word >>> (Long.SIZE - PREFIX_BITS - (guard ? 1 : 0))) & PREFIX_MASK;
                 k = NEXT_WIDTH[((aboveRight & WIDTH_MASK) << ABOVE_SHIFT) | (k << PREFIX_BITS) | prefix];
                 symbol = value + (guard ? 1 : 0);
                 word <<= size;
