@@ -33,6 +33,19 @@ class CrxDetailRowsTest {
     }
 
     @Test
+    void matchesEveryInitialByteAcrossGuardedAndUnguardedSites() throws IOException {
+        // A single column has no run guard. Wider rows can enter run mode
+        // and must also decode the interruption without another guard.
+        byte[] data = new byte[128];
+        Arrays.fill(data, (byte) 0x55);
+        for (int first = 0; first < 256; first++) {
+            data[1] = (byte) first;
+            compare(data, 1, 8, 1);
+            compare(data, 17, 8, 1);
+        }
+    }
+
+    @Test
     void matchesSequentialRowsAndBitPositionsAcrossRefills() throws IOException {
         var random = new Random(500);
         for (int width : new int[]{1, 2, 3, 7, 16, 63, 64, 65, 337, 1344}) {

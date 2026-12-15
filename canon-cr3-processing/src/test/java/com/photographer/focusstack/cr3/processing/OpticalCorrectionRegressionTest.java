@@ -1,6 +1,8 @@
 package com.photographer.focusstack.cr3.processing;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.imageio.ImageTypeSpecifier;
 import java.awt.Rectangle;
@@ -32,9 +34,10 @@ class OpticalCorrectionRegressionTest {
             "5a7fa4c4066ccf571d4d45948142d87e9a205c6bc07823bb3fb364abe930665e"
     };
 
-    @Test
-    void delayedRowsWrapOnBothSidesAndUseLessThanAFullPlane() {
-        int width = 754, height = 1538;
+    @ParameterizedTest
+    // The second case ends with five rows and thirteen blocks, leaving a one-block batch.
+    @CsvSource({"754, 1538", "714, 1354"})
+    void delayedRowsWrapOnBothSidesAndUseLessThanAFullPlane(int width, int height) {
         var lens = correction(6);
         var bounds = new Rectangle(width, height);
         var plan = lens.select16(width, height, bounds, 1, 1, .6);
