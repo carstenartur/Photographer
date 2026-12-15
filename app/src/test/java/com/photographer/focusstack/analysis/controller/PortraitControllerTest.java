@@ -62,6 +62,20 @@ class PortraitControllerTest {
     }
 
     @Test
+    void validatesFocusStackOptionsAndPinsMarkerCoordinates() throws Exception {
+        var mvc = endpoint(processor);
+        mvc.perform(multipart(URL).file(blank(100)).param("focusStack", "true")).andExpect(status().isBadRequest());
+        for (String invalid : List.of("UNKNOWN,8,9", "NOSE,3", "HAIR,3,4|HAIR,8,9", "NOSE,NaN,4")) {
+            mvc.perform(multipart(URL).file(blank(100)).file(blank(100)).param("focusStack", "true")
+                    .param("reference", "1").param("targets", invalid)).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.detail").value("Supply each marker once as NAME,x,y separated by |"));
+        }
+        mvc.perform(multipart(URL).file(blank(100)).file(blank(100)).param("focusStack", "true")
+                .param("targets", "NOSE,8,9")).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("Pin a reference for custom markers"));
+    }
+
+    @Test
     void rejectsUnreadableInconsistentAndFacelessInputs() throws Exception {
         var mvc = endpoint(processor);
         mvc.perform(multipart(URL).file("frames", new byte[]{1, 2, 3})).andExpect(status().isBadRequest())
@@ -106,7 +120,7 @@ class PortraitControllerTest {
             PortraitProcessor.Output output = call.getArgument(3);
             output.write(image, image, new PortraitProcessor.Report(1,
                     List.of(new PortraitProcessor.Frame(1, Use.REFERENCE, 9)), call.getArgument(2),
-                    "RASTER", 100, 120, 0, 0, 0, 0));
+                    "RASTER", 100, 120, 0, 0, 0, 0, List.of()));
             return null;
         }).when(service).process(anyList(), anyInt(), any(), any());
         var response = endpoint(service).perform(multipart(URL).file(blank(100))).andExpect(status().isOk())

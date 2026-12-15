@@ -27,3 +27,18 @@
   .hp .card { padding: .8rem; }
   .hp .hp-between { gap: .35rem; font-size: .88rem; }
 }
+.hp-modes { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+.hp-modes button, .hp-list button { background: white; color: #233446; border-radius: .4rem; border: 1px solid #94a3b8; padding: .6rem; font: inherit; }
+.hp-modes button { flex: 1; }
+.hp-modes button[aria-pressed=true] { color: white; background: #075985; border-color: #075985; }
+.hp-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .55rem; margin: .85rem 0; }
+.hp-list button { text-align: left; border-left: .35rem solid #b45309; }
+.hp-list button[aria-pressed=true] { outline: 2px solid #0369a1; }
+.hp-list button[data-good=true] { border-left-color: #047857; }
+.hp-list span, .hp-list small { display: block; font-size: .86rem; }
+.hp-list small { color: #475569; }
+.hp-point { position: absolute; transform: translate(-50%, -50%); background: #92400e; color: white; border-radius: 50%; border: 1px solid white; height: 1.2rem; width: 1.2rem; font: 600 .75rem/1.1rem system-ui; text-align: center; pointer-events: none; }
+.hp-point[data-good=true] { background: #036348; }
+.hp-point[data-active=true] { outline: 3px solid #38bdf8; z-index: 1; }
+.hp-place { position: absolute; inset: 0; width: 100%; height: 100%; background: transparent; padding: 0; border: 0; cursor: crosshair; }
+.hp-place:focus-visible { outline: 3px solid #0369a1; outline-offset: -3px; }

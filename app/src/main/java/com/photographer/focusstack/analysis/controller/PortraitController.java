@@ -7,6 +7,8 @@ import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.camera.service.StackingJobService;
 import com.photographer.focusstack.face.analysis.PortraitFusion.InvalidPortrait;
 import com.photographer.focusstack.face.analysis.PortraitFusion.Settings;
+import com.photographer.focusstack.face.analysis.PortraitFace.Point;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack.Area;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -33,6 +35,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.EnumMap;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -54,7 +58,9 @@ public final class PortraitController {
 
     @PostMapping(value = "/hyperreal-portrait", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Create a portrait from 1–12 uploaded frames or one stored job",
-            description = "Reference 0 selects automatically. A positive reference is a one-based frame number.")
+            description = "Reference 0 selects automatically. A positive reference is a one-based frame number. "
+                    + "Use focusStack=true for 2–12 focus positions at native size. "
+                    + "For a fixed reference, supply optional targets as HAIR,320,60|LEFT_EAR,200,210.")
     @ApiResponse(responseCode = "200", description = "Reference PNG, portrait PNG and JSON report",
             content = @Content(mediaType = "application/zip", schema = @Schema(type = "string", format = "binary")))
     @ApiResponse(responseCode = "400", description = "Invalid settings, unusable inputs or insufficient subpixel shifts")
@@ -65,12 +71,14 @@ public final class PortraitController {
                          @RequestParam(defaultValue = "0") int light,
                          @RequestParam(defaultValue = "70") int blend,
                          @RequestParam(defaultValue = "false") boolean doubleSize,
+                         @RequestParam(defaultValue = "false") boolean focusStack,
+                         @RequestParam(defaultValue = "") String targets,
                          HttpServletResponse response) throws IOException {
         boolean stored = jobId != null && !jobId.isBlank();
         if (stored == (upload != null && !upload.isEmpty())) {
             throw new InvalidPortrait("Provide one stored job or uploaded frames");
         }
-        var settings = new Settings(texture, light, blend, doubleSize);
+        var settings = new Settings(texture, light, blend, doubleSize, focusStack, markers(targets));
         var ids = stored ? jobs.getJob(jobId).frames() : List.<String>of();
         PortraitProcessor.validate(stored ? ids.size() : upload.size(), reference, settings);
         var directory = Files.createTempDirectory("portrait-");
@@ -111,6 +119,24 @@ public final class PortraitController {
         } finally {
             FileSystemUtils.deleteRecursively(directory);
         }
+    }
+
+    private static Map<Area, Point> markers(String input) {
+        var markers = new EnumMap<Area, Point>(Area.class);
+        if (input.isEmpty()) return markers;
+        if (input.length() > 320) throw new InvalidPortrait("Too many markers");
+        try {
+            for (String part : input.split("[|]", -1)) {
+                String[] fields = part.split(",", -1);
+                if (fields.length != 3 || markers.put(Area.valueOf(fields[0]),
+                        new Point(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]))) != null) {
+                    throw new InvalidPortrait("Invalid marker");
+                }
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new InvalidPortrait("Supply each marker once as NAME,x,y separated by |");
+        }
+        return markers;
     }
 
     @ExceptionHandler(InvalidPortrait.class)

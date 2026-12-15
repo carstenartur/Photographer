@@ -2,6 +2,8 @@
 
 Use **Portrait** at `/portrait` to combine fine details from a short series while keeping one expression. The result is a photograph. The processor does not invent skin, eyelashes or brush strokes.
 
+For a steady pose at different focus distances, use [Stack focus across head](portrait-focus-stack.md). It can transfer matching detail even in eyes and lips. The workflow below describes the default **Protect expression** mode.
+
 ## First portrait
 
 1. Start with three to five upright, nearly frontal frames of the same person. Keep framing, exposure, white balance and lighting steady. Upload matching JPEGs, PNGs or supported CR3 files. For larger sets, choose a completed **Job** with originals on the server. The default upload limit is 50 MB including multipart overhead.
@@ -10,9 +12,9 @@ Use **Portrait** at `/portrait` to combine fine details from a short series whil
 4. Choose **Create portrait**. Drag the divider and select **Actual pixels**. Inspect the lids, lips, hairline and skin. If there are doubled contours, remove moving frames or reduce the blend. The frame list explains rejected inputs. A reference-only result can still include the requested texture and light adjustments.
 5. Download the portrait PNG or **Both images + report**. The comparison image is the developed reference. Keep your original RAW files.
 
-Run the service on a trusted machine. The browser sends the series to that server. Inference uses [bundled YuNet weights](../ai-vision/src/main/resources/com/photographer/focusstack/ai/local/YUNET-NOTICE.md) with no remote image service. Uploaded files and the ZIP are temporary and removed after the request. Existing jobs are read in place. The report omits filenames and landmark coordinates. The detector cannot verify identity. Only supply images of the same person with permission.
+Run the service on a trusted machine. The browser sends the series to that server. Inference uses [bundled YuNet weights](../ai-vision/src/main/resources/com/photographer/focusstack/ai/local/YUNET-NOTICE.md) with no remote image service. Uploaded files and the ZIP are temporary and removed after the request. Existing jobs are read in place. The report omits filenames. Focus stacks include marker coordinates. The detector cannot verify identity. Only supply images of the same person with permission.
 
-## Processing and limits
+## Processing and limits for Protect expression
 
 The detector supplies eyes, nose and mouth corners. An eligible reference needs at least 32 pixels between eyes. Multiple detected faces abort the request. Missing or unsuitable detections exclude candidate frames. Face detection can miss small, occluded or strongly rotated faces.
 
@@ -32,10 +34,12 @@ Send authenticated multipart `POST /api/v1/analysis/hyperreal-portrait`.
 | `light` | −50–50 | 0 |
 | `blend` | 0–100 | 70 |
 | `doubleSize` | Experimental 2× output, requires positive blend | false |
+| `focusStack` | Stack 2–12 focus positions at native size with positive blend. The web form starts this mode at 100 | false |
+| `targets` | Optional stack markers for a pinned reference, e.g. `HAIR,320,60&#124;LEFT_EAR,200,210` in original image pixels | empty |
 
 Supply 1–12 originals with identical developed dimensions of at least 64 pixels per side. Use one source type, either RAW or raster. RAW requires full development. Rotate raster files upright before upload and use opaque images. The 32 MP output cap and shared decode budget both apply. A large native capture may fit while 2× exceeds the budget. The browser must also hold the ZIP and both decoded images.
 
-The response is a non-cacheable ZIP with `reference.png`, `portrait.png` (8-bit RGB) and `report.json`. The report records positions, eye scores, per-frame decisions, settings, source and output size. `blendedPixels` counts output locations with accepted samples, even if they round to the same value. `rejectedEdges` counts individual conflicting observations. `rejectedChanges` counts output locations exceeding the fusion limit. `clippedPixels` counts locations requiring channel clamping. None of these counters measures aesthetic quality.
+The response is a non-cacheable ZIP with `reference.png`, `portrait.png` (8-bit RGB) and `report.json`. The report records positions, eye scores, per-frame decisions, settings, source and output size. `blendedPixels` counts output locations with accepted samples, even if they round to the same value. `rejectedEdges` counts individual conflicting observations. `rejectedChanges` counts output locations exceeding the fusion limit. `clippedPixels` counts locations requiring channel clamping. For a focus stack, `blendedPixels` instead counts pixels actually changed before finishing, `rejectedChanges` counts excluded tile observations, and `rejectedEdges` is unused. The eight `focusAreas` entries include marker coordinates, radius, state, best frame, comparable count and relative detail values. Use the returned area names in `targets`, separated by a vertical bar between entries. None of these counters measures aesthetic quality.
 
 ## Reproduce the offline evaluation
 
