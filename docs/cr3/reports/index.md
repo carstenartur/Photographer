@@ -35,6 +35,8 @@ RG4 verifies complete lossless native Bayer reconstruction for the measured 14-b
 RG6 adds the one-tile V1 crop, selected-track version routing and a wider
 V1 camera panel. RG7 verifies the measured adaptive V2 profile.
 
+The [whole-row detail replay](../../cr3-results/2026-12-15-detail-rows/README.md) checks coefficient and bit-position agreement for V1 and V2 and measures sensor, RGB16 and fusion throughput.
+
 The [sample-addressing experiment](../../cr3-results/2026-12-01-raw-samples/README.md) verifies the existing codec on both recorded RAW tracks of the registered EOS R original and adds synthetic multi-frame controls. Selection was integrated in [PR #477](https://github.com/carstenartur/Photographer/pull/477). Camera-created burst rolls, per-frame CTMD association and optical/refocusing interpretation remain unqualified. The dated result retains the original inputs and recorded outcomes; [Current state](../current-state.md#verified-raw-sample-and-secondary-track-selection) describes the maintained implementation boundary.
 
 ## Evidence classes

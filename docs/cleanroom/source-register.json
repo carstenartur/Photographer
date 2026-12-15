@@ -310,6 +310,24 @@
       }
     },
     {
+      "id": "SRC-022",
+      "class": "project-analysis",
+      "title": "C-RAW detail coefficients and row-end bit positions from the project decoder",
+      "citation": "Java decoder at 8925848923fd18738b015f047843468d59e78026 on SRC-007 and frames 000, 499 and 998 of jjjsood, Focus Stack Sample, CC BY 4.0, https://huggingface.co/datasets/jjjsood/focus-stack-sample/tree/0f8256edf2d2e3f1f1ea162f78a8bca36eb6915c",
+      "verifiedDate": "2026-12-15",
+      "permittedUse": "Compare unchanged bit consumption, coefficients, camera output and throughput while changing only the detail reader.",
+      "prohibitedUse": "Treating the baseline reader as an independent oracle for camera format semantics.",
+      "repositoryEvidence": [
+        "scripts/fetch_focus_stack.py",
+        "scripts/benchmarks/detail-rows/DetailRows.java",
+        "docs/cr3-results/2026-12-15-detail-rows/fingerprints.tsv"
+      ],
+      "integrity": {
+        "algorithm": "sha256",
+        "digest": "df97c02a7d349d04c0795bbf861653a74ade37041cc41cd3a1c46a4b6d75d4c7"
+      }
+    },
+    {
       "id": "SRC-020",
       "class": "black-box-reference",
       "title": "EOS R crop Dual Pixel RAW camera original and independent native mosaics",
