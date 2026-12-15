@@ -94,6 +94,34 @@ For 65 originals at 4,956 × 3,232 pixels, the median rose from **15.89 s in #49
 
 Each revision ran separately with OpenJDK 25, nine workers, a 3 GiB heap and a 1 GiB processing budget. After one warmup, three calls to [StackFileProcessor](../app/src/main/java/com/photographer/focusstack/analysis/service/StackFileProcessor.java) included RAW development, adaptive fusion and PNG encoding. Repeated outputs were byte-identical within each revision. The 999-frame run also used this Java path. The [HTTP merge endpoints](api.md#analysis) accept 2–100 frames.
 
+#### Buffer reuse and vector gradients
+
+A separate comparison used the same 65 originals and the same replay driver for both revisions. The baseline was [20fb238](https://github.com/carstenartur/Photographer/commit/20fb2383a7fccd13d4072261c180e886bddbf41f). Each row used a fresh OpenJDK 25.0.5 process on Linux x86-64, nine available processors and the vector module enabled. One warmup preceded three measured merges. The default processing budget was 1 GiB for the larger heap and 768 MiB for the smaller heap.
+
+| Maximum heap | Adaptive fusion | Median | Range | Peak process RSS |
+|---|---|---:|---:|---:|
+| 3 GiB | Before | 17.33 s | 17.25–18.12 s | 3,146 MiB |
+| 3 GiB | Reused buffers and SIMD | 14.19 s | 13.97–15.17 s | 1,973 MiB |
+| 1 GiB | Before | 18.43 s | 18.01–19.10 s | 1,137 MiB |
+| 1 GiB | Reused buffers and SIMD | 14.67 s | 13.77–15.53 s | 1,106 MiB |
+
+At 3 GiB the median decreased by 18.1% and peak resident memory by 37.3%. Running the updated code without the vector module took 15.49 s (15.46–15.70 s). With a 1 GiB heap the median decreased by 20.4% and peak resident memory by just 2.8%. The G1 logs recorded 182 young collection pauses before the change and 16 afterwards at 1 GiB across all four passes. Heap growth and collection timing affect RSS. These measurements cover one subject on one host.
+
+Every run adjusted ten frames and produced the same PNG with SHA-256 `97b155b14d386cfead34f87c345ed3f627935abcb00cca4cc5b7526e2f457caf`.
+
+#### Replay a full RAW stack
+
+Use the verified `r5-65.json` plan from the [Canon experiment](#reproduce-the-canon-experiment) with the cache path from the download step. Run each configuration in a fresh JVM. This phase processes complete CR3 files in plan order and ignores the crop, region labels and manual registration parameters.
+
+```bash
+CACHE="$HOME/.cache/photographer/focus-r5"
+JDK_JAVA_OPTIONS=--add-modules=jdk.incubator.vector \
+  mvn -B -pl app -am -Pfocus-pilot -DskipTests -Dfocus.phase=benchmark-raw \
+      -Dfocus.heap=3g "-Dfocus.dir=$CACHE/r5-65.json" test
+```
+
+For a smaller heap use `-Dfocus.heap=1g`. Omit the module option to test the scalar path. The replay verifies every file digest before warmup, rejects skipped frames and preview fallback, and checks that every pass reproduces the warmup PNG digest and adjustment count. Each run creates a new `full-raw-*/report.json` beside the plan. The median covers only the timed merges, including PNG encoding. On Linux, `processPeakRssBytes` is the high-water mark of the entire fork including warmup, heap, native buffers and thread stacks. On systems without that counter the value is null.
+
 ### Input contract
 
 Pass an absolute plan filename via `focus.dir` in benchmark mode. The helper uses a fixed 512 × 512 crop at (2420, 1100) and three 96 × 96 regions within that crop. These are exploratory sensor-coordinate measurements. The plan uses identity transforms and supplies no independent labels. Lens breathing, subject drift and camera motion can move the detail relative to a region. Verify registration before interpreting a peak as the location of a particular feature.

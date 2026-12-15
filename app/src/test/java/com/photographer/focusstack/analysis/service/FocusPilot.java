@@ -39,6 +39,8 @@ public final class FocusPilot {
             FocusPilotDemo.run(dir);
         } else if (args[0].equals("benchmark")) {
             dir = FocusBenchmark.run(dir);
+        } else if (args[0].equals("benchmark-raw")) {
+            dir = FocusBenchmark.fullRaw(dir);
         } else if (args[0].equals("benchmark-demo")) {
             dir = FocusBenchmark.demo(dir);
         } else if (args[0].equals("raw-smoke")) {

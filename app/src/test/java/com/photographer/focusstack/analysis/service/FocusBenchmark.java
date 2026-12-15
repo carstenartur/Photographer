@@ -3,14 +3,17 @@ package com.photographer.focusstack.analysis.service;
 import com.photographer.focusstack.analysis.service.FocusBenchmarkPlan.Label;
 import com.photographer.focusstack.analysis.service.FocusDecisions.Assessment;
 import com.photographer.focusstack.analysis.service.FocusDecisions.Decision;
+import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import de.regelsuche.measurement.MinimumCover;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +67,50 @@ final class FocusBenchmark {
         var hashes = plan.develop(source.getParent(), benchmark.images);
         long elapsed = System.nanoTime() - start;
         benchmark.compare(hashes, elapsed);
+        return output;
+    }
+
+    record RawReport(String planSha256, String java, int workers, long maxHeapBytes, long budgetBytes,
+                     int frames, int adjustedFrames, List<Long> trialsNs, long medianNs,
+                     Long processPeakRssBytes, String pngSha256) {}
+
+    /** Replay whole files in plan order. Verify the originals once, before the warmup. */
+    static Path fullRaw(Path source) throws Exception {
+        source = source.toAbsolutePath();
+        var plan = FocusPilot.read(source, FocusBenchmarkPlan.class);
+        var originals = new ArrayList<OriginalFrame>();
+        for (var input : plan.frames()) {
+            Path path = source.getParent().resolve(input.file());
+            require(input.frame().raw(), "Full RAW replay requires CR3 originals");
+            require(FocusStudy.hash(path).equals(input.sha256()), "Changed file: " + input.file());
+            originals.add(new OriginalFrame(path.getFileName().toString(), path));
+        }
+        var budget = new RawDecodeBudget(0, 0);
+        var processor = new StackFileProcessor(budget);
+        var times = new ArrayList<Long>();
+        var digest = MessageDigest.getInstance("SHA-256");
+        String expected = null;
+        int adjusted = 0;
+        for (int pass = 0; pass <= plan.trials(); pass++) {
+            long start = System.nanoTime();
+            var result = processor.merge(originals, FocusFusion.ADAPTIVE);
+            long elapsed = System.nanoTime() - start;
+            require(result.source() == StackFileProcessor.Source.RAW && result.frameCount() == originals.size(),
+                    "A frame was skipped or developed from a preview");
+            String hash = HexFormat.of().formatHex(digest.digest(result.png()));
+            if (pass == 0) {
+                expected = hash;
+                adjusted = result.adjustedFrames();
+            } else {
+                require(hash.equals(expected) && adjusted == result.adjustedFrames(), "Unstable RAW replay");
+                times.add(elapsed);
+            }
+        }
+        var report = new RawReport(FocusStudy.hash(source), Runtime.version().toString(), budget.capacityWorkers(),
+                Runtime.getRuntime().maxMemory(), budget.capacityBytes(), originals.size(), adjusted,
+                times, median(times), rss(), expected);
+        Path output = Files.createTempDirectory(source.getParent(), "full-raw-");
+        FocusPilot.write(output.resolve("report.json"), report);
         return output;
     }
 
