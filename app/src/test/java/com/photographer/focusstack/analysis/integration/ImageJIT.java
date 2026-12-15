@@ -187,6 +187,36 @@ class ImageJIT {
         assertTrue(response.getBody().contains("sharpnessScore"));
     }
 
+    @Test
+    void regionalMergeAcceptsTheDocumentedMaximumOverHttp() throws IOException {
+        var image = toPng(new BufferedImage(12, 9, BufferedImage.TYPE_INT_RGB));
+        MultiValueMap<String, Object> body = new LinkedMultiValueMap<>();
+        body.add("jobId", "regional-100");
+        body.add("fusion", "REGIONAL");
+        for (int i = 0; i < 100; i++) {
+            body.add("frames", new NamedByteArrayResource(i + ".png", image));
+        }
+        var headers = new HttpHeaders();
+        headers.setContentType(MediaType.MULTIPART_FORM_DATA);
+        var response = restTemplate.postForEntity("/api/v1/analysis/merge-stack",
+                new HttpEntity<>(body, headers), byte[].class);
+        assertEquals(HttpStatus.OK, response.getStatusCode());
+        assertEquals(MediaType.IMAGE_PNG, response.getHeaders().getContentType());
+        assertEquals("REGIONAL", response.getHeaders().getFirst("X-Photographer-Stack-Fusion"));
+        assertEquals("100", response.getHeaders().getFirst("X-Photographer-Stack-Frame-Count"));
+
+        body.add("frames", new NamedByteArrayResource("extra.png", image));
+        var oversized = restTemplate.postForEntity("/api/v1/analysis/merge-stack",
+                new HttpEntity<>(body, headers), String.class);
+        assertEquals(413, oversized.getStatusCode().value());
+    }
+
+    @Test
+    void unknownFusionIsAClientError() {
+        var response = restTemplate.getForEntity("/api/v1/analysis/merge-result/job?fusion=BAD", String.class);
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+    }
+
     // --- Helper methods ---
 
     private byte[] createSharpTestImage() throws IOException {

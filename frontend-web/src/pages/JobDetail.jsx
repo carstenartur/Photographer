@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getJob, startJob, pauseJob, cancelJob, deleteJob, exportJobFrames } from '../api/jobApi';
-import { apiUrl, webSocketUrl } from '../api/auth';
+import { webSocketUrl } from '../api/auth';
+import FramePreview from '../components/FramePreview';
 import { getCameraStatus } from '../api/cameraApi';
 import PreviewPanel from '../components/PreviewPanel';
 
@@ -298,27 +299,16 @@ export default function JobDetail() {
           <p className="empty">No frames captured yet.</p>
         ) : (
           <div className="frame-thumb-grid">
-            {frames.map((frameId, i) => {
-              const imgUrl = apiUrl(`/jobs/${id}/frames/${frameId}/image`);
-              return (
-                <div key={frameId} className="frame-thumb-card">
-                  <img
-                    src={imgUrl}
-                    alt={`Frame #${i + 1}`}
-                    className="frame-thumb-img"
-                    loading="lazy"
-                    onError={(e) => { e.target.style.display = 'none'; e.target.nextSibling.style.display = 'flex'; }}
-                  />
-                  <div className="frame-thumb-placeholder" style={{ display: 'none' }}>
-                    No image data
-                  </div>
-                  <div className="frame-thumb-label">
-                    <span className="frame-index">#{i + 1}</span>
-                    <span className="frame-id">{frameId.substring(0, 8)}…</span>
-                  </div>
+            {frames.map((frameId, i) => (
+              <div key={frameId} className="frame-thumb-card">
+                <FramePreview jobId={id} frameId={frameId} className="frame-thumb-img"
+                  alt={`Frame #${i + 1}`} lazy />
+                <div className="frame-thumb-label">
+                  <span className="frame-index">#{i + 1}</span>
+                  <span className="frame-id">{frameId.substring(0, 8)}…</span>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         )}
       </section>

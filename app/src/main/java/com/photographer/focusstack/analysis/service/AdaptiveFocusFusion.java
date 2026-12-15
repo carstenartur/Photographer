@@ -1,0 +1,275 @@
+package com.photographer.focusstack.analysis.service;
+
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.Arrays;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+
+/**
+ * Streaming, colour-aware fusion in acquisition order. The first frame fixes the canvas.
+ * Only actual overlap contributes, so registering a frame cannot introduce a black border.
+ */
+final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
+    private static final int RADIUS = 5;
+    private static final int WINDOW = RADIUS * 2;
+    private static final float STRONG_RESPONSE = 64;
+    private static final int PEAK_NEIGHBOURS = 2;
+    private final int width, height;
+    private final FocusRegistration registration;
+    private final int[] input;
+    private final float[] red, green, blue, weights, peak;
+    private final byte[] peakAge;
+    private final Band[] bands;
+    private final Executor executor;
+    private int adjusted;
+
+    AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount) {
+        this.executor = executor;
+        width = first.getWidth();
+        height = first.getHeight();
+        registration = new FocusRegistration(width, height);
+        int size = Math.multiplyExact(width, height);
+        input = new int[size];
+        red = new float[size];
+        green = new float[size];
+        blue = new float[size];
+        weights = new float[size];
+        peak = new float[size];
+        peakAge = new byte[size];
+        bands = new Band[bandCount];
+        Arrays.setAll(bands, i -> new Band());
+    }
+
+    static int bandCount(int height, int workers) {
+        // Keep enough rows per worker to amortise the five-row overlap.
+        return Math.max(1, Math.min(height / 128, workers - workers / 3));
+    }
+
+    static long workingBytes(int width, int height, int workers) {
+        // Five floats, packed RGB, a one-byte age and two byte pyramids (< 8/3 bytes per pixel together).
+        return 28L * width * height + (long) (2 * WINDOW + RADIUS + 3) * Integer.BYTES * width * bandCount(height, workers);
+    }
+
+    @Override
+    public void add(BufferedImage image) {
+        if (image.getWidth() != width || image.getHeight() != height) {
+            throw new IllegalArgumentException("All frames must have identical dimensions");
+        }
+        if (image.getClass() == BufferedImage.class && image.getType() == BufferedImage.TYPE_INT_RGB
+                && image.getColorModel().getColorSpace().isCS_sRGB()) {
+            image.getRaster().getDataElements(0, 0, width, height, input);
+        } else {
+            image.getRGB(0, 0, width, height, input, 0, width);
+        }
+        var map = registration.estimate(input);
+        if (!map.equals(FocusRegistration.Mapping.IDENTITY)) adjusted++;
+        float noise = noisePower();
+        if (bands.length == 1) {
+            bands[0].process(0, map, noise);
+        } else {
+            var pending = new CompletableFuture<?>[bands.length - 1];
+            for (int i = 0; i < pending.length; i++) {
+                int band = i;
+                pending[i] = CompletableFuture.runAsync(() -> bands[band].process(band, map, noise), executor);
+            }
+            bands[pending.length].process(pending.length, map, noise);
+            CompletableFuture.allOf(pending).join();
+        }
+    }
+
+    @Override
+    public int adjustedFrames() {
+        return adjusted;
+    }
+
+    // Median absolute diagonal difference. A 2x2 mixed derivative has twice the
+    // standard deviation of independent Gaussian samples. Clamp in highly textured scenes.
+    private float noisePower() {
+        int[] histogram = new int[17];
+        int n = 0;
+        for (int y = 0; y + 1 < height; y += Math.max(2, height / 96)) {
+            for (int x = 0; x + 1 < width; x += Math.max(2, width / 96)) {
+                int i = y * width + x;
+                int d = grey(input[i]) - grey(input[i + 1]) - grey(input[i + width]) + grey(input[i + width + 1]);
+                histogram[Math.min(Math.abs(d), histogram.length - 1)]++;
+                n++;
+            }
+        }
+        int median = 0;
+        for (int count = (n + 1) / 2; count > histogram[median]; median++) count -= histogram[median];
+        float sigma = median / 1.349f;
+        return sigma * sigma;
+    }
+
+    private static int grey(int v) {
+        return (54 * (v >> 16 & 255) + 183 * (v >> 8 & 255) + 19 * (v & 255) + 128) >> 8;
+    }
+
+    // Keep an isoluminant edge visible, but attenuate colour-only noise.
+    private static int contrast(int a, int b) {
+        int r = (a >> 16 & 255) - (b >> 16 & 255);
+        int g = (a >> 8 & 255) - (b >> 8 & 255);
+        int blue = (a & 255) - (b & 255);
+        int luminance = (Math.abs(54 * r + 183 * g + 19 * blue) + 128) >> 8;
+        int colour = Math.max(Math.abs(r), Math.max(Math.abs(g), Math.abs(blue)));
+        return Math.max(luminance, (colour - 6) / 2);
+    }
+
+    private void accumulate(int p, int rgb, float strength) {
+        // Keep a soft blend around the strongest observed plane. A competing sharp
+        // peak separated by more than two exposures must win before it can contribute.
+        boolean distant = peakAge[p] > PEAK_NEIGHBOURS;
+        if (distant && peak[p] >= STRONG_RESPONSE && strength <= peak[p]) return;
+        if (strength > peak[p]) {
+            if (distant && strength >= STRONG_RESPONSE) {
+                weights[p] = red[p] = green[p] = blue[p] = 0;
+            }
+            peakAge[p] = 0;
+            peak[p] = strength;
+        }
+        // At most 4 * 255^2 before scaling. The eighth power leaves room for
+        // thousands of weighted 8-bit values in a float, including a flat frame.
+        float v = (2.25f + strength) / 256;
+        float squared = v * v;
+        float fourth = squared * squared;
+        float weight = fourth * fourth;
+        weights[p] += weight;
+        red[p] += weight * (rgb >> 16 & 255);
+        green[p] += weight * (rgb >> 8 & 255);
+        blue[p] += weight * (rgb & 255);
+    }
+
+    @Override
+    public BufferedImage image() {
+        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+        int[] result = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        for (int i = 0; i < result.length; i++) {
+            result[i] = Math.round(red[i] / weights[i]) << 16 | Math.round(green[i] / weights[i]) << 8
+                    | Math.round(blue[i] / weights[i]);
+        }
+        return image;
+    }
+
+    // Every band has private rolling rows. Read the halo directly from the input,
+    // write disjoint output rows, then join before advancing the focus curve.
+    private final class Band {
+        private final int[][] colors = new int[RADIUS + 2][width];
+        private final int[][] cells = new int[WINDOW][width];
+        private final int[][] history = new int[WINDOW][width];
+        private final int[] columns = new int[width];
+
+        void process(int band, FocusRegistration.Mapping map, float noise) {
+            int left = 0, right = width - 1, top = 0, bottom = height - 1;
+            while (map.sourceX(left, width) < 0) left++;
+            while (map.sourceX(right, width) > width - 1) right--;
+            while (map.sourceY(top, height) < 0) top++;
+            while (map.sourceY(bottom, height) > height - 1) bottom--;
+            int start = (int) ((long) band * height / bands.length);
+            int end = (int) ((long) (band + 1) * height / bands.length);
+            // Only the distance to the dominant plane matters. Count skipped
+            // border samples as well and saturate before the byte can wrap.
+            for (int p = start * width; p < end * width; p++) {
+                peakAge[p] = (byte) Math.min(peakAge[p] + 1, PEAK_NEIGHBOURS + 1);
+            }
+            int from = Math.max(top, start);
+            int to = Math.min(bottom + 1, end);
+            if (from >= to) return;
+            Arrays.fill(columns, 0);
+            int begin = Math.max(top, from - RADIUS);
+            if (begin > top) load(map, begin - 1, left, right);
+            load(map, begin, left, right);
+            if (begin < bottom) load(map, begin + 1, left, right);
+            for (int row = begin; row < to + RADIUS - 1; row++) {
+                int[] expired = history[row % WINDOW];
+                if (row >= begin + WINDOW) {
+                    for (int x = left; x < right; x++) columns[x] -= expired[x];
+                }
+                if (row < bottom) {
+                    if (row + 2 <= bottom) load(map, row + 2, left, right);
+                    score(row, expired, left, right, top, bottom);
+                }
+                int y = row - RADIUS + 1;
+                if (y >= from) blend(y, left, right, top, bottom, noise);
+            }
+        }
+
+        private void load(FocusRegistration.Mapping map, int y, int left, int right) {
+            int[] row = colors[y % colors.length];
+            if (map.equals(FocusRegistration.Mapping.IDENTITY)) {
+                System.arraycopy(input, y * width, row, 0, width);
+                return;
+            }
+            double v = map.sourceY(y, height);
+            int first = Math.min((int) v, height - 2);
+            int fy = (int) Math.round((v - first) * 256);
+            for (int x = left; x <= right; x++) {
+                double u = map.sourceX(x, width);
+                int start = Math.min((int) u, width - 2);
+                int fx = (int) Math.round((u - start) * 256);
+                int p = first * width + start;
+                int a = interpolate(input[p], input[p + 1], fx);
+                int b = interpolate(input[p + width], input[p + width + 1], fx);
+                row[x] = interpolate(a, b, fy);
+            }
+        }
+
+        private static int interpolate(int a, int b, int fraction) {
+            int rb = (a & 0xff00ff) * (256 - fraction) + (b & 0xff00ff) * fraction + 0x800080;
+            int g = (a & 0xff00) * (256 - fraction) + (b & 0xff00) * fraction + 0x8000;
+            return (rb >>> 8 & 0xff00ff) | (g >>> 8 & 0xff00);
+        }
+
+        private void score(int y, int[] row, int left, int right, int top, int bottom) {
+            int[] local = cells[y % WINDOW];
+            int[] before = colors[Math.max(top, y - 1) % colors.length];
+            int[] after = colors[Math.min(bottom, y + 2) % colors.length];
+            int[] a = colors[y % colors.length], b = colors[(y + 1) % colors.length];
+            int vertical = contrast(a[left], b[left]);
+            int wideVertical = contrast(before[left], after[left]);
+            for (int x = left; x < right; x++) {
+                int next = contrast(a[x + 1], b[x + 1]);
+                int dx = Math.min(contrast(a[x], a[x + 1]), contrast(b[x], b[x + 1]));
+                int dy = Math.min(vertical, next);
+                vertical = next;
+                local[x] = dx * dx + dy * dy;
+                int l = Math.max(left, x - 1), r = Math.min(right, x + 2);
+                int nextWide = contrast(before[x + 1], after[x + 1]);
+                int wx = Math.min(contrast(a[l], a[r]), contrast(b[l], b[r]));
+                int wy = Math.min(wideVertical, nextWide);
+                wideVertical = nextWide;
+                row[x] = local[x] + wx * wx + wy * wy;
+                columns[x] += row[x];
+            }
+        }
+
+        private void blend(int y, int left, int right, int top, int bottom, float noise) {
+            int[] rgb = colors[y % colors.length];
+            int[] above = cells[Math.max(top, y - 1) % WINDOW];
+            int[] below = cells[Math.max(top, Math.min(y, bottom - 1)) % WINDOW];
+            int rows = Math.min(y + RADIUS, bottom) - Math.max(y - RADIUS, top);
+            int sum = 0;
+            for (int i = left; i < Math.min(left + RADIUS, right); i++) sum += columns[i];
+            for (int x = left, p = y * width + left; x <= right; x++, p++) {
+                float strength = 0;
+                if (rows > 0 && right > left) {
+                    int l = Math.max(left, x - 1), r = Math.min(x, right - 1);
+                    int cols = Math.min(x + RADIUS, right) - Math.max(x - RADIUS, left);
+                    float wide = (float) sum / (rows * cols);
+                    // The two weaker cells of the central 2x2 reject an edge supported
+                    // only on the far side of the pixel. Normalise both windows by area.
+                    int a = above[l], b = above[r], c = below[l], d = below[r];
+                    float local = 0.5f * Math.min(Math.min(a + b, c + d), Math.min(a, b) + Math.min(c, d));
+                    float activity = local / (local + 64 + 8 * noise);
+                    // Limit bleed from the stronger side but retain a proportional
+                    // response between the transitions of a broad stripe.
+                    float limited = Math.min(wide, 4 * local + Math.max(64, wide / 128));
+                    strength = (limited + activity * (local - limited)) / (1 + 0.25f * noise);
+                }
+                accumulate(p, rgb[x], strength);
+                if (x >= left + RADIUS) sum -= columns[x - RADIUS];
+                if (x + RADIUS < right) sum += columns[x + RADIUS];
+            }
+        }
+    }
+}

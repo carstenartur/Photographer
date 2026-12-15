@@ -147,7 +147,7 @@ public class ImageJStackMerger implements StackMerger {
     }
 
     /** Combines one decoded image at a time using the same five-point Laplacian. */
-    static final class ColorAccumulator {
+    static final class ColorAccumulator implements FocusFusion.Accumulator {
         private final int width;
         private final int height;
         private final BufferedImage image;
@@ -168,11 +168,13 @@ public class ImageJStackMerger implements StackMerger {
             lines = new Line[] {new Line(width), new Line(width), new Line(width)};
         }
 
-        BufferedImage image() {
+        @Override
+        public BufferedImage image() {
             return image;
         }
 
-        void add(BufferedImage frame) {
+        @Override
+        public void add(BufferedImage frame) {
             if (frame.getWidth() != width || frame.getHeight() != height) {
                 throw new IllegalArgumentException("All frames must have identical dimensions; frame " + frames
                         + " was " + frame.getWidth() + "×" + frame.getHeight()

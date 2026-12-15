@@ -19,6 +19,16 @@ Start the application with the [quick start](quickstart.md). Open its web addres
 
 ![New Job form with a mock camera, the Fast preset, a limit of two frames and motion detection switched off](screenshots/new-job.webp)
 
+## Merge a focus stack
+
+In **Gallery**, choose **Focus fusion** and select **Merge Stack** on a completed job.
+
+- **Pixel · classic** is the default. It takes each pixel from the frame with the strongest local response.
+- **Regional · reduce noise** gives more weight to frames with edges supported by neighbouring pixels. Try it if smooth areas look grainy. Use aligned frames with consistent exposure. Subject motion and changes in magnification can cause double edges. This mode assumes that the frames are already aligned.
+- **Adaptive · align and blend** is experimental. Use it for a stationary subject when changing focus slightly shifts or magnifies the image. Keep the exposures in capture order. It estimates shifts and scale against the first readable frame and reports how many frames it actually transformed. Zero can mean that the first frame lacked detail or that alignment was already good. Compare fine lines, colour edges and objects at different distances. Rotation, local movement or parallax can still cause double edges.
+
+Check whether the gallery reports RAW development or embedded previews. Drag the divider over fine lines and the background before downloading the PNG. Changing methods clears the displayed result. Select **Merge Stack** again to see the other version. Regional and adaptive downloads end in `-regional.png` and `-adaptive.png` respectively. All methods preserve the original frames.
+
 ## Photograph birds at a fixed location
 
 The local bird observer analyses the live view on the application host. When explicitly armed, it requests a full photograph after detecting a qualifying bird. It needs no cloud API key. Use a configured Canon CCAPI or USB profile whose camera supports both live view and capture. A fixed feeder, nest entrance or perch is a useful first setup: choose exposure and focus for that location before starting.
