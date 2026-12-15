@@ -34,6 +34,7 @@ class FocusDepthReplayTest {
             assertEquals(fields[0], FocusStudy.hash(input.resolve(fields[1])), fields[1]);
         }
         Path output = Files.createTempDirectory(Path.of("target"), "depth-").resolve("depth.csv");
+        boolean split = Boolean.getBoolean("focus.quarters");
         var rows = new ArrayList<String>();
         rows.add("scene,grid,percentile,tile,medianDepth,status,selected,retainedGradient,mode,"
                 + "adjusted,shiftAdjusted,shiftMae");
@@ -45,7 +46,8 @@ class FocusDepthReplayTest {
             var selections = new ArrayList<FocusRegions.Selection>();
             for (var layout : layouts) {
                 var ids = layout.regions().stream().map(Region::tile).toList();
-                var grid = new FocusRegions(layout.columns(), layout.rows(), ids);
+                var cells = new FocusRegions(layout.columns(), layout.rows(), ids);
+                var grid = split ? FocusAreaReplayTest.quadrants(cells) : cells;
                 selections.add(grid.select(frames.stream().map(grid::measure).toArray(double[][]::new)));
             }
             for (var mode : List.of(FocusFusion.ADAPTIVE, FocusFusion.ADAPTIVE_AUTO, FocusFusion.ADAPTIVE_FIXED)) {
@@ -64,7 +66,8 @@ class FocusDepthReplayTest {
                     for (int d = 0; d < layout.regions().size(); d++) {
                         var r = layout.regions().get(d);
                         double retained = retained(frames, selection.indices(), r.box());
-                        rows.add(String.join(",", Integer.toString(scene), layout.columns() + "x" + layout.rows(),
+                        String grid = layout.columns() + "x" + layout.rows() + (split ? "/4" : "");
+                        rows.add(String.join(",", Integer.toString(scene), grid,
                                 Integer.toString(PERCENTILES[d]), Integer.toString(r.tile()), Float.toString(r.depth()),
                                 selection.status().name(), Integer.toString(selection.indices().size()),
                                 Double.toString(retained), mode.name(), Integer.toString(base.adjustedFrames()),

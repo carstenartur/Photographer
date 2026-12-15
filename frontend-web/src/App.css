@@ -912,3 +912,17 @@ th {
   outline: 3px solid #facc15;
   outline-offset: -3px;
 }
+
+.focus-picker .focus-split {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.focus-picker .focus-split input {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+}

@@ -143,3 +143,11 @@ The following medians cover the 63 Gallery cells. Both registration methods adju
 | ADAPTIVE | 171/189 | 0.82 |
 | ADAPTIVE_AUTO | 21/189 | 1.91 |
 | ADAPTIVE_FIXED | 0/189 | 6.17 |
+
+### Check four parts per area
+
+Add `-Dfocus.quarters=true` to either replay command. The JPEG comparison replaces the 8 × 8 alternative with four quadrants per marked Gallery cell. The depth test repeats the selection on the four quadrants of each original target and still measures the original target as a whole. Each quadrant must have enough focus evidence or the full stack is kept. The grid name in the depth CSV ends in `/4` for this option.
+
+An exploratory check withheld one clear source at a time before selection. In `scene3`, withholding position four left position three as the only clearly rated view of the thin twig. A single cell selected position five for that area, where the twig was uncertain. Splitting the cell retained position three as well. This case motivated the option and cannot serve as independent validation.
+
+On the complete JPEG sets the finer check retained 30/90 images. On the 18 × 10 mDFF layout it retained 88/210 including four full-stack fallbacks. The lowest Tenengrad ratio on the 17 reduced stacks was 0.962. The extra work makes this a choice for small features that share a marked area with other structures.

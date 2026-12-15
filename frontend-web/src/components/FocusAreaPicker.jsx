@@ -1,11 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import FramePreview from './FramePreview';
 
-const limit = 32;
+function subdivide({ columns, rows }, tiles) {
+  const stride = 2 * columns;
+  const cells = tiles.flatMap((tile) => {
+    const first = 2 * Math.floor(tile / columns) * stride + 2 * (tile % columns);
+    return [first, first + 1, first + stride, first + stride + 1];
+  });
+  return [stride, 2 * rows, ...cells.sort((a, b) => a - b)];
+}
 
 export default function FocusAreaPicker({ job, busy, onMerge, onClose }) {
   const [tiles, setTiles] = useState([]);
   const [grid, setGrid] = useState(null);
+  const [fine, setFine] = useState(false);
+  const limit = fine ? 8 : 32;
   const [cursor, setCursor] = useState(0);
   const section = useRef(null);
 
@@ -19,7 +28,9 @@ export default function FocusAreaPicker({ job, busy, onMerge, onClose }) {
     const count = Math.min(10, Math.floor(short / 8));
     if (!count) return;
     const axis = (length) => Math.min(20, Math.floor(length / 8), Math.round(length * count / short));
-    setGrid({ columns: axis(width), rows: axis(height) });
+    const columns = axis(width);
+    const rows = axis(height);
+    setGrid({ columns, rows, canSplit: width >= 16 * columns && height >= 16 * rows });
   }
 
   function move(event, tile) {
@@ -59,11 +70,18 @@ export default function FocusAreaPicker({ job, busy, onMerge, onClose }) {
           ))}
         </div>}
       </div>
+      {grid?.canSplit && (
+        <label className="focus-split">
+          <input type="checkbox" checked={fine} disabled={busy || tiles.length > 8}
+            onChange={(event) => setFine(event.target.checked)} />
+          Check four parts per area for fine detail (up to 8 areas)
+        </label>
+      )}
       <p role="status">{tiles.length} of {limit} areas marked. All frames are read.
         If the focus peaks are unclear, the full stack is used.</p>
       <div className="card-actions">
         <button className="btn btn-primary" disabled={busy || tiles.length === 0}
-          onClick={() => onMerge(job, [grid.columns, grid.rows, ...tiles])}>Merge using marked areas</button>
+          onClick={() => onMerge(job, fine ? subdivide(grid, tiles) : [grid.columns, grid.rows, ...tiles])}>Merge using marked areas</button>
         <button className="btn" disabled={busy || tiles.length === 0} onClick={() => setTiles([])}>Clear areas</button>
         <button className="btn" disabled={busy} onClick={onClose}>Close areas</button>
       </div>

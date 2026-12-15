@@ -138,3 +138,31 @@ it('does not present a full merge from an old service as a successful selection'
   expect(await screen.findByText(/did not confirm the requested focus areas/)).toBeInTheDocument();
   expect(screen.queryByText('Download Merged PNG')).not.toBeInTheDocument();
 });
+
+it('sends the four quadrants per marked area and respects the selection limit', async () => {
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:focus', revokeObjectURL: vi.fn() });
+  requestBlob.mockResolvedValue(new Blob(['first'], { type: 'image/jpeg' }));
+  authenticatedFetch.mockResolvedValueOnce(new Response('fallback', {
+    headers: {
+      'X-Photographer-Stack-Selection': 'UNRESOLVED',
+      'X-Photographer-Stack-Indices': '0,1',
+      'X-Photographer-Stack-Frame-Count': '2',
+    },
+  }));
+  render(<StackGallery />);
+  fireEvent.click(await screen.findByText('Choose focus areas'));
+  const preview = await screen.findByAltText('First frame for focus areas');
+  Object.defineProperties(preview, { naturalWidth: { value: 552 }, naturalHeight: { value: 309 } });
+  fireEvent.load(preview);
+  const split = screen.getByLabelText(/Check four parts/);
+  fireEvent.click(split);
+  for (let i = 1; i <= 9; i++) fireEvent.click(screen.getByLabelText(`Row 1, column ${i}`));
+  expect(screen.getByLabelText('Row 1, column 9')).toHaveAttribute('aria-pressed', 'false');
+  fireEvent.click(screen.getByText('Clear areas'));
+  fireEvent.click(screen.getByLabelText('Row 10, column 18'));
+  fireEvent.click(screen.getByLabelText('Row 1, column 1'));
+  fireEvent.click(screen.getByText('Merge using marked areas'));
+  expect(await screen.findByText('Unclear focus peaks. Used all frames.')).toBeInTheDocument();
+  expect(decodeURIComponent(authenticatedFetch.mock.calls[0][0])).toBe(
+    '/analysis/merge-stored-stack/one/two?sml=36,20,0,1,36,37,682,683,718,719');
+});
