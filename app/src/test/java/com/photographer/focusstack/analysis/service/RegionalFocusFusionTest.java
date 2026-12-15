@@ -5,11 +5,34 @@ import org.junit.jupiter.api.Test;
 import java.awt.image.BufferedImage;
 import java.util.Random;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RegionalFocusFusionTest {
+
+    @Test
+    void packedSrgbSubimagesMatchTheConvertedRasterPath() {
+        var random = new Random(495);
+        var packed = new BufferedImage(34, 28, BufferedImage.TYPE_INT_RGB).getSubimage(5, 6, 21, 17);
+        var bgr = new BufferedImage(21, 17, BufferedImage.TYPE_3BYTE_BGR);
+        var direct = new RegionalFocusFusion(packed);
+        var converted = new RegionalFocusFusion(bgr);
+        for (int i = 0; i < 5; i++) {
+            for (int y = 0; y < 17; y++) {
+                for (int x = 0; x < 21; x++) {
+                    int colour = random.nextInt();
+                    packed.setRGB(x, y, colour);
+                    bgr.setRGB(x, y, colour);
+                }
+            }
+            direct.add(packed);
+            converted.add(bgr);
+        }
+        assertArrayEquals(converted.image().getRGB(0, 0, 21, 17, null, 0, 21),
+                direct.image().getRGB(0, 0, 21, 17, null, 0, 21));
+    }
 
     @Test
     void preservesColourAcrossRingWrapAndClippedBorders() {

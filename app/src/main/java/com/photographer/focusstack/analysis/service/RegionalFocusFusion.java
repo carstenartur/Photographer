@@ -85,7 +85,13 @@ final class RegionalFocusFusion implements FocusFusion.Accumulator {
     private void load(BufferedImage frame, int y) {
         // The newest loaded row is RADIUS + 1 rows ahead of the one being blended.
         int[] rgb = colors[y % colors.length];
-        frame.getRGB(0, y, width, 1, rgb, 0, width);
+        // The CR3 developer produces packed sRGB. Raster reads also handle subimage offsets.
+        if (frame.getClass() == BufferedImage.class && frame.getType() == BufferedImage.TYPE_INT_RGB
+                && frame.getColorModel().getColorSpace().isCS_sRGB()) {
+            frame.getRaster().getDataElements(0, y, width, 1, rgb);
+        } else {
+            frame.getRGB(0, y, width, 1, rgb, 0, width);
+        }
         int[] row = lines[y % 4];
         for (int i = 0; i < width; i++) {
             int v = rgb[i];
