@@ -2,6 +2,7 @@ package com.photographer.focusstack.cr3.processing;
 
 import com.photographer.focusstack.cr3.raw.Cr3Workers;
 
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.WritableRaster;
 import java.util.Arrays;
@@ -61,8 +62,8 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
      * subsampling requests should be applied to the result.
      *
      * <p>Each bilinear source tap is shaded in linear light before interpolation. Each band
-     * is resampled once and committed before starting the next. Scratch space is one
-     * channel, radial lookup tables and a fixed-size working tile per worker.</p>
+     * is resampled once and committed before starting the next. Dense even-sized sRGB16 images use
+     * two strips of pending rows. Other layouts keep a single scratch plane.</p>
      *
      * @param image developed RGB image with three unsigned 8- or 16-bit samples
      * @param srgb whether the samples use the sRGB transfer function
@@ -102,10 +103,17 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             return image;
         }
 
-        Frame frame = new Frame(width, height, shadingStrength);
+        return correct(image, srgb, workers, bits, new Frame(width, height, shadingStrength));
+    }
+
+    private BufferedImage correct(BufferedImage image, boolean srgb, int workers, int bits, Frame frame) {
+        int width = frame.width, height = frame.height;
+        var raster = image.getRaster();
         short[][] banks = Pixels.denseRgb16Bands(image);
         int count = Math.multiplyExact(width, height);
-        short[] output16 = bits == 16 ? new short[count] : null;
+        boolean mirrored = banks != null && srgb && frame.canMirror();
+        int outputSize = mirrored ? frame.windowSize() : count;
+        short[] output16 = bits == 16 ? new short[outputSize] : null;
         byte[] output8 = bits == 8 ? new byte[count] : null;
         double[] decode = srgb ? (bits == 16 ? InverseSrgb.USHORT : InverseSrgb.BYTE) : null;
         var packed = Pixels.packed(image);
@@ -124,14 +132,11 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             } else {
                 source = (x, y) -> raster.getSample(x, y, channel);
             }
+            if (mirrored) {
+                frame.renderMirrors(colorScale, banks[band], decode, output16, tiles, source);
+                continue;
+            }
             Cr3Workers.run(workers, worker -> {
-                if (banks != null && decode != null && width >= Tile.EDGE && height >= Tile.EDGE
-                        && (width & 1) == 0 && (height & 1) == 0) {
-                    frame.renderMirrors(Pixels.stripeStart(worker, height / 2, workers),
-                            Pixels.stripeStart(worker + 1, height / 2, workers), colorScale, banks[channel],
-                            decode, output16, tiles[worker], source);
-                    return;
-                }
                 int first = Pixels.stripeStart(worker, height, workers);
                 int end = Pixels.stripeStart(worker + 1, height, workers);
                 frame.renderStripe(first, end, colorScale, source, decode, output16, output8, tiles[worker]);
@@ -143,6 +148,112 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             }
         }
         return image;
+    }
+
+    /**
+     * Plans a window of a full sRGB16 development. All coordinates refer to the
+     * oriented active area. Develop the returned source rectangle at unit stride.
+     */
+    public Selection select16(int width, int height, Rectangle region, int xStep, int yStep, double strength) {
+        if (width < 2 || height < 2 || (long) width * height > Integer.MAX_VALUE
+                || !new Rectangle(width, height).contains(region) || region.isEmpty()
+                || xStep <= 0 || yStep <= 0 || !(strength >= 0 && strength <= 1)) {
+            throw new IllegalArgumentException("Invalid optical selection");
+        }
+        return new Selection(new Frame(width, height, strength), new Rectangle(region), xStep, yStep);
+    }
+
+    /** Source support and sampling grid for a single optical correction. */
+    public final class Selection {
+        private final Frame frame;
+        private final Rectangle region, source;
+        private final int xStep, yStep, columns, rows;
+
+        private Selection(Frame frame, Rectangle region, int xStep, int yStep) {
+            this.frame = frame;
+            this.region = region;
+            this.xStep = xStep;
+            this.yStep = yStep;
+            columns = Math.ceilDiv(region.width, xStep);
+            rows = Math.ceilDiv(region.height, yStep);
+            source = support();
+        }
+
+        /** Includes both bilinear taps of every requested colour channel. */
+        public Rectangle sourceBounds() {
+            return new Rectangle(source);
+        }
+
+        private Rectangle support() {
+            // Avoid a second grid walk for broad requests. A small window can
+            // also save most of the Bayer and demosaicing storage.
+            if (region.width > frame.width / 2 && region.height > frame.height / 2) {
+                return new Rectangle(frame.width, frame.height);
+            }
+            int left = frame.width, right = 0, top = frame.height, bottom = 0;
+            for (double channel : new double[]{redScale, 1, blueScale}) {
+                for (int j = 0; j < rows; j++) {
+                    int y = region.y + j * yStep;
+                    for (int i = 0; i < columns; i++) {
+                        int x = region.x + i * xStep;
+                        double scale = channel * Frame.lookup(frame.geometry, frame.xSquare[x] + frame.ySquare[y]);
+                        int sx = Math.clamp((int) (frame.cx + (x - frame.cx) * scale), 0, frame.width - 2);
+                        int sy = Math.clamp((int) (frame.cy + (y - frame.cy) * scale), 0, frame.height - 2);
+                        left = Math.min(left, sx);
+                        right = Math.max(right, sx);
+                        top = Math.min(top, sy);
+                        bottom = Math.max(bottom, sy);
+                    }
+                }
+            }
+            return new Rectangle(left, top, right - left + 2, bottom - top + 2);
+        }
+
+        private boolean fullFrame() {
+            return columns == frame.width && rows == frame.height;
+        }
+
+        /** Peak additional storage for this selection, including the first use of shared tables. */
+        public long workspaceBytes(int maxWorkers) {
+            long full = estimatedWorkspaceBytes(frame.width, frame.height, 16, maxWorkers);
+            long tables = full - 2L * frame.width * frame.height;
+            if (!fullFrame()) return tables + 6L * columns * rows;
+            return frame.canMirror() ? tables + 2L * frame.windowSize() : full;
+        }
+
+        /**
+         * Remap the requested sites from a dense planar sRGB16 crop. A full
+         * resolution selection reuses and overwrites the supplied image.
+         */
+        public BufferedImage render(BufferedImage crop, int maxWorkers) {
+            short[][] input = Pixels.denseRgb16Bands(crop);
+            if (input == null || !crop.getColorModel().getColorSpace().isCS_sRGB()
+                    || crop.getWidth() != source.width || crop.getHeight() != source.height) {
+                throw new IllegalArgumentException("Expected a dense sRGB16 image spanning the source bounds");
+            }
+            int workers = Cr3Workers.count(maxWorkers, Pixels.maxStripes(columns, rows));
+            if (fullFrame()) return correct(crop, true, workers, 16, frame);
+            var raster = crop.getRaster().createCompatibleWritableRaster(columns, rows);
+            var result = new BufferedImage(crop.getColorModel(), raster, false, null);
+            short[][] output = Pixels.denseRgb16Bands(result);
+            for (int band = 0; band < 3; band++) {
+                short[] samples = input[band], out = output[band];
+                double channel = band == 0 ? redScale : band == 2 ? blueScale : 1;
+                Source read = (x, y) -> samples[(y - source.y) * source.width + x - source.x] & 0xffff;
+                Cr3Workers.run(workers, worker -> {
+                    int end = Pixels.stripeStart(worker + 1, rows, workers);
+                    for (int j = Pixels.stripeStart(worker, rows, workers); j < end; j++) {
+                        int y = region.y + j * yStep;
+                        for (int i = 0; i < columns; i++) {
+                            int x = region.x + i * xStep;
+                            double v = frame.interpolate(x, y, channel, read, InverseSrgb.USHORT);
+                            out[j * columns + i] = Srgb16Encoder.encode(v / 65535);
+                        }
+                    }
+                });
+            }
+            return result;
+        }
     }
 
     private static void writeBand(WritableRaster raster, int band, int width, int height, short[] high, byte[] low) {
@@ -288,26 +399,75 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         // small displacement inside each 32-pixel source patch. The four
         // mirrored patches share the existing tile's radiance storage.
         private static final int BLOCK = 28;
+        private static final int STRIP = 4 * BLOCK;
         private static final int EDGE = Tile.EDGE;
         private static final int PATCH = EDGE * EDGE;
 
-        private void renderMirrors(int first, int end, double colorScale, short[] bank,
-                                   double[] decode, short[] output, Tile tile, Source source) {
-            for (int y = first; y < end; y += BLOCK) {
-                int bottom = Math.min(end, y + BLOCK);
-                for (int x = 0; x < width / 2; x += BLOCK) {
-                    int right = Math.min(width / 2, x + BLOCK);
-                    if (!renderFour(x, y, right, bottom, colorScale, bank, decode, output, tile.radiance)) {
-                        // An estimate can miss a tap at a border or under strong distortion.
-                        // Recompute all four blocks from the still untouched source bank.
-                        int rx = width - right, ry = height - bottom;
-                        renderTile(x, y, right, bottom, colorScale, source, decode, output, null, tile);
-                        renderTile(rx, y, width - x, bottom, colorScale, source, decode, output, null, tile);
-                        renderTile(x, ry, right, height - y, colorScale, source, decode, output, null, tile);
-                        renderTile(rx, ry, width - x, height - y, colorScale, source, decode, output, null, tile);
+        private boolean canMirror() {
+            return width >= EDGE && height >= EDGE && (width & 1) == 0 && (height & 1) == 0;
+        }
+
+        // A radial scale s moves a row toward the nearer edge by at most
+        // cy * (abs(s) - 1). Linear interpolation cannot exceed the largest
+        // absolute knot. Allow half a patch plus one row for rounding and taps.
+        // Cap before converting to int, including for non-finite projections.
+        private int windowSize() {
+            double maximum = 0;
+            for (double value : geometry) maximum = Math.max(maximum, Math.abs(value));
+            maximum *= Math.max(1, Math.max(redScale, blueScale));
+            double lag = Math.max(0, maximum - 1) * cy;
+            int half = height / 2;
+            int rows = lag < half ? Math.min(half, STRIP + EDGE / 2 + 1 + (int) Math.ceil(lag)) : half;
+            return 2 * rows * width;
+        }
+
+        // Process both edges toward the centre. Workers own disjoint column
+        // ranges. Join the entire strip before overwriting any source row.
+        private void renderMirrors(double scale, short[] bank, double[] decode, short[] output,
+                                   Tile[] tiles, Source source) {
+            int rows = output.length / width / 2;
+            int columns = Math.ceilDiv(width / 2, BLOCK);
+            int workers = Math.min(tiles.length, columns);
+            int committed = 0;
+            for (int first = 0; first < height / 2; first += STRIP) {
+                int from = first, to = Math.min(height / 2, first + STRIP);
+                Cr3Workers.run(workers, worker -> {
+                    int start = Pixels.stripeStart(worker, columns, workers);
+                    int end = Pixels.stripeStart(worker + 1, columns, workers);
+                    Tile tile = tiles[worker];
+                    for (int y = from; y < to; y += BLOCK) {
+                        int bottom = Math.min(to, y + BLOCK);
+                        for (int column = start; column < end; column++) {
+                            int x = column * BLOCK;
+                            int right = Math.min(width / 2, x + BLOCK);
+                            if (!renderFour(x, y, right, bottom, scale, bank, decode, output, tile.radiance)) {
+                                // A patch missed a tap. Replay all four blocks before committing them.
+                                int rx = width - right, ry = height - bottom;
+                                renderTile(x, y, right, bottom, scale, source, decode, output, null, tile);
+                                renderTile(rx, y, width - x, bottom, scale, source, decode, output, null, tile);
+                                renderTile(x, ry, right, height - y, scale, source, decode, output, null, tile);
+                                renderTile(rx, ry, width - x, height - y, scale, source, decode, output, null, tile);
+                            }
+                        }
                     }
+                });
+                int limit = to == height / 2 ? to : to - (rows - STRIP);
+                while (committed < limit) {
+                    int slot = committed % rows;
+                    int count = Math.min(limit - committed, rows - slot);
+                    System.arraycopy(output, slot * width, bank, committed * width, count * width);
+                    System.arraycopy(output, output.length - (slot + count) * width, bank,
+                            (height - committed - count) * width, count * width);
+                    committed += count;
                 }
             }
+        }
+
+        private int rowStart(int y, short[] output) {
+            if (output.length == width * height) return y * width;
+            int rows = output.length / width / 2;
+            if (y < height / 2) return y % rows * width;
+            return output.length - (1 + (height - 1 - y) % rows) * width;
         }
 
         private boolean renderFour(int x0, int y0, int x1, int y1, double colorScale, short[] bank,
@@ -333,7 +493,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             }
             int sx2 = width - 1 - sx0, sy2 = height - 1 - sy0;
             for (int y = y0; y < y1; y++) {
-                int top = y * width, bottom = (height - 1 - y) * width;
+                int top = rowStart(y, output), bottom = output.length - width - top;
                 double ry = ySquare[y], dy = y - cy;
                 for (int x = x0; x < x1; x++) {
                     double scale = colorScale * lookup(geometry, xSquare[x] + ry);
@@ -434,7 +594,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                         code = high == null ? (encoded + 128) / 257 : encoded;
                     }
                     if (high == null) low[y * width + x] = (byte) code;
-                    else high[y * width + x] = (short) code;
+                    else high[rowStart(y, high) + x] = (short) code;
                 }
             }
         }
@@ -443,17 +603,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                                double[] decode, short[] high, byte[] low) {
             int max = high == null ? 255 : 65535;
             for (int x = firstX; x < endX; x++) {
-                double scale = colorScale * lookup(geometry, xSquare[x] + ySquare[y]);
-                double sx = Math.clamp(cx + (x - cx) * scale, 0, width - 1);
-                double sy = Math.clamp(cy + (y - cy) * scale, 0, height - 1);
-                int left = Math.min((int) sx, width - 2), top = Math.min((int) sy, height - 2);
-                double fx = sx - left, fy = sy - top;
-                double tl = radiance(source, decode, left, top);
-                double tr = radiance(source, decode, left + 1, top);
-                double bl = radiance(source, decode, left, top + 1);
-                double br = radiance(source, decode, left + 1, top + 1);
-                double upper = tl + fx * (tr - tl);
-                double value = upper + fy * (bl + fx * (br - bl) - upper);
+                double value = interpolate(x, y, colorScale, source, decode);
                 int code;
                 if (decode == null) {
                     code = (int) Math.round(Math.clamp(value, 0, max));
@@ -462,8 +612,22 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                     code = high == null ? (encoded + 128) / 257 : encoded;
                 }
                 if (high == null) low[y * width + x] = (byte) code;
-                else high[y * width + x] = (short) code;
+                else high[rowStart(y, high) + x] = (short) code;
             }
+        }
+
+        private double interpolate(int x, int y, double colorScale, Source source, double[] decode) {
+            double scale = colorScale * lookup(geometry, xSquare[x] + ySquare[y]);
+            double sx = Math.clamp(cx + (x - cx) * scale, 0, width - 1);
+            double sy = Math.clamp(cy + (y - cy) * scale, 0, height - 1);
+            int left = Math.min((int) sx, width - 2), top = Math.min((int) sy, height - 2);
+            double fx = sx - left, fy = sy - top;
+            double tl = radiance(source, decode, left, top);
+            double tr = radiance(source, decode, left + 1, top);
+            double bl = radiance(source, decode, left, top + 1);
+            double br = radiance(source, decode, left + 1, top + 1);
+            double upper = tl + fx * (tr - tl);
+            return upper + fy * (bl + fx * (br - bl) - upper);
         }
 
         private double radiance(Source source, double[] decode, int x, int y) {

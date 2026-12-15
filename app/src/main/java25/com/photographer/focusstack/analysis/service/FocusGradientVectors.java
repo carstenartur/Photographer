@@ -68,18 +68,19 @@ final class FocusGradientVectors extends FocusGradients implements FocusGradient
     }
 
     @Override
-    public void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, AdaptiveFocusFusion target) {
+    public void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, byte[] ageRow,
+                           AdaptiveFocusFusion target) {
         for (int x = from; x < end; x += LANES.length()) {
             int p = x + offset;
             var old = FloatVector.fromArray(FLOATS, target.peak, p);
             var strength = FloatVector.fromArray(FLOATS, strengths, x);
-            var ages = ByteVector.fromArray(AGES, target.peakAge, p);
+            var ages = ByteVector.fromArray(AGES, ageRow, x);
             var distant = ages.compare(GT, (byte) PEAK_NEIGHBOURS).cast(FLOATS);
             var wins = strength.compare(GT, old);
             var skip = distant.and(old.compare(GE, STRONG_RESPONSE)).andNot(wins);
             var reset = distant.and(wins).and(strength.compare(GE, STRONG_RESPONSE));
             old.blend(strength, wins).intoArray(target.peak, p);
-            ages.blend((byte) 0, wins.cast(AGES)).intoArray(target.peakAge, p);
+            ages.blend((byte) 0, wins.cast(AGES)).intoArray(ageRow, x);
 
             var v = strength.add(2.25f).div(RESPONSE_SCALE);
             var squared = v.mul(v);

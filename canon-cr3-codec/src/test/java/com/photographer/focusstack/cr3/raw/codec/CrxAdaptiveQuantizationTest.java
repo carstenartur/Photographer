@@ -14,6 +14,25 @@ class CrxAdaptiveQuantizationTest {
     private static final byte[] ODD_ROWS = {0, 0, 1, 44, (byte) 0x84, 0x44};
 
     @Test
+    void allTransmittedQuantizersUseTheSameFactorsAsTheScalarExpansion() throws IOException {
+        for (int qp = 150; qp <= 168; qp++) {
+            byte[] literal = {0, 0, 1, (byte) (2 * qp)};
+            var map = CrxAdaptiveQuantization.read(new BitReader(literal), 16, 4);
+            int step = qp <= 164 ? CrxLossyDecoder.uniformQuantizationStep(qp - 124)
+                    : 2 * CrxLossyDecoder.uniformQuantizationStep(qp - 130);
+            for (int gain : new int[]{4, 8, 16}) {
+                int factor = step * gain / 8;
+                var band = new CrxWaveletTile.Band(5, 1, row -> Arrays.fill(row, -3));
+                var expanded = map.expand(band, gain == 4 ? 4 : gain == 8 ? 7 : 9, gain);
+                int[] actual = new int[5], expected = new int[5];
+                expanded.rows().read(actual);
+                Arrays.fill(expected, -3 * factor);
+                assertArrayEquals(expected, actual, "QP " + qp + " gain " + gain);
+            }
+        }
+    }
+
+    @Test
     void fineGroupsRespectPartialAndRepeatedEdgeCells() throws IOException {
         // Two horizontal map cells with QP 150 and 152.
         var map = CrxAdaptiveQuantization.read(new BitReader(new byte[]{0, 0, 1, 44, 0x40}), 32, 4);
