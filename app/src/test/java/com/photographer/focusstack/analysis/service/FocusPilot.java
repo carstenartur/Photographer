@@ -41,6 +41,8 @@ public final class FocusPilot {
             dir = FocusBenchmark.run(dir);
         } else if (args[0].equals("benchmark-suite")) {
             dir = FocusSuite.run(dir);
+        } else if (args[0].equals("suite-calibration")) {
+            FocusCalibration.run(dir);
         } else if (args[0].equals("suite-labels")) {
             dir = FocusSuite.labels(dir);
         } else if (args[0].equals("suite-review")) {

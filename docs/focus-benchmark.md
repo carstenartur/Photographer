@@ -2,6 +2,8 @@
 
 Use the [optical pilot](focus-pilot.md) to review camera images blind and replay the actual HTTP service. Use this benchmark to compare focus measures, stepping and fusion methods on ordered files, including sequences longer than 48 frames. Both use Photographer's RAW development, coordinate mapping and colour merger. The benchmark never uploads a file or moves a lens. The [HTTP service](measurement-plans.md#focus-coverage) retains its existing limits.
 
+For a batch comparison of the three production fusion modes on short sequences, see the [public scene replay](focus-public-scenes.md).
+
 ## Start with known answers
 
 From a checkout with Java 25 and Maven 3.9+, run
@@ -20,6 +22,7 @@ The complete sweep contains three groups of bars, with peak contrasts at frames 
 | 32 px tiles | 54 | 2 | None |
 | 16 px tiles | 53 | 3 | None |
 | Regional Laplacian, SML or Haar | 57 | 0 | None |
+| SML_BRACKET, retrospective | N/A | 0 across nine selected frames | N/A |
 | Tenengrad | None | No cover | None |
 | SML with adaptive steps | 30 sampled exposures | 0 | None |
 | SML every fourth position | 17 sampled exposures | 2 | None |

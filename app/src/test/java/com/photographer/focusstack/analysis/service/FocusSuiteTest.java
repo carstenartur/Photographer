@@ -60,6 +60,40 @@ class FocusSuiteTest {
     }
 
     @Test
+    void globalThresholdRequiresStrictSeparationAndEvidenceForEveryRegion() {
+        var a = new FocusCalibration.Bounds(.1, .5);
+        var b = new FocusCalibration.Bounds(.2, .4);
+        assertEquals(.4, FocusCalibration.combine(List.of(a, b)).separatingThreshold());
+        var tie = new FocusCalibration.Bounds(.4, .8);
+        assertNull(FocusCalibration.combine(List.of(b, tie)).separatingThreshold());
+        assertNull(FocusCalibration.combine(List.of(a, new FocusCalibration.Bounds(0, 0))).separatingThreshold());
+    }
+
+    @Test
+    void calibrationUsesOnlyTheOtherSceneAndVerifiesCachedInputs() throws Exception {
+        var bars = scene(true);
+        var p = bars.plan();
+        var labels = List.of(List.of(FocusBenchmarkPlan.Label.SHARP, FocusBenchmarkPlan.Label.BLURRED,
+                FocusBenchmarkPlan.Label.BLURRED, FocusBenchmarkPlan.Label.INDETERMINATE));
+        var marked = new FocusSuite.Scene("bars", bars.criteria(), new FocusBenchmarkPlan(p.revision(),
+                p.frames(), p.crop(), p.regions(), 3, labels, null));
+        var other = scene(false);
+        var file = dir.resolve("suite.json");
+        FocusPilot.write(file, List.of(marked, other));
+        var out = FocusSuite.run(file);
+        FocusCalibration.run(out);
+        var folds = FocusPilot.read(out.resolve("calibration.json"), FocusCalibration.Fold[].class);
+        assertNull(folds[0].coverageLimit());
+        assertEquals(1, folds[0].reference().earliest());
+        assertNull(folds[1].reference().earliestPossible());
+        assertEquals(1, folds[0].baseline().regionsWithSharpPass());
+        assertNotNull(folds[1].separation());
+        assertEquals(0, folds[1].separation().regionsWithSharpPass());
+        Files.writeString(out.resolve("bars/frames/000000.png"), "changed");
+        assertThrows(IllegalArgumentException.class, () -> FocusCalibration.run(out));
+    }
+
+    @Test
     void rejectsReuseAndInvalidIdentifiers() throws Exception {
         var s = scene(false);
         var file = dir.resolve("suite.json");
@@ -99,11 +133,11 @@ class FocusSuiteTest {
             var image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
             for (int y = 0; y < 64; y++) {
                 for (int x = 0; x < 64; x++) {
-                    int v = bars && i == 0 ? (x % 2) * 255 : 100 + i;
+                    int v = bars && i == 0 ? (x % 2) * 255 : (bars ? 100 : 110) + i;
                     image.setRGB(x, y, v * 0x010101);
                 }
             }
-            String name = i + ".png";
+            String name = (bars ? "bars" : "flat") + i + ".png";
             Path path = Files.write(dir.resolve(name), FocusReplay.png(image));
             frames.add(new FocusBenchmarkPlan.Input(name, FocusStudy.hash(path), 1, 0, 0));
         }

@@ -27,7 +27,7 @@ final class FocusSuite {
         }
     }
 
-    static Path run(Path source) throws Exception {
+    static Scene[] readScenes(Path source) throws Exception {
         var scenes = FocusPilot.read(source, Scene[].class);
         require(scenes.length > 0, "Empty suite");
         var ids = new HashSet<String>();
@@ -36,6 +36,11 @@ final class FocusSuite {
             require(ids.add(scene.id), "Duplicate scene");
             for (var frame : scene.plan.frames()) require(hashes.add(frame.sha256()), "Image reused across scenes");
         }
+        return scenes;
+    }
+
+    static Path run(Path source) throws Exception {
+        var scenes = readScenes(source);
         Path root = source.toAbsolutePath().getParent();
         Path out = Files.createTempDirectory(root, "suite-");
         Path protocol = Files.copy(source, out.resolve("suite.json"));
