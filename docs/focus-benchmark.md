@@ -75,7 +75,7 @@ Adaptive produced the lowest brightness variation in the flat area. It also prod
 
 | Fusion method | Flat area SD, 65 | Flat area SD, 999 | Detail range, 65 | Detail range, 999 |
 |---|---:|---:|---:|---:|
-| Pixel | 4.133 | 4.976 | 39.35 | 41.55 |
+| Pixel | 4.133 | 4.975 | 39.35 | 41.55 |
 | Regional | 0.969 | 1.290 | 37.72 | 38.14 |
 | Adaptive, [#495](https://github.com/carstenartur/Photographer/pull/495) | 1.054 | 1.254 | 37.36 | 37.42 |
 | Adaptive, [#496](https://github.com/carstenartur/Photographer/pull/496) | 0.847 | 1.159 | 36.93 | 37.24 |
