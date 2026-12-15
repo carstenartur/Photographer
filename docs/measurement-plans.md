@@ -19,6 +19,16 @@ Each tile passes if any frame reaches the requested normalized ImageJ Laplacian-
 
 `coveredTilesPerPrefix` counts distinct passing ROI tiles after each input frame. `firstCoveredPrefixLength` is the earliest count of exposures at which coverage is complete. A null result lists the `unresolvedTiles`. Use the result as a stop advisory in a capture client. `selectedFrames` names a sufficient subset of the **entire supplied stack**, using zero-based indices. `greedyFrames` provides the simple largest-new-coverage baseline. `MINIMUM` certifies least cardinality under this tile rule. `SEARCH_LIMIT` returns a sufficient incumbent when the exact search budget expires. `UNCOVERED` means the supplied frames cannot cover the ROI at this threshold. Limits are 48 frames, 16,384 tiles, tile sides of 16–1,024 pixels and 1–100,000 search nodes (`maxSearchNodes`, default 10,000). This advisory does not actuate the camera.
 
+### Check whether a stop preserves the subject
+
+A tile can pass on background texture while the required lettering is still blurred. In the [optical pilot](focus-pilot.md), a reproducible example reaches coverage after frame 1 but only resolves the required lines in frame 3. Treat the prefix as advice. Continue capturing complete sequences during validation.
+
+```bash
+mvn -B -pl app -am -Pfocus-pilot -DskipTests test
+```
+
+This runs a local synthetic replay, including the actual multipart controller, independent line checks and four fusion workflows. The [pilot guide](focus-pilot.md) covers private Canon sequences, calibration, blinded review, Fiji and the limits of the timing results.
+
 ## Registered dither planning
 
 Photographer builds the observation graph from registered frames, masks and candidate offsets. For connected sky cells, the shared Java 25 Regelsuche core computes the exact worst-case contrast variance as an effective resistance.
@@ -57,7 +67,7 @@ Connectivity uses a sparse union-find on at most 262,144 patch cells, with up to
 
 ```bash
 mvn -B test -pl app -am \
-  -Dtest=FocusStackCoverageTest,DitherCalibrationPlannerTest,MeasurementPlanControllerTest \
+  -Dtest=FocusPilotTest,FocusStackCoverageTest,DitherCalibrationPlannerTest,MeasurementPlanControllerTest \
   -Dsurefire.failIfNoSpecifiedTests=false -Djava.awt.headless=true
 ```
 
