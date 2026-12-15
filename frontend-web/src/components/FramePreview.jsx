@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { requestBlob } from '../api/auth';
 
 // The image endpoint requires the same credentials as the rest of the jobs API.
-export default function FramePreview({ jobId, frameId, alt, className, lazy = false }) {
+export default function FramePreview({ jobId, frameId, alt, className, lazy = false, onLoad }) {
   const box = useRef(null);
   const [preview, setPreview] = useState(null);
   const path = `/jobs/${encodeURIComponent(jobId)}/frames/${encodeURIComponent(frameId)}/image`;
@@ -45,7 +45,7 @@ export default function FramePreview({ jobId, frameId, alt, className, lazy = fa
   return (
     <div ref={box} className={className}>
       {current?.url && (
-        <img src={current.url} alt={alt} draggable={false}
+        <img src={current.url} alt={alt} onLoad={onLoad} draggable={false}
           style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
           onError={() => setPreview({ path, error: true })} />
       )}

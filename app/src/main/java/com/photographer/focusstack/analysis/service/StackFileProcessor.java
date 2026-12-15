@@ -46,7 +46,12 @@ public final class StackFileProcessor {
         RAW, RASTER, EMBEDDED_PREVIEW
     }
 
-    public record Result(byte[] png, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {
+    public record Result(byte[] png, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames,
+                         FocusRegions.Selection selection) {
+        public Result(byte[] png, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {
+            this(png, source, frameCount, adjustedFrames, locallyAdjustedFrames, null);
+        }
+
         public Result(byte[] png, Source source, int frameCount, int adjustedFrames) {
             this(png, source, frameCount, adjustedFrames, 0);
         }
@@ -61,19 +66,27 @@ public final class StackFileProcessor {
     }
 
     public Result merge(List<OriginalFrame> originals, FocusFusion fusion) throws IOException {
+        return merge(originals, fusion, null);
+    }
+
+    public Result merge(List<OriginalFrame> originals, FocusFusion fusion, FocusRegions regions) throws IOException {
+        if (regions != null && originals.size() > 100) {
+            throw new IllegalArgumentException("Select from at most 100 captured frames");
+        }
         if (originals.isEmpty()) {
             throw new IllegalArgumentException("At least one original is required");
         }
         try {
-            return merge(originals, fusion, true);
+            return merge(originals, fusion, regions, true);
         } catch (RawDecodeException unavailable) {
             // Use one consistent development mode for the entire stack.
             log.info("Using embedded previews for stack development: {}", unavailable.getMessage());
-            return merge(originals, fusion, false);
+            return merge(originals, fusion, regions, false);
         }
     }
 
-    private Result merge(List<OriginalFrame> originals, FocusFusion fusion, boolean preferRaw) throws IOException {
+    private Result merge(List<OriginalFrame> originals, FocusFusion fusion, FocusRegions regions,
+                         boolean preferRaw) throws IOException {
         List<Input> inputs = new ArrayList<>(originals.size());
         for (OriginalFrame frame : originals) {
             try {
@@ -81,6 +94,7 @@ public final class StackFileProcessor {
             } catch (RawDecodeException | InterruptedIOException failure) {
                 throw failure;
             } catch (IOException unreadable) {
+                if (regions != null) throw unreadable; // Selection indices must match the request.
                 log.warn("Skipping unreadable stack original {}", frame.fileName(), unreadable);
             }
         }
@@ -102,8 +116,8 @@ public final class StackFileProcessor {
         long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height, cpuBudget) + 8 * MIB;
         boolean hasRaw = inputs.stream().anyMatch(input -> input.source() == Source.RAW);
         long frameBytes = inputs.stream().mapToLong(Input::estimatedBytes).max().orElseThrow();
-        boolean fastRaw = hasRaw && fusion == FocusFusion.ADAPTIVE && FocusGradients.INSTANCE.blend() != null;
-        int maxBands = fusion == FocusFusion.ADAPTIVE
+        boolean fastRaw = hasRaw && fusion.adaptive() && FocusGradients.INSTANCE.blend() != null;
+        int maxBands = fusion.adaptive()
                 ? AdaptiveFocusFusion.bandCount(dimensions.height, cpuBudget, fastRaw) : 1;
         int maxParallel = Math.min(cpuBudget - maxBands + 1, inputs.size());
         long preferredFrameSlots = Math.min(maxParallel, (Long.MAX_VALUE - stackBytes) / frameBytes);
@@ -118,20 +132,53 @@ public final class StackFileProcessor {
             if (fastRaw && parallel < inputs.size()) {
                 parallel = balancedSlots(parallel, decoderWorkers);
             }
-            Merged merged = mergeInOrder(inputs, fusion, parallel, decoderWorkers, bands);
+            FocusRegions.Selection selection = regions == null ? null
+                    : select(inputs, regions, parallel, lease.workers());
+            List<Input> chosen = selection == null ? inputs : selection.indices().stream().map(inputs::get).toList();
+            Merged merged = mergeInOrder(chosen, fusion, Math.min(parallel, chosen.size()), decoderWorkers, bands);
+            if (selection != null && merged.frameCount() != chosen.size()) {
+                throw new IOException("Selected frames could not all be merged");
+            }
             var output = new FastByteArrayOutputStream(64 * 1024);
             if (!ImageIO.write(merged.image(), "png", output)) {
                 throw new IOException("No PNG writer available for the merged stack");
             }
             // The stream is local and never written again. Transfer its exact-size array.
             return new Result(output.toByteArrayUnsafe(), merged.source(), merged.frameCount(),
-                    merged.adjustedFrames(), merged.locallyAdjustedFrames());
+                    merged.adjustedFrames(), merged.locallyAdjustedFrames(), selection);
         } catch (RawDecodeBudget.LimitExceededException insufficient) {
             if (hasRaw) {
                 throw new RawDecodeException(insufficient.getMessage(), insufficient);
             }
             throw insufficient;
         }
+    }
+
+    // Use the same development path and bounded slots on both passes. Retain scores, never a stack of rasters.
+    private static FocusRegions.Selection select(List<Input> inputs, FocusRegions regions, int parallel, int workers)
+            throws IOException {
+        double[][] scores = new double[inputs.size()][];
+        try (var tasks = Executors.newFixedThreadPool(parallel)) {
+            var pending = new ArrayDeque<Future<BufferedImage>>(parallel);
+            try {
+                for (int i = 0; i < parallel; i++) {
+                    pending.addLast(submit(tasks, inputs.get(i), workersForSlot(i, parallel, workers), null));
+                }
+                for (int i = 0; i < inputs.size(); i++) {
+                    BufferedImage image = await(pending.removeFirst());
+                    scores[i] = regions.measure(image);
+                    if (i + parallel < inputs.size()) {
+                        Input next = inputs.get(i + parallel);
+                        BufferedImage reuse = inputs.get(i).reusable() && next.reusable() ? image : null;
+                        pending.addLast(submit(tasks, next, workersForSlot(i % parallel, parallel, workers), reuse));
+                    }
+                }
+            } catch (IOException | RuntimeException | Error failure) {
+                tasks.shutdownNow();
+                throw failure;
+            }
+        }
+        return regions.select(scores);
     }
 
     private static Merged mergeInOrder(List<Input> inputs, FocusFusion fusion, int parallel, int workerBudget, int bands)

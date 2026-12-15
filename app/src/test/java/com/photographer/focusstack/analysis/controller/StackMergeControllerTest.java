@@ -4,6 +4,7 @@ import com.photographer.focusstack.analysis.service.ImageJStackMerger;
 import com.photographer.focusstack.analysis.service.RawDecodeBudget;
 import com.photographer.focusstack.analysis.service.StackFileProcessor;
 import com.photographer.focusstack.app.api.ApiPaths;
+import com.photographer.focusstack.app.web.exception.GlobalExceptionHandler;
 import com.photographer.focusstack.camera.service.FrameDataStore;
 import com.photographer.focusstack.camera.service.StackingJobService;
 import com.photographer.focusstack.common.model.JobStatus;
@@ -86,7 +87,7 @@ class StackMergeControllerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"REGIONAL", "ADAPTIVE"})
+    @ValueSource(strings = {"REGIONAL", "ADAPTIVE", "ADAPTIVE_AUTO", "ADAPTIVE_FIXED"})
     void fileUploadMergesColourAndCachesOnlyTheRequestedMethod(String method) throws Exception {
         var files = new StackFileProcessor(new RawDecodeBudget(1, 64L << 20));
         var mvc = MockMvcBuilders.standaloneSetup(new StackMergeController(new ImageJStackMerger(), files,
@@ -130,6 +131,52 @@ class StackMergeControllerTest {
                 .andExpect(header().string("X-Photographer-Stack-Adjusted", "1"))
                 .andExpect(header().string("X-Photographer-Stack-Local", "1"))
                 .andExpect(content().bytes(result));
+    }
+
+    @Test
+    void selectedUploadsAndStoredJobsReportOriginalIndicesAndIsolateRegionCaches() throws Exception {
+        var jobs = mock(StackingJobService.class);
+        var store = new FrameDataStore(directory.toString(), 4096);
+        var ids = List.of("blank", "left", "right");
+        var upload = multipart(ApiPaths.V1 + "/analysis/merge-stack");
+        for (int i = 0; i < ids.size(); i++) {
+            var image = new BufferedImage(32, 16, BufferedImage.TYPE_INT_RGB);
+            for (int y = 0; y < 16; y++) {
+                for (int x = 0; x < 32; x++) {
+                    if (x / 16 == i - 1 && x % 2 == 0) image.setRGB(x, y, 0xffffff);
+                }
+            }
+            byte[] data = png(image);
+            store.put(ids.get(i), ids.get(i) + ".png", data);
+            upload.file(new MockMultipartFile("frames", data));
+        }
+        when(jobs.getJob("areas")).thenReturn(new StackingJob("areas", "camera", JobStatus.COMPLETED,
+                null, null, null, ids, null));
+        var files = new StackFileProcessor(new RawDecodeBudget(2, 64L << 20));
+        var mvc = MockMvcBuilders.standaloneSetup(new StackMergeController(new ImageJStackMerger(), files, jobs, store))
+                .setControllerAdvice(new GlobalExceptionHandler()).build();
+        mvc.perform(post(ApiPaths.V1 + "/analysis/merge-stored-stack/areas").param("sml", "2,1,2"))
+                .andExpect(status().isBadRequest());
+        var output = mvc.perform(upload.param("fusion", "ADAPTIVE_FIXED").param("jobId", "areas")
+                        .param("sml", "2,1,0"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Photographer-Stack-Selection", "REDUCED"))
+                .andExpect(header().string("X-Photographer-Stack-Indices", "1"))
+                .andExpect(header().string("X-Photographer-Stack-Frame-Count", "1"))
+                .andReturn().getResponse().getContentAsByteArray();
+        assertEquals(0xffffffff, ImageIO.read(new ByteArrayInputStream(output)).getRGB(4, 5));
+        String key = ApiPaths.V1 + "/analysis/merge-result/areas";
+        mvc.perform(get(key).param("fusion", "ADAPTIVE_FIXED")).andExpect(status().isNotFound());
+        mvc.perform(get(key).param("fusion", "ADAPTIVE_FIXED").param("sml", "2,1,1"))
+                .andExpect(status().isNotFound());
+        mvc.perform(get(key).param("fusion", "ADAPTIVE_FIXED").param("sml", "2,1,0"))
+                .andExpect(content().bytes(output));
+        mvc.perform(post(ApiPaths.V1 + "/analysis/merge-stored-stack/areas").param("sml", "2,1,0,1"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Photographer-Stack-Indices", "1,2"));
+        mvc.perform(get(key).param("sml", "2,1,1,0"))
+                .andExpect(header().string("X-Photographer-Stack-Frame-Count", "2"));
+        mvc.perform(get(key)).andExpect(status().isNotFound());
     }
 
     private static byte[] solid(int rgb) throws Exception {

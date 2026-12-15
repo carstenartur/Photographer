@@ -237,13 +237,25 @@ Both merge endpoints accept 2–100 frames and an optional `fusion` query parame
 
 | Method | Behaviour |
 |---|---|
-| `PIXEL` (default) | Select the largest absolute Laplacian per pixel. Stored originals retain colour. The legacy multipart path returns grayscale. |
+| `PIXEL` (default) | Select the largest absolute Laplacian per pixel. Stored originals retain colour. The legacy multipart path without area selection returns grayscale. A merge with area selection uses the colour file processor. |
 | `REGIONAL` | Weight RGB samples by local contrast at two scales. Return an 8-bit RGB PNG. Multipart requests use temporary files and the same processing budget as stored originals. |
 | `ADAPTIVE` | Experimental. Estimate translation and focus breathing relative to the first readable frame. Fall back to local translation when only small areas match. Combine local colour and luminance detail in capture order. Both upload paths return an 8-bit RGB PNG under the same processing budget. |
+| `ADAPTIVE_AUTO` | Experimental. Use only a verified whole-frame transform with at least 1.5 pixels of root mean square displacement across pixel centres. No local adjustment. |
+| `ADAPTIVE_FIXED` | Experimental. Use adaptive blending at the original pixel positions, skipping alignment. |
 
 For example, send `POST /api/v1/analysis/merge-stored-stack/{jobId}?fusion=REGIONAL` and retrieve the result with `GET /api/v1/analysis/merge-result/{jobId}?fusion=REGIONAL`. This setting applies only to the requested merge. The capture preview and stop advice are unchanged.
 
-For `?fusion=ADAPTIVE`, `X-Photographer-Stack-Adjusted` counts all transformed frames after the reference. `X-Photographer-Stack-Local` counts the subset adjusted only in matching areas. Subtract the second count from the first to get the number of global transforms. A frame with several local adjustments counts once. Both headers survive cache retrieval and are exposed to cross-origin clients. Older servers may omit the local count.
+For all three Adaptive variants, `X-Photographer-Stack-Adjusted` counts all transformed frames after the reference. `X-Photographer-Stack-Local` counts the subset adjusted only in matching areas. Subtract the second count from the first to get the number of global transforms. A frame with several local adjustments counts once. Both headers survive cache retrieval and are exposed to cross-origin clients. Older servers may omit the local count.
+
+### Select frames by focus area
+
+Optionally add `sml=columns,rows,tile,...` to either merge request and to the corresponding cache lookup. For example, `?fusion=ADAPTIVE_FIXED&sml=8,8,7,24` selects the last cell of row one and the first cell of row four. Indices start at zero and proceed left to right from the top of the developed raster. Grid dimensions range from 1 to 64. Supply 1–32 tile numbers. Cell boundaries use floor division, with at least 8 pixels per side and a maximum cell width of 65536. The cache key includes the normalized grid and tile set. Supply query parameters outside the multipart body.
+
+The first pass scores each unwarped cell with the mean sum of absolute horizontal and vertical second differences of luminance (SML). For a peak H and its preceding minimum L, require H − L ≥ max(0.25, 0.20 L). Accept scores at least H − 0.10 (H − L). A bounded minimum cover selects frames for a second pass in original order. Unreadable originals fail the request to preserve indices. RAW fallback restarts the entire selection with embedded previews. Reading and developing frames twice can cost more than a full merge.
+
+- `X-Photographer-Stack-Selection` reports `REDUCED` or `ALL` for a proven minimum. `UNRESOLVED` and `SEARCH_LIMIT` retain the entire input.
+- `X-Photographer-Stack-Indices` lists the original zero-based positions used, separated by commas. A single position is possible. The first retained image sets the canvas.
+- Both headers are absent for an ordinary merge. Expose both headers to cross-origin clients. Selection concerns the marked details only and never signals the camera to stop.
 
 A zero total can indicate an already aligned stack or insufficient shared detail. The algorithm assumes a stationary subject. Rotation, parallax and independent subject motion can still cause double edges.
 

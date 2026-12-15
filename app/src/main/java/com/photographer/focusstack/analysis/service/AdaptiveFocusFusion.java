@@ -47,12 +47,18 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     }
 
     AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount, FocusGradients gradients) {
+        this(first, executor, bandCount, gradients, FocusFusion.ADAPTIVE);
+    }
+
+    AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount,
+                        FocusGradients gradients, FocusFusion mode) {
         this.gradients = gradients;
         vector = gradients.blend();
         this.executor = executor;
         width = first.getWidth();
         height = first.getHeight();
-        registration = new FocusRegistration(width, height);
+        registration = mode == FocusFusion.ADAPTIVE_FIXED ? null
+                : new FocusRegistration(width, height, mode == FocusFusion.ADAPTIVE_AUTO);
         int size = Math.multiplyExact(width, height);
         red = new float[size];
         green = new float[size];
@@ -88,8 +94,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             throw new IllegalArgumentException("All frames must have identical dimensions");
         }
         int[] input = packedInput(image);
-        var map = registration.estimate(input);
-        if (registration.locallyAdjusted()) locallyAdjusted++;
+        var map = registration == null ? FocusRegistration.Mapping.IDENTITY : registration.estimate(input);
+        if (registration != null && registration.locallyAdjusted()) locallyAdjusted++;
         else if (!map.equals(FocusRegistration.Mapping.IDENTITY)) globallyAdjusted++;
         float noise = noisePower(input);
         if (bands.length == 1) {
@@ -269,7 +275,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             int[] row = colors[y % colors.length];
             if (map.equals(FocusRegistration.Mapping.IDENTITY)) {
                 System.arraycopy(input, y * width, row, 0, width);
-                registration.correctRow(input, row, y);
+                if (registration != null) registration.correctRow(input, row, y);
                 return;
             }
             double v = map.sourceY(y, height);
