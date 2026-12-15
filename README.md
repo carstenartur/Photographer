@@ -16,6 +16,7 @@ Photographer controls compatible Canon cameras via CCAPI and USB/PTP. Its React 
 | What would you like to do? | Start here |
 |---|---|
 | Control a camera or try a focus stack without hardware | [Start the web application](docs/quickstart.md) · [Illustrated walkthrough](docs/web-interface.md) |
+| Merge a focus stack and inspect the result | [Choose a fusion method](#focus-fusion) · [Gallery walkthrough](docs/web-interface.md#merge-a-focus-stack) |
 | Find sufficient focus frames or compare registered astronomical dithers | [Measurement planning API and examples](docs/measurement-plans.md) |
 | Photograph a bird arriving at a feeder or perch | [Set up local bird detection](docs/web-interface.md#photograph-birds-at-a-fixed-location) · [Settings and operating limits](docs/developer/operations.md#local-bird-observer) |
 | Pair Fresnel and capture a measurement with a mock camera | [Pairing, capture and recovery](docs/fresnel-capture.md) |
@@ -57,6 +58,16 @@ The application builds with JDK 25 and Maven 3.9+. The standalone CR3 libraries 
 - REST API with OpenAPI documentation
 - Docker-first deployment with `docker compose`
 
+## Focus fusion
+
+Open **Gallery**, choose a **Focus fusion** method and select **Merge Stack** on a completed job. Drag the divider to compare the first capture with the merged image before downloading the PNG.
+
+- **Pixel** (default) takes each pixel from the frame with the strongest local detail.
+- **Regional** blends frames using nearby edges to reduce grain when the images already line up.
+- **Adaptive** (experimental) corrects small shifts and changes in magnification on stationary subjects. If only parts of the scene match, it can align those areas individually.
+
+See the [illustrated comparison](docs/web-interface.md#merge-a-focus-stack), [REST API](docs/api.md#analysis), [alignment and weighting algorithm](docs/cr3-benchmarking.md#adaptive-fusion-and-registration) and [results for 65 and 999 Canon RAWs](docs/focus-benchmark.md#adaptive-fusion-on-the-canon-sweep). [Replay ten public focus sequences](docs/focus-public-scenes.md) to compare shorter selections in all three modes without a camera.
+
 ## Architecture
 
 ```mermaid
@@ -97,22 +108,20 @@ The high-ISO example reaches 1.99 with lens shading set to zero and the other co
 
 ### RGB16 import performance
 
-The current fully profiled RGB16 default has a further exact sRGB quantization optimization. Paired complete imports against `567983ff` on Java 21 and 25 with Serial GC reduced median elapsed time by 7–26% across three recordings, with 10–22% less CPU time. The comparison uses four logical CPUs, a warm JVM, unchanged full-image fingerprints, and no Vector API flag. [Measurements, memory accounting and reproduction](docs/cr3/srgb-quantization-performance-2026-11-25/README.md)
+On three captures with lens profiles, full RGB16 imports took **3–15% less time** with [PR #510](https://github.com/carstenartur/Photographer/pull/510) than with [PR #507](https://github.com/carstenartur/Photographer/pull/507). Both RAWs improved in all three rounds. The C-RAW result varied by round. Peak memory stayed close to the previous Java reader. Java used more aggregate CPU time than LibRaw on these three inputs. The [complete comparison](docs/cr3-results/2026-12-15-balanced-import/README.md) includes CPU time, native Bayer reads, individual timings and a second run in reverse order.
 
-The following historical comparison measures neutral RGB16 at commit `6cb25a7`, before lens and camera tone profiles became the default. Each timed import opened one original and returned a fresh, full-resolution RGB16 image. The table gives median times on four AMD EPYC logical CPUs with a warm filesystem cache. Photographer used `ImageIO.read(File)` on Java 21. LibRaw used bilinear demosaicing. Each process made three warmup reads before timing. See [profiled rendering and its import cost](docs/cr3/camera-rendering.md#import-cost) for the current processing path.
+| Original | PR #507, ms | PR #510, ms | LibRaw 0.22.3, ms | PR #510 peak RSS, MiB | LibRaw peak RSS, MiB |
+|---|---:|---:|---:|---:|---:|
+| G5 X II RAW | 569.1 | 481.8 | 690.0 | 235.6 | 317.2 |
+| G5 X II C-RAW | 585.4 | 566.4 | 747.0 | 230.2 | 317.0 |
+| EOS R RAW | 1044.1 | 924.3 | 1211.8 | 307.2 | 469.1 |
+| R5 II C-RAW | 257.8 | 216.3 | 599.9 | 202.4 | 279.6 |
 
-| Camera and recording | Photographer (`6cb25a7`), ms | LibRaw 0.21.4, ms |
-| --- | ---: | ---: |
-| PowerShot G5 X Mark II RAW | 229 | 685 |
-| PowerShot G5 X Mark II C-RAW | 215 | 700 |
-| EOS R RAW | 342 | 1,040 |
-| EOS R8 C-RAW | 315 | 784 |
-| PowerShot G7 X Mark III C-RAW | 237 | 642 |
-| EOS R5 Mark II C-RAW (APS-C) | 231 | 689 |
+These are warm `ImageIO.read(File)` imports with Java 25 and the Vector API on four AMD EPYC logical CPUs. Crops and colour processing differ. The R5 II lens had no matching profile. Native Bayer data agreed byte for byte with LibRaw on 13 originals.
 
-Peak process memory (RSS) was 40–49% lower for Photographer across these six files. The engines apply different crops and color processing. On the EOS R their output dimensions were nearly identical and peak RSS was 239 versus 469 MiB. For an assessment of the developed image itself, see the [comparison with Canon’s embedded camera JPEG](docs/cr3/camera-jpeg-comparison.md).
+The [windowed reader study](docs/cr3-results/2026-12-15-windowed-import/README.md) measured a 49–62% time reduction when reading every fourth row and column on two RAWs, and 81–88% for a 512 × 512 region. It also covers restricted heaps and 65-frame merges. The [earlier profiled comparison](docs/cr3-results/2026-12-15-profiled-import/README.md) covers PR #504.
 
-For applications that only need the Bayer mosaic, the two decoders returned byte-identical sensor values on three tested originals. On G5 X Mark II RAW the timings overlapped across runs (79 versus 86 ms). LibRaw was faster on G5 X Mark II C-RAW (82 versus 58 ms) and EOS R RAW (136 versus 102 ms). [Measurements, image dimensions and reproduction](docs/cr3/import-comparison-2026-11-24/README.md) · [Earlier release comparison with LibRaw 0.22.3](docs/cr3/import-comparison-2026-11-22/README.md)
+[Camera rendering](docs/cr3/camera-rendering.md#import-cost) · [Comparison with Canon JPEGs](docs/cr3/camera-jpeg-comparison.md) · [Earlier neutral RGB16 comparison](docs/cr3/import-comparison-2026-11-24/README.md)
 
 ## Run the web application
 

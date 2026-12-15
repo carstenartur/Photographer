@@ -524,9 +524,16 @@ public final class Cr3Decoder implements AutoCloseable {
         BufferedImage rgb;
         if (lens == null) {
             rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, fullArea, bounds);
+        } else if (options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && options.applySrgbConversion()
+                && bounds.width >= 2 && bounds.height >= 2) {
+            Rectangle region = outputRegion == null ? bounds : outputRegion;
+            boolean select = !bounds.equals(region) || xStep != 1 || yStep != 1;
+            var grid = lens.select16(bounds.width, bounds.height, region, xStep, yStep, options.lensShadingStrength());
+            var planned = opticalMemoryOptions(options, grid.workspaceBytes(options.maxWorkers()), 0, fullArea.width);
+            var source = developRegion(planned, grid.sourceBounds(), select ? null : destination,
+                    1, 1, track, fullArea, bounds);
+            rgb = grid.render(source, options.maxWorkers());
         } else {
-            // Each corrected site may use different sensor neighborhoods for red, green and blue.
-            // Keep the complete optical field until the remap, even for a small ImageIO window.
             Rectangle region = outputRegion == null ? bounds : outputRegion;
             boolean select = !bounds.equals(region) || xStep != 1 || yStep != 1;
             int sampleBytes = options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN ? 2 : 1;

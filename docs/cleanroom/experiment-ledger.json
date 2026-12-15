@@ -347,6 +347,27 @@
       "status": "complete"
     },
     {
+      "id": "PERF2",
+      "title": "Whole-row C-RAW detail decoding",
+      "issue": 500,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-014",
+        "SRC-022"
+      ],
+      "oneChangedVariable": "Hold the detail bit reservoir locally across ordinary coefficients, including the above-right correction in the width transition.",
+      "fixedInputs": "Three R5 Mark II frames and a G5 X Mark II C-RAW original in fingerprints.tsv. Replay the pinned 65-frame macro stack for the complete application comparison.",
+      "implementationScope": "Isolated Java class overlay on 8925848. The focus replay uses the same application at 0e4cfb6 for both arms.",
+      "commit": "5ce7a149676a6194e0a7d035e53a9b68873edf7e",
+      "workflowRun": null,
+      "artifactDigest": "sha256:2825adeb777ca3e6675625ef83e48b731e52f678c6793bfe82c0d9f0157c7d73",
+      "durableReport": "docs/cr3-results/2026-12-15-detail-rows/README.md",
+      "verdict": "SUPPORTED: all 95,252 row results and bit positions agree. Sensor and RGB16 medians improve on both cameras in both orders.",
+      "productionDecision": "Promote the row reader separately. Keep the existing run, escape and bounded tail handling.",
+      "missingRunMetadataReason": "Local JVM comparisons with forward and reverse process order. The digest covers measurements.tsv.",
+      "status": "complete"
+    },
+    {
       "id": "RG8",
       "title": "Selection of recorded RAW track and sample extents",
       "issue": 476,
@@ -365,6 +386,255 @@
       "verdict": "SUPPORTED: both 4352×2850 rasters match the independent u16be hashes.",
       "productionDecision": "Resolve ISO BMFF sample extents, support the observed CCDT secondary role, and keep secondary access explicit.",
       "missingRunMetadataReason": "Executed locally with Java 25. Fixture manifest identifies both original extents and expected hashes.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF1",
+      "title": "RAW entropy throughput after adaptive focus fusion",
+      "issue": 493,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Replace one run, detail or prediction operation per fork using an isolated class overlay.",
+      "fixedInputs": "SHA-256 pinned G5 X Mark II, EOS R and EOS R5 Mark II originals in fingerprints.tsv.",
+      "implementationScope": "Offline timing overlays against the Java reader. Preserve bitstream semantics and all image samples.",
+      "commit": "8925848923fd18738b015f047843468d59e78026",
+      "workflowRun": null,
+      "artifactDigest": "sha256:bbc2da537a9d666e078a5319f4a10edce19ab14a01e0c4aef2a0719336fe06ae",
+      "durableReport": "docs/cr3-results/2026-12-15-entropy-replay/README.md",
+      "verdict": "PARTIAL: full fingerprints agree. No consistent acceleration across the C-RAW and lossless panels.",
+      "productionDecision": "Keep the current codec and evaluate prediction changes separately from C-RAW runs.",
+      "missingRunMetadataReason": "Local JVM comparisons. The digest covers forks.tsv. The report identifies the overlays and replay parameters.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF3",
+      "title": "Mirrored optical sampling",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Share radial geometry and shading for four reflections while retaining independent coordinate rounding.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Optical-only screen, then paired ImageIO imports with the combined candidate on 9fff8aa.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED on the three profiled originals with 16.3–29.8% less elapsed time for complete imports. No benefit claimed for the unprofiled R5.",
+      "productionDecision": "Use the guarded optical path and retain the original tone curve. The extra tone shortcut increased CPU time.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF4",
+      "title": "Lossless prediction loop",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Retain the bit reservoir and predicted Rice width across ordinary codes.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3.",
+      "implementationScope": "Isolated prediction screen followed by one-worker and four-worker mosaic reads with the combined candidate.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED on both cameras. Single-worker time fell and native fingerprints agreed.",
+      "productionDecision": "Keep bounded handling for runs, escapes, final codes and invalid samples.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF5",
+      "title": "Adaptive quantization groups",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Expand groups of two and four coefficients with a separate bounded tail.",
+      "fixedInputs": "R5 Mark II frames 000, 499 and 998, with 24 detail bands per frame.",
+      "implementationScope": "Only the expansion class changes in the standalone replay. The combined sensor check covers all 999 frames.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:d45086655608f62eb4fa55dc1e74c0687f153cd417193ded59899e35dd0342ca",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED for isolated expansion. All six process pairs improved with identical coefficient hashes. End-to-end RGB16 speed on the R5 remains uncertain.",
+      "productionDecision": "Use the grouped loop and preserve the original map and final partial group.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers expansion.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF6",
+      "title": "Bounded CRX input windows",
+      "issue": 503,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Size input windows by subband resolution and reduce the lossless window.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Measure Java thread allocation and process RSS in combined imports. Check window limits independently of the caller-owned mosaic.",
+      "commit": "02774fd02b77bb1741a30b99d4c59b9b9afedf22",
+      "workflowRun": null,
+      "artifactDigest": "sha256:6edede25726464c6f076ea168c0307c4548bcf8acc90ce87969bc16106cf6e9a",
+      "durableReport": "docs/cr3-results/2026-12-15-profiled-import/README.md",
+      "verdict": "SUPPORTED for allocation. The four Bayer imports allocate 128 to 874 KiB less per read. Peak RSS changes little.",
+      "productionDecision": "Keep smaller read windows. Reject shared lifting rows because sparse synthesis exposed stale samples.",
+      "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF7",
+      "title": "Bounded storage for mirrored sRGB16 optics",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Delay writes through a pair of opposed row windows.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Compare the strip screen and the final allocation per import. Verify 13 native mosaics and 13 full RGB16 images byte for byte.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:60609b322b0f387bf0c26db75e0c74934e5091852c201c10b3ccfdf64b23b4a5",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for memory. The three profiled captures allocate 35.6 to 54.0 MiB less each. Full-frame elapsed time increased in the main panel.",
+      "productionDecision": "Keep the bounded strips for dense even sRGB16 and retain the general sampler for other layouts.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF8",
+      "title": "Sampled optical outputs and region support",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008"
+      ],
+      "oneChangedVariable": "Select the requested grid during optical remapping.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3, identified in fingerprints.tsv.",
+      "implementationScope": "Hold strip storage fixed and compare both process orders at stride four. Cross-check windows against full renders.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:1f7fc18b8d6b325a3a13ac6d48635c7ba70e11acc97706667eb4a81bc57f2349",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED. The grid change reduced time in both orders on both captures. The packaged endpoints agree on every sampled fingerprint.",
+      "productionDecision": "Use support rectangles for narrow windows and retain full source development for broad requests.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers windows.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF9",
+      "title": "Full-frame optical workspace reservation",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008"
+      ],
+      "oneChangedVariable": "Plan full RGB16 against actual optical strip storage.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3, identified in fingerprints.tsv.",
+      "implementationScope": "Compare the preceding grid implementation and the planner with equal initial and maximum G1 heaps of 172 or 256 MiB.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:1f7fc18b8d6b325a3a13ac6d48635c7ba70e11acc97706667eb4a81bc57f2349",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for limited heaps. Parallel development was retained on every measured call. The candidate saved 37 to 43 percent against the original control.",
+      "productionDecision": "Use the measured window size with the existing low-memory policy. Reject inconsistent transfer and patch alternatives.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers windows.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF10",
+      "title": "Precomputed adaptive detail factors",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Look up each validated gain and quantization combination.",
+      "fixedInputs": "EOS R5 Mark II frames 000, 499 and 998 for expansion, all 999 for the native comparison.",
+      "implementationScope": "Replay the same decoded rows in both process orders. Check every expanded coefficient hash and all 999 complete R5 II mosaics.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:9f52822e812de5fe804d1f11eadee560bea892f044c1ade4ee70d54961121b9e",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for expansion only. Six paired medians improved. Complete R5 II sensor import took longer in this panel.",
+      "productionDecision": "Retain the factor lookup. Keep the entropy reader, zero runs and validation unchanged.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers expansion.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF11",
+      "title": "Adaptive focus stack storage",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Compact the persistent per-pixel state used during registration and fusion.",
+      "fixedInputs": "The evenly spaced 65-frame R5 Mark II subset. The plan and PNG SHA-256 values are in stack.tsv.",
+      "implementationScope": "Borrow moving RGB only during registration and pack peak ages. Compare 1 GiB merges in both JVM orders and test the 660 MiB limit.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:0bfc53efa94b3043522027383ff8d5495b4ece72a063e966ce1b67561f6ff90f",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for allocation and RAW capacity. Allocation fell about 26.7 MiB per merge and the smaller heap retained the full RAW path. Both 1 GiB pairs took longer and peak RSS was mixed.",
+      "productionDecision": "Keep compact storage with the original float precision, adjustment count and PNG digest.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers stack.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF12",
+      "title": "Balanced optical strips",
+      "issue": 509,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Claim batches of up to four mirrored blocks inside each existing strip.",
+      "fixedInputs": "G5 X Mark II RAW, wide and IQ3 ending 02, and EOS R low ISO, identified in the linked windowed-import fingerprints.tsv.",
+      "implementationScope": "Replay the same predeveloped images and screen single-change imports in both orders. Verify complete RGB16 PPM files against the control.",
+      "commit": "5d271d039d562ac74182fff331c0a2f98d5c3b4a",
+      "workflowRun": null,
+      "artifactDigest": "sha256:0f5cdd5856bfa7a92ec11895d79c6c3d0cdea5b50c916d3ce35fde5c0b650568",
+      "durableReport": "docs/cr3-results/2026-12-15-balanced-import/README.md",
+      "verdict": "SUPPORTED for the optical stage. All six initial paired stage comparisons and four packaged replays improved. Static partition alternatives, a packed transfer table and combined tap checks were not retained.",
+      "productionDecision": "Keep dynamic claims and the existing delayed writes. Reject static repartitioning, the packed transfer table and the extra grouped tap check.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers final-imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF13",
+      "title": "Aligned CRX detail prefix",
+      "issue": 509,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Move the optional run guard past the top bit of a copy before extracting the width prefix.",
+      "fixedInputs": "G5 X Mark II IQ3 ending 02 and EOS R5 Mark II frames 000, 499, 998, identified in the linked windowed-import fingerprints.tsv.",
+      "implementationScope": "Rotate full-row replay order. Compare all coefficients and end-of-row bit positions. Check 999 complete R5 II mosaics.",
+      "commit": "fa02bc0eb0056008b062ba273ddbb65995cb2fc2",
+      "workflowRun": null,
+      "artifactDigest": "sha256:04d469fe2441a76df5ca4c16d6602280ac582630b404727eb207dbfe27181c5f",
+      "durableReport": "docs/cr3-results/2026-12-15-balanced-import/README.md",
+      "verdict": "INCONCLUSIVE. The packaged trial failed to confirm a reliable detail-stage speedup. 11 of 24 R5 II comparisons (median change +0.9%).",
+      "productionDecision": "Keep the existing decoder and the new byte-boundary tests. Reject the aligned prefix, paired-symbol and short-code-table variants.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers paired-stages.tsv.",
       "status": "complete"
     }
   ]

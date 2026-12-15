@@ -1,8 +1,11 @@
 package com.photographer.focusstack.cr3.processing;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import javax.imageio.ImageTypeSpecifier;
+import java.awt.Rectangle;
 import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBuffer;
@@ -12,6 +15,7 @@ import java.util.HexFormat;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Fixed output of the original scalar sampler, before shading shared source tiles. */
 class OpticalCorrectionRegressionTest {
@@ -29,6 +33,76 @@ class OpticalCorrectionRegressionTest {
             "e1ba56dfde63856d957e4963f30156dc8323f4b22f7065257d92a819efba137d",
             "5a7fa4c4066ccf571d4d45948142d87e9a205c6bc07823bb3fb364abe930665e"
     };
+
+    @ParameterizedTest
+    // The second case ends with five rows and thirteen blocks, leaving a one-block batch.
+    @CsvSource({"754, 1538", "714, 1354"})
+    void delayedRowsWrapOnBothSidesAndUseLessThanAFullPlane(int width, int height) {
+        var lens = correction(6);
+        var bounds = new Rectangle(width, height);
+        var plan = lens.select16(width, height, bounds, 1, 1, .6);
+        assertEquals(bounds, plan.sourceBounds());
+        long full = OpticalCorrection.estimatedWorkspaceBytes(width, height, 16, 4);
+        assertTrue(full - plan.workspaceBytes(4) > (long) width * height);
+        var reference = image(width + 2, height + 2, 16, true).getSubimage(1, 1, width, height);
+        fill(reference);
+        lens.applyToOwned(reference, true, 1, .6);
+        for (int workers : new int[]{1, 4}) {
+            var dense = image(width, height, 16, true);
+            fill(dense);
+            assertSame(dense, plan.render(dense, workers));
+            assertEquals(hash(reference), hash(dense));
+        }
+    }
+
+    @Test
+    void directGridIncludesBothTapsEvenAtTheImageEdge() {
+        int width = 294, height = 198;
+        var lens = correction(0);
+        var input = image(width, height, 16, true);
+        var reference = image(width + 2, height + 2, 16, true).getSubimage(1, 1, width, height);
+        fill(input);
+        fill(reference);
+        lens.applyToOwned(reference, true, 1, .35);
+        for (var region : new Rectangle[]{new Rectangle(width, height), new Rectangle(37, 43, 61, 93),
+                new Rectangle(width - 1, height - 1, 1, 1)}) {
+            for (int dx : new int[]{2, 7, Integer.MAX_VALUE}) {
+                var grid = lens.select16(width, height, region, dx, 3, .35);
+                var b = grid.sourceBounds();
+                var crop = image(b.width, b.height, 16, true);
+                crop.getRaster().setRect(-b.x, -b.y, input.getRaster());
+                var result = grid.render(crop, 4);
+                assertEquals(Math.ceilDiv(region.width, dx), result.getWidth());
+                assertEquals(Math.ceilDiv(region.height, 3), result.getHeight());
+                for (int y = 0; y < result.getHeight(); y++) {
+                    for (int x = 0; x < result.getWidth(); x++) {
+                        for (int band = 0; band < 3; band++) {
+                            int expected = reference.getRaster().getSample(region.x + dx * x, region.y + 3 * y, band);
+                            assertEquals(expected, result.getRaster().getSample(x, y, band));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void mirroredTilesMatchTheOrdinarySamplerAtBordersAndAcrossStripes() {
+        for (int[] shape : new int[][]{{32, 32}, {56, 58}, {130, 94}, {1026, 778}}) {
+            int width = shape[0], height = shape[1];
+            for (int fixture : new int[]{0, 6, 8}) {
+                var dense = image(width, height, 16, true);
+                // A translated view forces the original sampler on exactly the same samples.
+                var view = image(width + 2, height + 2, 16, true).getSubimage(1, 1, width, height);
+                fill(dense);
+                fill(view);
+                double strength = fixture == 0 ? 0 : fixture == 6 ? .35 : 1;
+                correction(fixture).applyToOwned(view, true, 1, strength);
+                correction(fixture).applyToOwned(dense, true, 4, strength);
+                assertEquals(hash(view), hash(dense), width + "x" + height + ", fixture " + fixture);
+            }
+        }
+    }
 
     @Test
     void preservesEveryCodeAcrossTransferFunctionsShadingAndWorkerCounts() {

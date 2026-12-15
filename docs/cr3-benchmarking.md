@@ -2,15 +2,33 @@
 
 CR3 pull-request performance checks compare the base and head revisions on the same host. Longitudinal `main` history remains useful for trends and component localisation, but it is not used as the causal pull-request baseline.
 
+## Optical scheduling and CRX detail rows on 2026-12-15
+
+The [complete import comparison](cr3-results/2026-12-15-balanced-import/README.md) times the full-plane, fixed-strip and dynamically scheduled readers alongside LibRaw 0.22.3. It includes a [paired stage probe](cr3-results/2026-12-15-balanced-import/README.md#reproduction), reverse-order measurements and separate results for complete Bayer reads.
+
+## Optical windows, adaptive expansion and focus stacks on 2026-12-15
+
+The [windowed import measurements](cr3-results/2026-12-15-windowed-import/README.md) compare the packaged Java reader with `fc16df7` and LibRaw 0.22.3. They include individual process results, native mosaic and RGB16 byte comparisons, sampled output, full development with limited heap, isolated adaptive quantization and a 65-RAW merge.
+
+## Profiled RGB16 and Bayer imports compared with LibRaw on 2026-12-15
+
+The [four-file comparison with LibRaw 0.22.3](cr3-results/2026-12-15-profiled-import/README.md) measures the standard Java 25 ImageIO path and caller-owned native mosaics. It reports wall time, process CPU, peak RSS and Java allocation separately. The report includes a follow-up on the R5 Mark II, Java 21 checks, isolated adaptive quantization and fingerprints for 13 originals.
+
 ## RGB16 and Bayer imports compared with LibRaw on 2026-11-24
 
 The [six-file RGB16 comparison](cr3/import-comparison-2026-11-24/README.md) measures the default `ImageIO.read(File)` path at `6cb25a7` against LibRaw 0.21.4. It includes an independent comparison of byte-identical Bayer output on three originals, peak process memory, individual observations and instructions for reproducing the runs.
 
 Subsequent decoder measurements cover [lossless RAW prediction](cr3/lossless-rice-width-2026-11-24.md) and [C-RAW detail coefficients](cr3/detail-entropy-2026-11-24/README.md). The [color-chart procedure](cr3/color-chart-validation.md) measures developed RGB16 values against physical reference patches under a specified light.
 
+The [entropy replay after adaptive fusion](cr3-results/2026-12-15-entropy-replay/README.md) compares five C-RAW changes and a lossless prediction variant in both run orders. It includes isolated patches, checksums and a default RGB16 import check.
+
 ## RGB16 series, destinations and portrait development
 
 The [RGB16 series measurements](cr3/rgb16-destination-performance.md) compare ordinary supplied destinations, caller-authorized workspace reuse, and full-resolution portrait and landscape imports on the public ImageIO API. They also record the file-read counts for metadata parsing.
+
+## Whole-row detail decoding
+
+The [detail-row comparison](cr3-results/2026-12-15-detail-rows/README.md) isolates the CRX row reader, checks every coefficient and bit position, and compares the same change through ImageIO and a complete focus stack.
 
 ## RGB16 rotation, source subsampling and metadata reads
 
@@ -64,6 +82,62 @@ mvn -pl app -am -Pfocus-stack-benchmark,focus-stack-gpu -DskipTests \
 ```
 
 Results are saved in `app/target/focus-stack-jmh.json`. The optional `focus.stack.device` property selects a TornadoVM backend and device by index, for example `0:1`. Tune the fork heap with `focus.stack.heap` and the shared decode budget in bytes with `focus.stack.maxBytes`. The GPU keeps the developed frame, focus scores and winning pixels in device memory. Its native buffers need about 18 bytes per pixel on the host and device, plus the Java decode and PNG buffers on the host. CPU prefetch overlaps GPU work when the decode budget allows a second frame. During benchmark setup the GPU run verifies every pixel of the resulting stack against the CPU result.
+
+### Compare fusion on identical crops
+
+To isolate colour fusion from RAW development, point the optional replay at a local comparison directory. It expects `frames/000000.png`, `frames/000001.png`, … in capture order and a `report.json` with a `cropSha256` array of their lowercase SHA-256 digests in that order. Use equally sized, aligned crops and keep the original files outside the checkout.
+
+```bash
+mvn -B -pl app -am -Dtest=FocusFusionReplayTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dfocus.fusion.replay=/absolute/path/to/comparison-directory test
+```
+
+The test verifies the input hashes, warms up each method once and alternates their order for three measured trials. It checks repeatability within each method. Find `PIXEL.png`, `REGIONAL.png`, `ADAPTIVE.png` and `timings.csv` in the printed `app/target/fusion-*` directory. Times include reading the cached PNGs, fusion and writing the result. Compare medians on the same host. Compare the images with independently sharp source crops as reduced noise can coincide with lost detail.
+
+Regional fusion measures luminance differences one and three pixels apart, horizontally and vertically. Each pair of parallel differences contributes the square of the smaller absolute difference. In a clipped 10 × 10 neighbourhood of edge positions, the sum plus 256 raised to the eighth power weights all three colour channels of the centre pixel. The offset gives flat frames positive weights. These are experimental settings for aligned 8-bit RGB inputs.
+
+### Adaptive fusion and registration
+
+See the [Gallery walkthrough](web-interface.md#merge-a-focus-stack) for the mode selector and comparison view. The [Canon sweep results](focus-benchmark.md#adaptive-fusion-on-the-canon-sweep) separate full-resolution alignment, crop noise and contrast, and end-to-end processing time.
+
+`ADAPTIVE` uses the first readable exposure as its coordinate system. It searches for translation and uniform scale on box-filtered luminance levels, refines both a wide and a near-centre estimate down to 1/32 pixel steps and checks the fit on a denser grid. A match needs better intensity and edge agreement. The search is limited to ±7.5% translation per axis and ±20% scale. An ambiguous fit, a textureless reference or an image smaller than 32 pixels on either axis can prevent global alignment. Outside the overlap only valid exposures contribute.
+
+When there is no global transform and both dimensions reach 128 pixels, the local fallback uses a grid spaced 64 pixels apart. Each interior point stores the first sufficiently textured 16 × 16 high-pass patch in the original coordinates. This lets a feature first seen halfway through a sweep become its own reference. Frames with a global transform bypass this step.
+
+The local search tests translations within ±12 native pixels per axis on a half-resolution luminance image. It rejects weak matches, competing peaks, negligible gains and peaks at the search boundary. A quadratic fit refines accepted offsets. Bilinear interpolation between grid points brings the displacement back to zero at unmatched nodes and the border. The output samples the original RGB frame once. Neither corrections nor resampling accumulate across frames.
+
+For each pixel the fusion combines two measurements of supported gradients, normalised for the available window area.
+
+- The broad measurement averages one- and three-pixel gradients over 10 × 10 edge positions. The local measurement averages the two weaker responses of the central 2 × 2 cells. Strong local structure shifts weight towards the small window. The local response limits contamination from a strong feature on just one side of a depth boundary.
+- The largest channel difference can supply evidence when the luminance difference is small. A robust noise estimate from diagonal differences reduces the influence of noisier exposures. With independent Gaussian noise, the four supported gradient terms in the broad window have an expected sum of `8 × (1 − 2/π) ≈ 2.91` noise variances. The blend adds a common weight based on this estimate so small random fluctuations have less influence. Correlated camera noise and demosaicing can change the actual distribution.
+- A running maximum and a one-byte age counter track the dominant focus plane per pixel. After a strong response, a new exposure more than two positions away must beat that maximum to start a new blend. Close exposures and weak responses are blended with positive eighth-power weights. Keep the frames in their original sweep order. The counter saturates at three exposures and stays bounded on long sweeps.
+
+Full-resolution processing shares the decoder worker budget. Parallel bands read overlapping source rows and write separate result rows. The crop replay runs the accumulator on one thread. A crop can have different alignment or noise evidence from the whole image. Do not compare its timing directly with full RAW development.
+
+Each decoder slot can reuse its previous unrotated CR3 image once all bands finish reading it. This applies to all three CPU methods. There is no frame cache. Adaptive reads a dense sRGB integer raster directly and allocates a conversion buffer only for other layouts. The admission budget still reserves room for this conversion. It limits work admitted across requests, while the Java heap and the resident memory of the process also include other allocations.
+
+On Java 25 the optional `jdk.incubator.vector` module accelerates the one- and three-pixel colour gradients. With 256- or 512-bit preferred integer vectors it also evaluates focus strength, peak selection, weights and RGB sums in complete windows. Both paths preserve the scalar order of floating-point operations. Narrower species, clipped edges and partial vectors use scalar blending. The complete scalar implementation runs when the module is absent. Maven Spring Boot and Docker already enable the module.
+
+The RAW pipeline reserves more workers for decoding when vector blending is available. It limits prefetch to the granted memory and reuses the final owned dense RGB raster when eligible. See the [65-frame comparison](focus-benchmark.md#vector-weights-and-colour-accumulation) and [full RAW replay](focus-benchmark.md#replay-a-full-raw-stack) to check timing, allocations, resident memory and output digest on your machine.
+
+### Reproduce the registration check
+
+Place only the input JPEGs of **one** sequence in an external directory in lexicographic capture order. Exclude any expected output. Run once per directory.
+
+```bash
+mvn -B -pl app -am -Dtest=FocusRegistrationReplayTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dfocus.registration.replay=/absolute/path/to/one-jpeg-sequence test
+```
+
+The test reports each global mapping or local fallback and the mean absolute luma difference to the first exposure. This whole-frame residual can miss changes in small areas and cannot validate a local feature absent from the first frame. It samples every third row and column over the same valid overlap before and after the mapping, then averages equally across frame pairs. The luma scale is 0–255.
+
+| Input sequence | Adjusted after reference | Before | After |
+|---|---:|---:|---:|
+| [Six steps](https://github.com/cmcguinness/focusstack/tree/4159421da9503b6a75de1cc4003e6b9ebd3e5ee8/Input) | 5/5 | 5.52 | 2.67 |
+| [PCB](https://github.com/PetteriAimonen/focus-stack/tree/0cd289e224fe24aead5b146faeaa46950775f346/examples/pcb) excluding `expected.jpg` | 6/6 | 21.94 | 17.41 |
+| [Depth map](https://github.com/PetteriAimonen/focus-stack/tree/0cd289e224fe24aead5b146faeaa46950775f346/examples/depthmap) | 9/9 | 29.86 | 10.31 |
+
+These exploratory examples helped tune the fit. Changes in blur, interpolation and exposure also affect the residual. Lower values alone cannot establish sharper fusion or justify stopping capture. The synthetic controls in `AdaptiveFocusFusionTest` check known transformations, detail across a depth boundary, equal-luminance colour patterns and pixel agreement across band boundaries. `LocalFocusRegistrationTest` checks opposing shifts after a blank first frame, repeated patterns, search limits, fixed borders, drift and parallel bands.
 
 ## Local two-ref comparison
 

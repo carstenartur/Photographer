@@ -99,10 +99,28 @@ final class CrxAdaptiveQuantization {
         return 2 * step(maximum) <= CrxWaveletTile.MAX_BOUNDED_DETAIL_FACTOR;
     }
 
+    // Map cells are checked on input. Averaging two admitted cells cannot
+    // leave this interval. Group expansion can therefore use a single lookup.
+    private static final int[] HALF = factors(4);
+    private static final int[] UNIT = factors(8);
+    private static final int[] DOUBLE = factors(16);
+
+    private static int[] factors(int gain) {
+        int[] values = new int[LAST_QP + 1];
+        for (int qp = FIRST_QP; qp <= LAST_QP; qp++) values[qp] = step(qp) * gain / 8;
+        return values;
+    }
+
     CrxWaveletTile.Band expand(CrxWaveletTile.Band band, int subband, int gain) {
         if (gain == 0) {
             return band;
         }
+        int[] factors = switch (gain) {
+            case 4 -> HALF;
+            case 8 -> UNIT;
+            case 16 -> DOUBLE;
+            default -> throw new IllegalArgumentException("Invalid adaptive band gain");
+        };
         boolean pairRows = subband <= 6;
         int groupWidth = pairRows ? 2 : 4;
         return new CrxWaveletTile.Band(band.width(), band.height(), new CrxWaveletTile.RowReader() {
@@ -115,19 +133,33 @@ final class CrxAdaptiveQuantization {
                 int offset = qpRow * width;
                 int nextOffset = Math.min(height - 1, qpRow + 1) * width;
                 int column = 0;
-                for (int group = 0; column < band.width(); group++) {
-                    int index = Math.min(group, width - 1);
-                    int qp = unsigned(values[offset + index]);
-                    if (pairRows) {
-                        qp = (qp + unsigned(values[nextOffset + index])) / 2;
-                    }
-                    int factor = step(qp) * gain / 8;
-                    int end = Math.min(band.width(), column + groupWidth);
-                    // The entropy reader's signed coefficients fit 21 bits, and
-                    // the largest admitted expansion factor is 204.
-                    while (column < end) {
+                // One map cell expands two middle-level or four fine-level coefficients.
+                // Keep the row and group bounds out of the complete groups. Even a
+                // 21-bit residual times the largest supported factor (204) fits in int.
+                int groups = Math.min(width, band.width() / groupWidth);
+                if (pairRows) {
+                    for (int i = 0; i < groups; i++) {
+                        int qp = (unsigned(values[offset + i]) + unsigned(values[nextOffset + i])) / 2;
+                        int factor = factors[qp];
+                        output[column++] *= factor;
                         output[column++] *= factor;
                     }
+                } else {
+                    for (int i = 0; i < groups; i++) {
+                        int factor = factors[unsigned(values[offset + i])];
+                        output[column++] *= factor;
+                        output[column++] *= factor;
+                        output[column++] *= factor;
+                        output[column++] *= factor;
+                    }
+                }
+                // An incomplete group at the edge repeats the last available map cell.
+                if (column < band.width()) {
+                    int i = Math.min(groups, width - 1);
+                    int qp = unsigned(values[offset + i]);
+                    if (pairRows) qp = (qp + unsigned(values[nextOffset + i])) / 2;
+                    int factor = factors[qp];
+                    while (column < band.width()) output[column++] *= factor;
                 }
                 row++;
             }

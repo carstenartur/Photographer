@@ -6,6 +6,8 @@ import com.photographer.focusstack.cr3.decode.Cr3Decoder;
 import com.photographer.focusstack.cr3.testutil.Cr3TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -21,6 +23,8 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StackFileProcessorTest {
 
@@ -55,6 +59,85 @@ class StackFileProcessorTest {
     }
 
     @Test
+    void regionalBuffersCountTowardsTheSharedDecodeBudget() throws Exception {
+        var image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB);
+        Path path = directory.resolve("large.png");
+        ImageIO.write(image, "png", path.toFile());
+        var originals = List.of(new OriginalFrame("large.png", path));
+        var processor = new StackFileProcessor(new RawDecodeBudget(1, 17L << 20));
+        // With the input slot and overhead, pixel selection needs 16 MiB and regional fusion over 18 MiB.
+        assertThrows(RawDecodeBudget.LimitExceededException.class,
+                () -> processor.merge(originals, FocusFusion.REGIONAL));
+        // 8 MiB overhead plus the 6 MiB input slot for this raster.
+        long adaptive = (14L << 20) + FocusFusion.ADAPTIVE.workingBytes(512, 512, 1);
+        var intermediate = new StackFileProcessor(new RawDecodeBudget(1, adaptive - 1));
+        assertEquals(StackFileProcessor.Source.RASTER, intermediate.merge(originals, FocusFusion.REGIONAL).source());
+        assertThrows(RawDecodeBudget.LimitExceededException.class,
+                () -> intermediate.merge(originals, FocusFusion.ADAPTIVE));
+        var exact = new StackFileProcessor(new RawDecodeBudget(1, adaptive));
+        assertEquals(StackFileProcessor.Source.RASTER, exact.merge(originals, FocusFusion.ADAPTIVE).source());
+        assertEquals(StackFileProcessor.Source.RASTER, processor.merge(originals).source());
+    }
+
+    @Test
+    void decoderSlotsAndFusionBandsFitTheLease() {
+        assertEquals(4, AdaptiveFocusFusion.bandCount(3232, 9, true));
+        assertEquals(6, AdaptiveFocusFusion.bandCount(3232, 9, false));
+        assertEquals(6, StackFileProcessor.balancedSlots(6, 6));
+        assertEquals(3, StackFileProcessor.balancedSlots(4, 6));
+        for (int workers = 1; workers <= 64; workers++) {
+            for (int height : new int[]{1, 128, 300, 3232, 12000}) {
+                int bands = AdaptiveFocusFusion.bandCount(height, workers, true);
+                assertTrue(bands >= 1 && bands <= workers);
+                assertTrue(bands <= AdaptiveFocusFusion.bandCount(height, workers, false));
+                int decoderWorkers = workers - bands + 1;
+                for (int limit = 1; limit <= decoderWorkers; limit++) {
+                    int slots = StackFileProcessor.balancedSlots(limit, decoderWorkers);
+                    assertTrue(slots >= 1 && slots <= limit);
+                    assertTrue(slots + bands - 1 <= workers);
+                }
+            }
+        }
+    }
+
+    @Test
+    void fullResolutionEosRLeavesRoomForADecoderUnderOneGiB() {
+        int width = 6744, height = 4500, workers = 9;
+        long reservation = FocusFusion.ADAPTIVE.workingBytes(width, height, workers) + (8L << 20)
+                + RawDecodeBudget.estimateRawBytes(width, height, false, workers);
+        assertTrue(reservation < (1L << 30));
+    }
+
+    @ParameterizedTest
+    @EnumSource(FocusFusion.class)
+    void reusesRawSlotsAcrossAStackWithAnInterveningRaster(FocusFusion fusion) throws Exception {
+        Path raw = rawWithPreview(widerPreview());
+        var original = new OriginalFrame("raw.cr3", raw);
+        BufferedImage developed;
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(raw);
+            developed = decoder.decode(Cr3DecodeOptions.rawProcessed());
+        }
+        var raster = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        raster.setRGB(0, 0, 0xff0080);
+        Path path = directory.resolve("raster.png");
+        ImageIO.write(raster, "png", path.toFile());
+        var originals = List.of(original, original, original, new OriginalFrame("raster.png", path),
+                original, original, original);
+        var reference = fusion.accumulator(developed);
+        for (var frame : originals) reference.add(frame == original ? developed : raster);
+        int[] expected = reference.image().getRGB(0, 0, 2, 2, null, 0, 2);
+        for (int workers : new int[]{1, 2}) {
+            var processor = new StackFileProcessor(new RawDecodeBudget(workers, 64L << 20));
+            var result = processor.merge(originals, fusion);
+            assertEquals(StackFileProcessor.Source.RAW, result.source());
+            assertEquals(originals.size(), result.frameCount());
+            var actual = ImageIO.read(new ByteArrayInputStream(result.png()));
+            assertArrayEquals(expected, actual.getRGB(0, 0, 2, 2, null, 0, 2));
+        }
+    }
+
+    @Test
     void usesTheCameraPreviewWhenTheRawTrackIsUnavailable() throws Exception {
         byte[] jpeg = Cr3TestData.createMinimalJpeg();
         Path original = Files.write(directory.resolve("preview-only.cr3"),
@@ -73,9 +156,10 @@ class StackFileProcessorTest {
         // One tiny RAW frame plus the accumulator needs at least 16 MiB; its JPEG needs 12 MiB.
         var processor = new StackFileProcessor(new RawDecodeBudget(1, 14L << 20));
 
-        var result = processor.merge(List.of(new OriginalFrame("raw-with-preview.cr3", original)));
-
-        assertPreview(result, jpeg, 1);
+        var originals = List.of(new OriginalFrame("raw-with-preview.cr3", original));
+        assertPreview(processor.merge(originals), jpeg, 1);
+        assertPreview(processor.merge(originals, FocusFusion.REGIONAL), jpeg, 1);
+        assertPreview(processor.merge(originals, FocusFusion.ADAPTIVE), jpeg, 1);
     }
 
     @Test
@@ -91,6 +175,24 @@ class StackFileProcessorTest {
                 new OriginalFrame("preview-only.cr3", previewOnly)));
 
         assertPreview(result, jpeg, 2);
+    }
+
+    @Test
+    void selectionSurvivesPreviewFallbackAndNeverRenumbersMissingFiles() throws Exception {
+        var stream = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB), "jpeg", stream);
+        byte[] jpeg = stream.toByteArray();
+        Path file = Files.write(directory.resolve("preview-only.cr3"), Cr3TestData.buildMinimalCr3WithJpeg(jpeg, jpeg));
+        var input = new OriginalFrame("preview-only.cr3", file);
+        var processor = new StackFileProcessor(new RawDecodeBudget(2, 64L << 20));
+        var regions = new FocusRegions(2, 2, List.of(0));
+        var result = processor.merge(List.of(input, input), FocusFusion.ADAPTIVE_AUTO, regions);
+        assertPreview(result, jpeg, 2);
+        assertEquals(FocusRegions.Status.UNRESOLVED, result.selection().status());
+        assertEquals(List.of(0, 1), result.selection().indices());
+        var missing = new OriginalFrame("missing", directory.resolve("missing"));
+        assertThrows(java.io.IOException.class, () ->
+                processor.merge(List.of(missing, input, input), FocusFusion.PIXEL, regions));
     }
 
     private static byte[] widerPreview() throws Exception {

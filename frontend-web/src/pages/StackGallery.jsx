@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { getAllJobs } from '../api/jobApi';
-import { apiUrl, authenticatedFetch, requestBlob } from '../api/auth';
+import { authenticatedFetch, requestBlob } from '../api/auth';
+import FocusAreaPicker from '../components/FocusAreaPicker';
+import FramePreview from '../components/FramePreview';
 import RawFrameBrowser from '../components/RawFrameBrowser';
 
 const ANALYSIS_BASE = (import.meta.env.VITE_ANALYSIS_URL || '').replace(/\/$/, '');
@@ -13,6 +15,8 @@ export default function StackGallery() {
   const [selectedJob, setSelectedJob]     = useState(null);
   const [mergedImage, setMergedImage]     = useState(null); // object URL of merged PNG
   const [mergeDetails, setMergeDetails]   = useState(null);
+  const [areaJob, setAreaJob] = useState(null);
+  const [fusion, setFusion] = useState('PIXEL');
   const [merging, setMerging]             = useState(false);
   const [zipLibLoading, setZipLibLoading] = useState(false);
   const [sliderPos, setSliderPos]         = useState(50); // percent 0–100
@@ -45,43 +49,63 @@ export default function StackGallery() {
     setMergedImage(url);
   }
 
+  async function showResult(response, grid) {
+    if (fusion !== 'PIXEL' && response.headers.get('X-Photographer-Stack-Fusion') !== fusion) {
+      throw new Error(`The analysis service did not confirm ${fusion.toLowerCase()} fusion. Check the service version and response headers.`);
+    }
+    const selection = response.headers.get('X-Photographer-Stack-Selection');
+    const indices = response.headers.get('X-Photographer-Stack-Indices');
+    if (grid && (!indices || !['REDUCED', 'UNRESOLVED', 'SEARCH_LIMIT', 'ALL'].includes(selection))) {
+      throw new Error('The analysis service did not confirm the requested focus areas.');
+    }
+    const blob = await response.blob();
+    setMergeDetails({
+      selection,
+      indices: indices?.split(',').map((index) => Number(index) + 1),
+      source: response.headers.get('X-Photographer-Stack-Source'),
+      frames: Number(response.headers.get('X-Photographer-Stack-Frame-Count')),
+      adjusted: response.headers.get('X-Photographer-Stack-Adjusted'),
+      local: response.headers.get('X-Photographer-Stack-Local'),
+    });
+    setMergedImageUrl(blob);
+  }
+
   // ── Merge stack via analysis-service ────────────────────────────────────────
-  async function handleMergeStack(job) {
+  async function handleMergeStack(job, grid) {
     setError(null);
     setMergedImageUrl(null);
     setMergeDetails(null);
     setSelectedJob(job);
     setMerging(true);
+    const id = encodeURIComponent(job.id);
+    const options = new URLSearchParams();
+    if (fusion !== 'PIXEL') options.set('fusion', fusion);
+    if (grid) options.set('sml', grid.join(','));
+    const query = options.size ? `?${options}` : '';
     try {
       if (!import.meta.env.VITE_ANALYSIS_URL) {
         const result = await authenticatedFetch(
-          `/analysis/merge-stored-stack/${encodeURIComponent(job.id)}`, { method: 'POST' },
+          `/analysis/merge-stored-stack/${id}${query}`, { method: 'POST' },
         );
         if (!result.ok) {
           const body = await result.text().catch(() => '');
           throw new Error(`Merge failed: ${result.status} ${body}`);
         }
-        setMergeDetails({
-          source: result.headers.get('X-Photographer-Stack-Source'),
-          frames: Number(result.headers.get('X-Photographer-Stack-Frame-Count')),
-        });
-        setMergedImageUrl(await result.blob());
+        await showResult(result, grid);
         return;
       }
 
       // Try to retrieve a cached merge result first
-      const cachedRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-result/${job.id}`, {
+      const cachedRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-result/${id}${query}`, {
         credentials: 'include',
       });
       if (cachedRes.ok) {
-        const blob = await cachedRes.blob();
-        setMergedImageUrl(blob);
-        setMerging(false);
+        await showResult(cachedRes, grid);
         return;
       }
 
       // No cache — fetch the export ZIP and unpack it with JSZip
-      const exportRes = await authenticatedFetch(`/jobs/${job.id}/export`);
+      const exportRes = await authenticatedFetch(`/jobs/${id}/export`);
       if (!exportRes.ok) {
         throw new Error(`Export failed: ${exportRes.statusText}`);
       }
@@ -111,7 +135,9 @@ export default function StackGallery() {
         formData.append('frames', bytes, entry.name);
       }
 
-      const mergeRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-stack?jobId=${job.id}`, {
+      const params = new URLSearchParams(query);
+      params.set('jobId', job.id);
+      const mergeRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-stack?${params}`, {
         method: 'POST',
         credentials: 'include',
         body: formData,
@@ -120,8 +146,7 @@ export default function StackGallery() {
         const body = await mergeRes.text().catch(() => '');
         throw new Error(`Merge failed: ${mergeRes.status} ${body}`);
       }
-      const mergedBlob = await mergeRes.blob();
-      setMergedImageUrl(mergedBlob);
+      await showResult(mergeRes, grid);
     } catch (err) {
       setError(`Merge error: ${err.message}`);
     } finally {
@@ -137,7 +162,7 @@ export default function StackGallery() {
     if (!mergedImage || !selectedJob) return;
     const a     = document.createElement('a');
     a.href      = mergedImage;
-    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}.png`;
+    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}${fusion === 'PIXEL' ? '' : '-' + fusion.toLowerCase()}${mergeDetails?.selection ? '-sml' : ''}.png`;
     a.click();
   }
 
@@ -165,16 +190,6 @@ export default function StackGallery() {
     setSliderPos((x / rect.width) * 100);
   }
 
-  // First frame image is served by the new /frames/{frameId}/image endpoint
-  const firstFrameId = selectedJob?.frames?.[0];
-  const beforeStyle  = firstFrameId
-    ? {
-        backgroundImage: `url(${apiUrl(`/jobs/${selectedJob.id}/frames/${firstFrameId}/image`)})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-      }
-    : { background: 'linear-gradient(135deg, #1e3a5f, #0f172a)' };
-
   return (
     <div className="page">
       <div className="page-header">
@@ -182,6 +197,44 @@ export default function StackGallery() {
       </div>
 
       {error && <p className="error">{error}</p>}
+
+      {completedJobs.length > 0 && (
+        <div className="form-card">
+          <label>Focus fusion
+            <select value={fusion} disabled={merging} onChange={(event) => {
+              setFusion(event.target.value);
+              setMergedImageUrl(null);
+              setMergeDetails(null);
+              setError(null);
+            }}>
+              <option value="PIXEL">Pixel · classic</option>
+              <option value="REGIONAL">Regional · reduce noise</option>
+              <option value="ADAPTIVE">Adaptive · align and blend</option>
+              <option value="ADAPTIVE_AUTO">Adaptive · correct clear movement only</option>
+              <option value="ADAPTIVE_FIXED">Adaptive · already aligned</option>
+            </select>
+          </label>
+          {fusion === 'ADAPTIVE' && (
+            <p className="card-label">
+              For a stationary subject. Corrects shifts and focus breathing against the first frame.
+              When only small areas match, it aligns those areas to their first clear appearance.
+              Moving subjects can still produce double edges.
+            </p>
+          )}
+          {fusion === 'ADAPTIVE_AUTO' && (
+            <p className="card-label">Corrects clear whole-frame shifts and scale changes.
+              Leaves small offsets and local movement alone.</p>
+          )}
+          {fusion === 'ADAPTIVE_FIXED' && (
+            <p className="card-label">Keeps the original pixel positions. Use for frames aligned in advance.</p>
+          )}
+          {fusion === 'REGIONAL' && (
+            <p className="card-label">
+              Best for aligned frames with consistent exposure. Movement can cause double edges.
+            </p>
+          )}
+        </div>
+      )}
 
       {completedJobs.length === 0 ? (
         <p className="empty">No completed jobs yet.</p>
@@ -216,7 +269,7 @@ export default function StackGallery() {
                   : ''}
               </p>
 
-              <div className="card-actions">
+              <div className="card-actions stack-actions">
                 <button className="btn btn-small" disabled={!job.frames?.length}
                   onClick={() => { setRawJob(job); setSelectedCaptureId(job.frames[0]); }}>
                   Inspect RAW frames
@@ -230,6 +283,8 @@ export default function StackGallery() {
                     ? 'Loading merge tools…'
                     : (merging && selectedJob?.id === job.id ? 'Merging…' : 'Merge Stack')}
                 </button>
+                <button className="btn btn-small" disabled={merging || !(job.frames?.length >= 2)}
+                  onClick={() => setAreaJob(job)}>Choose focus areas</button>
                 <button
                   className="btn btn-small"
                   onClick={() => handleDownloadZip(job.id)}
@@ -241,6 +296,9 @@ export default function StackGallery() {
           ))}
         </div>
       )}
+
+      {areaJob && <FocusAreaPicker key={areaJob.id} job={areaJob} busy={merging}
+        onMerge={handleMergeStack} onClose={() => setAreaJob(null)} />}
 
       {rawJob && <section className="form-card">
         <h2>RAW frames · Job {rawJob.id.substring(0, 8)}</h2>
@@ -262,6 +320,20 @@ export default function StackGallery() {
           {mergeDetails?.source === 'EMBEDDED_PREVIEW' && (
             <p className="card-label">Merged from embedded previews.</p>
           )}
+          {mergeDetails?.selection && (
+            <p className="card-label">
+              {mergeDetails.selection === 'REDUCED' && `SML selected ${mergeDetails.frames === 1 ? 'frame' : 'frames'} ${mergeDetails.indices.join(', ')}.`}
+              {mergeDetails.selection === 'UNRESOLVED' && 'Unclear focus peaks. Used all frames.'}
+              {mergeDetails.selection === 'SEARCH_LIMIT' && 'Selection search limit reached. Used all frames.'}
+              {mergeDetails.selection === 'ALL' && 'All frames were needed for the marked areas.'}
+            </p>
+          )}
+          {['ADAPTIVE', 'ADAPTIVE_AUTO'].includes(fusion) && mergeDetails?.adjusted != null && mergeDetails.frames > 1 && (
+            <p className="card-label">
+              Alignment changed {mergeDetails.adjusted} of {mergeDetails.frames - 1} frames after the reference.
+              {Number(mergeDetails.local) > 0 && ` Local corrections only in ${mergeDetails.local} of those frames.`}
+            </p>
+          )}
           {mergeDetails?.frames > 0 && mergeDetails.frames < (selectedJob.frames?.length ?? 0) && (
             <p className="card-label">
               Used {mergeDetails.frames} of {selectedJob.frames.length} captured frames.
@@ -280,8 +352,8 @@ export default function StackGallery() {
               setSliderPos((x / rect.width) * 100);
             }}
           >
-            {/* "Before" — first captured frame served by /frames/{frameId}/image */}
-            <div className="ba-before" style={beforeStyle} />
+            <FramePreview className="ba-before" jobId={selectedJob.id}
+              frameId={selectedJob.frames[0]} alt="First captured frame" />
 
             {/* "After" — merged result, clipped to the right of the slider */}
             <div

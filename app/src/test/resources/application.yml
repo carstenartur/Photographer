@@ -1,3 +1,8 @@
+# Mirror the production multipart limit for embedded-server tests.
+server:
+  tomcat:
+    max-part-count: 102
+
 # Test overrides — enable mock camera for integration tests
 camera:
   mock:

@@ -58,6 +58,12 @@ The parser reads the contiguous twelve-byte directory descriptors together, up t
 
 `CrxLossyDecoder` validates the measured V1 one- and two-tile, three-level layouts. Each tile plane starts with the signed approximation band `LL3`, followed by `X`, `Y` and `XY` details from coarsest to finest. An entropy window excludes the band's declared terminal padding. The approximation reuses the lossless predictor with a signed 21-bit coefficient range. `CrxWaveletDetail` decodes its own adaptive Rice and run state, using quantized coefficients for context. It multiplies each signed detail coefficient by the inverse quantization factor before synthesis. [C-RAW profile and band windows](format.md#profile-and-band-windows) · [Approximation and detail entropy](format.md#approximation-band-and-detail-entropy) · [Inverse quantization](format.md#inverse-quantization)
 
+For a buffered detail symbol, the next Rice width depends on the first six bits
+after the optional run guard. The decoder selects these bits using a
+shift and a mask. The symbol length includes the guard. The lookup does not
+consume additional bits.
+[Detail replay and full-import checks](../cr3-results/2026-12-15-balanced-import/README.md)
+
 `CrxWaveletTile` reads the physical band rows, including tile-boundary support columns. It synthesizes each level horizontally and then vertically using integer 5/3 lifting. A tile uses its stored support at the shared horizontal seam. At an outer edge, the lift repeats the nearest available value when a neighboring detail or even sample is missing. Some stored low-X detail rows are wider than the synthesis support, so the entropy reader still consumes the surplus columns. Intermediate coefficients stay signed. After the final lift, `CrxLossyDecoder` clamps the recovered samples to `0..16383` and emits the same Bayer row layout as the lossless path. The result represents the sensor mosaic reconstructed from the quantized capture. [Physical band dimensions and tile boundaries](format.md#physical-band-dimensions-and-tile-boundaries) · [Inverse integer 5/3 lifting](format.md#inverse-integer-53-lifting)
 
 The V2 single-tile profile adds an adaptive quantization map. Four plane readers
@@ -99,10 +105,24 @@ default. Each stage remains independently selectable through
 display tone curve. Profile matching and the evaluated body/Picture Style set
 still determine whether a stage applies.
 
-Optical correction and camera tone remain sequential operations. Region and
-subsampled reads correct the full optical field, select the requested samples,
-and then tone only that result. A combined final-channel transfer was evaluated
-but rejected after complete-import regressions; it is not an active runtime path.
+Optical correction uses the coordinates of the full oriented active field.
+For sRGB16, the decoder maps each requested grid point through the lens model.
+For regions spanning at most half the width or height, it bounds the source
+rectangle using both interpolation taps of all three channels. Broader requests
+retain full source development and skip unrequested optical calculations.
+RGB8 and linear RGB retain full-field correction before selection.
+Camera tone runs after selection.
+
+For full, dense sRGB16 images with even dimensions of at least 32 × 32, the
+decoder processes mirrored strips from the edges inward. Within each 112-row
+strip, workers take up to four 28 × 28 blocks at a time. Each worker renders the
+three reflections of each block as well. If a patch misses an interpolation tap,
+that worker reprocesses all four positions. Workers join before the decoder
+commits any rows from the strip. It delays overwriting
+rows until subsequent patches cannot read them. The heap estimate includes
+the displacement margin and the actual strip storage. With large displacements
+the scratch space can reach a full plane.
+[Workspace and sampling measurements](../cr3-results/2026-12-15-windowed-import/README.md)
 [Optical processing](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java)
 
 The heap planner reserves the shared tone tables (1,835,008 array-payload bytes)
@@ -131,7 +151,7 @@ For dense, independently owned unsigned-short banks, the transform groups adjace
 
 ImageIO specifies a source region, spacing and offsets in oriented image coordinates. The decoder maps the first and last selected sites back to the sensor crop and interchanges the spacing axes for EXIF orientations 5–8. Each selected site needs its full-resolution neighbors for bilinear interpolation, including sites immediately outside the requested rectangle when they exist. [ImageIO regions and destinations](imageio.md#standard-imageio-regions-and-destinations)
 
-When an axis contains at least two selected sites spaced five or more sensor positions apart, the RGB16 decoder can discard gaps between their neighborhoods while collecting Bayer rows. Along each axis with gaps it keeps three positions per interval for odd spacing and four for even spacing. Thus a step of eight becomes four in the stored mosaic, while a step of five becomes three. Removing an even number of coordinates preserves the Bayer color at every retained site. Crop margins and real sensor edges still determine which neighbors contribute. The heap estimate accounts for the stored mosaic dimensions and any projected row-calibration table. [Sample grid and memory planning](../../canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java)
+Without an active optical profile, when an axis contains at least two selected sites spaced five or more sensor positions apart, the RGB16 decoder can discard gaps between their neighborhoods while collecting Bayer rows. Along each axis with gaps it keeps three positions per interval for odd spacing and four for even spacing. Thus a step of eight becomes four in the stored mosaic, while a step of five becomes three. Removing an even number of coordinates preserves the Bayer color at every retained site. Crop margins and real sensor edges still determine which neighbors contribute. The heap estimate accounts for the stored mosaic dimensions and any projected row-calibration table. [Sample grid and memory planning](../../canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java)
 
 CRX plane readers still reconstruct the row prefixes their predictors or wavelet filters need. The decoder feeds the masked sensor columns to the optical-black estimator before dropping gaps. White normalization uses the complete optical-black calibration. When retained rows have gaps, the decoder builds a pedestal table for those rows using their original sensor coordinates and Bayer phase. This preserves row-to-row differences in black level. The ImageIO regression compares every returned channel against the corresponding pixel of a full read across EXIF orientations, source offsets, crops, and linear and sRGB transfers. [Per-row calibration](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BlackLevel.java) · [ImageIO comparison test](../../canon-cr3-imageio/src/test/java/com/photographer/focusstack/cr3/imageio/Cr3RgbSubsamplingTest.java) · [Reproduce the import benchmarks](rgb16-import-2026-11-24.md#reproduce-the-rgb16-measurements)
 

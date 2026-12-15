@@ -245,6 +245,24 @@
                 </execution></executions>
             </plugin>
             <plugin>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>compile-focus-vectors</id>
+                        <goals><goal>compile</goal></goals>
+                        <configuration>
+                            <release>25</release>
+                            <compileSourceRoots>
+                                <compileSourceRoot>${project.basedir}/src/main/java25</compileSourceRoot>
+                            </compileSourceRoots>
+                            <compilerArgs>
+                                <arg>--add-modules=jdk.incubator.vector</arg>
+                            </compilerArgs>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>${jacoco.version}</version>
@@ -325,6 +343,43 @@
             <properties>
                 <spring-boot.run.jvmArguments>--add-modules=jdk.incubator.vector</spring-boot.run.jvmArguments>
             </properties>
+        </profile>
+        <profile>
+            <id>focus-pilot</id>
+            <properties>
+                <focus.heap>3g</focus.heap>
+                <focus.phase>demo</focus.phase>
+                <focus.dir>${project.build.directory}/focus-demo</focus.dir>
+            </properties>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <version>3.8.0</version>
+                        <executions>
+                            <execution>
+                                <id>focus-pilot</id>
+                                <phase>test</phase>
+                                <goals><goal>exec</goal></goals>
+                                <configuration>
+                                    <executable>${java.home}/bin/java</executable>
+                                    <classpathScope>test</classpathScope>
+                                    <arguments>
+                                        <argument>-Xmx${focus.heap}</argument>
+                                        <argument>-Djava.awt.headless=true</argument>
+                                        <argument>-cp</argument>
+                                        <classpath/>
+                                        <argument>com.photographer.focusstack.analysis.service.FocusPilot</argument>
+                                        <argument>${focus.phase}</argument>
+                                        <argument>${focus.dir}</argument>
+                                    </arguments>
+                                </configuration>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
         </profile>
         <profile>
             <id>focus-stack-benchmark</id>

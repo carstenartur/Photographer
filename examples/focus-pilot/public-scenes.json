@@ -1,0 +1,292 @@
+[
+  {
+    "id": "scene0",
+    "details": [
+      {
+        "x": 320,
+        "y": 256,
+        "detail": "eye outline and narrow brow",
+        "screen": "BB?SSSBBB"
+      },
+      {
+        "x": 64,
+        "y": 768,
+        "detail": "granular fabric around white stripe",
+        "screen": "SSS?BBBBB"
+      }
+    ],
+    "folder": "FSK_20241026073527GMT-04:00",
+    "sha256": [
+      "08c8ff85c4b39528efb2589aa9a8b3dd340c1cb7f2d33023583dba8312ae324a",
+      "c53cb176596871aeec573e46d1e43852eecf3adaaae7c098a0cf3f2ccd1aba03",
+      "c12909729ee7aaa55e1c3d0014e705de8ec842a17c873cd773a4ee005f2f2e6d",
+      "839f845c7597d657e5d726a68bf1871de5af9d0b07d36897b2e0368806d888be",
+      "007b567199b7df83752d2ddabed4c39d336d48d29c02c0496638b294361c82a8",
+      "709299a7f176846c105114f0e0a18c2056d7002285ce8b0c926dc674eab6324e",
+      "ed69f21fb44716f1d614972fd3a3be83a484a4c068588f314c3afb6fb9dd9420",
+      "32713e70201cbe41360013fd10c5b70f24871f82997836860c48668e493d7f4b",
+      "9b0c481ae3152d878f91f91985c6fa0819299851de8179e867c06856159ec547"
+    ]
+  },
+  {
+    "id": "scene1",
+    "details": [
+      {
+        "x": 192,
+        "y": 320,
+        "detail": "painted beads along blue edge",
+        "screen": "BBBBBSS?B"
+      },
+      {
+        "x": 512,
+        "y": 768,
+        "detail": "individual coconut fibres",
+        "screen": "?SS?BBBBB"
+      }
+    ],
+    "folder": "FSK_20241026083022GMT-04:00",
+    "sha256": [
+      "e78663f864834d54c4954d9639e67cb90e118ad910ecc75f05c00ea9e576e762",
+      "0a4f3adf4ca21852dc089fa18f6939aa6309db6ecd53077ec3bf5d13f90b64bd",
+      "064358f4c3675405329e59298be2ff1848c29736919a386a83e25be07a437fb3",
+      "68624ba7eef8d3dfe2323c33b31efe42ca2e7a13038eb528615a299904085c45",
+      "813eeff16982b2f857858bea9b68d82540ee9c8be1533d1f9197e9cbb44eba62",
+      "41fad394420aa7ef1584c2b214b08dd25fec034b1f5eec7e269f337f0df045a4",
+      "5f075e3a1ebd0b12a783cb109082732bd0b0f9a960959b101c15b3f66dc07504",
+      "8e487dd09a7b771f58d00c4839dd7ee0ff0572defca2912d37777984b5365841",
+      "e1ea393e5d641f314e98818b42bf7c64faf1acabaa3c72867684fcc89b965618"
+    ]
+  },
+  {
+    "id": "scene2",
+    "details": [
+      {
+        "x": 128,
+        "y": 64,
+        "detail": "lip and hair boundary",
+        "screen": "BBB?S?BBB"
+      },
+      {
+        "x": 512,
+        "y": 64,
+        "detail": "eyelid and paint texture",
+        "screen": "BSS?BBBBB"
+      }
+    ],
+    "folder": "FSK_20241026083156GMT-04:00",
+    "sha256": [
+      "a4332bcb73a444434d90d12b20dfa73bfd3cf59e02d263fe340a888a41f1aeeb",
+      "cbcf1dc48c9f081fb11fc7d27d4f58653523d21edd0988721930e567196ec837",
+      "3b9b33b820c5f32763993fba6591297318d49c166da204a6e17b7f94f4784116",
+      "d5e8f8c96036811d371623f03421145b07d5fc97855124f9dc8be758d86f3e7f",
+      "d7ede2d5aee24400228f14e2d867f1c53421e1e2288b4ac4d1c7995e5f69fc28",
+      "fe01bddde65af5c0bd724bdd81ceb50f2cf97c308d3c84ef1daaf6e7d9878c7b",
+      "d6057c10bab23eca3617af886d870e54d85f97f8f800111a257f042011d33d96",
+      "ee52a12002d07cfe987b14dfa99efa3b4c5966f069173e389419e56c17c4d14b",
+      "ad5ab349b77cc88fec7cfd674b0975f9eb9a1b9b49a7a0a14ed3f74ad7f67c77"
+    ]
+  },
+  {
+    "id": "scene3",
+    "details": [
+      {
+        "x": 256,
+        "y": 64,
+        "detail": "vertical stem against pale petal",
+        "screen": "BBBBB?SSB"
+      },
+      {
+        "x": 512,
+        "y": 448,
+        "detail": "thin twig and bark texture",
+        "screen": "BBSS?BBBB"
+      }
+    ],
+    "folder": "FSK_20241117195226GMT-05:00",
+    "sha256": [
+      "214da44a08ce153892e7fb2890cb1f98af20ebad24b274e7161d6f46bb27ed64",
+      "fce4b502a65a5840a7ecd7f6adee754a3898a6bb1fd7312b0c103ea44d93494a",
+      "ce5dc36e5b342bb4e1c236987fefa6040a3641c488c1086a48a0ded3bc57cc02",
+      "cbcaef01595968abd2f54013e8b286f24884f48599abad8ff1b72433946aa0f3",
+      "1346076df80d6cabfe92be6c62dbc956c6c2cc0d334e0ba6f543c4545a359eea",
+      "681c50ea6fbaaa643392d7e71e77596ae64945b8fd7f50600adf3044f720e10e",
+      "d6bedf55a5e4326155f1735e72b815156b5c33d3250affbb99750c3114f51edb",
+      "0478dfb4151ac2331f58b40537f9fe38d323b7b8ca71aeddd1b34062af9ef642",
+      "32f985aa89e45251c78d92b87993f068c3c11dae12ef44bfad3ea7df4e447a13"
+    ]
+  },
+  {
+    "id": "scene4",
+    "details": [
+      {
+        "x": 384,
+        "y": 256,
+        "detail": "individual green buds",
+        "screen": "BBBB?SS?B"
+      },
+      {
+        "x": 384,
+        "y": 576,
+        "detail": "pale flower ridges",
+        "screen": "BBBB?SSBB"
+      }
+    ],
+    "folder": "FSK_20241124181123GMT-05:00",
+    "sha256": [
+      "01b9db7b47fcd1797e2d5e77e2b4ad2bf8e3d25eb52f51f1043daa1a18b235da",
+      "589eb6122bb45f7bb8b418e742ae5cf21b2085a0d3206fa89668380ea7198550",
+      "7225bace631ac346bc6030db147244e0c84cc025b969f33c5cb0cd384ee249a6",
+      "6c6137ec14f12690a62ba76ba1a448b2342e8dc01aeb6b695b6184ad23dc8d42",
+      "6541d691abb839d6d043e11a205a389e8fd75fb48a538bf71627a3e7c1b6a1b6",
+      "08f53c53b22bd1c9f6f7efb5365bf812e24c51d002fd7a9c6341330a4abea855",
+      "2ef2438592a6f2c0c17abff6fd08d101989768958b05ff34b3a061f4e04e7821",
+      "e862c4a62f7842d9f773508f217c7f29f214b553a3da1e085a2dfc5143b4a5b2",
+      "e9b3528b69a3884e6cc6087ef3214979c2445ad531fd3ea265fc49c57ecb8cfb"
+    ]
+  },
+  {
+    "id": "scene5",
+    "details": [
+      {
+        "x": 448,
+        "y": 64,
+        "detail": "small MAX lettering",
+        "screen": "BBBBBSS?B"
+      },
+      {
+        "x": 256,
+        "y": 576,
+        "detail": "diagonal notch and horizontal lettering edge",
+        "screen": "BBBB?SSBB"
+      }
+    ],
+    "folder": "FSK_20241214144113GMT-05:00",
+    "sha256": [
+      "df3db18e8d57e85cc87df200152551fc9b78ebd4cc045aebd70e8ed663f8c1d6",
+      "4c0e1c816a5dadbda790b16589efa6f598f2c8de01e62ed3959776e18d62e587",
+      "aad8a445a24443fa52ba605bc0f3a5d07a94dbb25d7caac692af7c3a2b0dd125",
+      "7336a60f15984d26641efb59e345ddda3fc678e2d98fcc695e4437f85e76c6b5",
+      "7ce693e9e52e165d902bb487dd78c03147f25322875a4af1e0cf992521a5e1bb",
+      "324025d790fc47d802bdf997a015ea103c4f7a1c80916be55c0ca64d6e79c826",
+      "2a81c1aeda43bd067e2f40d3f35d412af94c074b8e2a601b0b43e7543703bdf0",
+      "5309ae2ff28f2d45e1a0d7d5cbb8e9820793994ab7ea61863a3058027b7a072e",
+      "4a14056bf99e79f72dd3083e2e8c5c42381161c769c0e52b6218537af1822bbd"
+    ]
+  },
+  {
+    "id": "scene6",
+    "details": [
+      {
+        "x": 192,
+        "y": 256,
+        "detail": "painted eye and lid",
+        "screen": "BBBBBSS?B"
+      },
+      {
+        "x": 448,
+        "y": 512,
+        "detail": "hair grooves",
+        "screen": "BBB?SSBBB"
+      }
+    ],
+    "folder": "FSK_20241214165044GMT-05:00",
+    "sha256": [
+      "f4bb2fa46f4b520cc1b3072edcb4c7d1ff9b6833cf884b5bee894b949e3b0229",
+      "e7cb84f7957c5812451d537460ac9919e4dcd79b7e2c001f962d98d1dc22cc4b",
+      "8d09d9afec11451b12daeef90d3ff8d8f244e7544cf6e5dd7016d1f2d8dab199",
+      "eb81ab77c2a8269e5372363448d8be45b00063f35854e2590e55c6e2de424c7d",
+      "34390514a6e0c3d0a79e7312cc360e767757ec5d06c1f4a73342683cb0734571",
+      "0733698399cd81ea6c71e2f1b8bd3bbf432e57ca4c8e188b493dd83be1b4cd43",
+      "0dc91756eb98e4077a09ba9a91ca7901f8b87453ac4a3b4bdf5de4e0d441df64",
+      "58a7e2ed9de4933577d607bf2700aa5ca92c990277b03faa265f429f65613030",
+      "7856c61b0d5d8d49b807121a9e5a26fc6f0fa4fc5e1c2187328fe6798824349f"
+    ]
+  },
+  {
+    "id": "scene7",
+    "details": [
+      {
+        "x": 256,
+        "y": 256,
+        "detail": "doll iris texture and lashes",
+        "screen": "?SSBBBBBB"
+      },
+      {
+        "x": 512,
+        "y": 704,
+        "detail": "thin fibre across purple fabric",
+        "screen": "B?SSBBBBB"
+      }
+    ],
+    "folder": "FSK_20241215201929GMT-05:00",
+    "sha256": [
+      "6efc1a4ae642398c1b932777d69e0d88df9cf0893746a00fe80a4c4656a23abb",
+      "d0fe70ac171fffd0281f8ee9f01dd1d7d59343a2c294a5a83246ff60dfb5aee6",
+      "483037db9f05d785bd36ca50ddff9beeec2b377999230d5f571a348696fcc5a5",
+      "bb77a881a34dc987a18fe8f5707ecec066fb36e3ffb0877d280ab47a3403fb29",
+      "62b8aad230fcd9553412e9bdf8726b3eced7621a18f73084004c85cd698ecb1e",
+      "8a4439a1dec31f0927dac3a3dfcad33532920507b0239176689a8a422e2c14a0",
+      "264e26433de9aca5ae9a8a0e53f070ed3fbdd77c9ac4b65832c7c90470f9c8be",
+      "307df68d9920fdc9d4e9149fec94a4618eb2a2bee360dd7b002d663d830d73c8",
+      "f76b60085aaf47279ba55cc7a0bc937f6f3169e8099e2e28379829419f323d2d"
+    ]
+  },
+  {
+    "id": "scene8",
+    "details": [
+      {
+        "x": 384,
+        "y": 64,
+        "detail": "relief and corner of the light chess piece",
+        "screen": "BBB?SSBBB"
+      },
+      {
+        "x": 0,
+        "y": 576,
+        "detail": "front rook rim and surface texture",
+        "screen": "?SSBBBBBB"
+      }
+    ],
+    "folder": "FSK_20241217213904GMT-05:00",
+    "sha256": [
+      "c371bfb25effec47e6b23820e952a0c9f40a69ea31ee234a0fe77a231984d134",
+      "5ae4aee43611d38883943ecb4d39b2cfb7638fab9c6920430c57d0f8d7d1e871",
+      "aa55a0bd269b0dd7c67e57882aed985f7305be27b790831a4a01df7216323b13",
+      "ffb40294dc1152ada2f6f806cba5df44167e76c9b6374518102310169126814a",
+      "2e804fc1b9b9a4e632215a722f5e4b530ff568669b4a9dd8c4b1d5c102e000ec",
+      "e2f354cb00b498076c6511a355f67c559e3dd47b6bc2b55adbebf23367b592d2",
+      "969424e5a1595cb44b41c90ac9681b454bf349807ac81a9d39c01a52b59249c4",
+      "57786c2f56c15b0f8128b57bc094dba69e5c8136d90adffeea84885edc08b6a4",
+      "77c8d384f47deb5d60ef3544868953c2c0ce83a47b355421f38746e2be0ae45e"
+    ]
+  },
+  {
+    "id": "scene9",
+    "details": [
+      {
+        "x": 448,
+        "y": 0,
+        "detail": "small white print on orange",
+        "screen": "BBBBB?SSB"
+      },
+      {
+        "x": 192,
+        "y": 512,
+        "detail": "petal vein separation",
+        "screen": "?SS?BBBBB"
+      }
+    ],
+    "folder": "FSK_20241219151355GMT-05:00",
+    "sha256": [
+      "9b8e462a089f5d0e509721b104b5c69c78db93a1830dbfd7d404e9311f7d49c3",
+      "36e76d03435b3f5f544cc14ff5701e3cfb487e144a5f16c20d6092028568bd0d",
+      "149b5a84b335697fb6583a5505eccc298053d62a08ffbf80c56da3c1a78a2c08",
+      "04df5d4a26f68406fb2186f7fd56e0701bdd127320998d479653e71ec9a51517",
+      "63c8d7a4a78451ef1ac30552192acc64309b4c50bfaffd0f45ba11cf0471c6e4",
+      "9b705909cb5e9830ae55e709fad6c43c0c6000741aee58e77480b814ad47c9f3",
+      "7720314e7673feb056bfe492caea7839617c1aec37e7cb754409e7b42f1b2ed7",
+      "1e404bbbea2e4d5c606590b092cc2ef9d173fe8909cc7291e0601d6cda34e647",
+      "813c68d4bbcaaba7f2319dc7a505ec439109eb0d348630c368a93234d4d1f9dc"
+    ]
+  }
+]

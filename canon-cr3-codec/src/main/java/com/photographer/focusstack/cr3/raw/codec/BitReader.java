@@ -163,6 +163,28 @@ public final class BitReader {
         return CrxEntropyState.packDetailCode(k, value, value >>> k);
     }
 
+    // A prediction or detail row borrows the left-aligned word until a run, a refill or the end of the row.
+    long bufferedWord() {
+        return buffer;
+    }
+
+    int bufferedCount() {
+        return available;
+    }
+
+    void commitBufferedWord(int remaining) {
+        assert remaining >= 0 && remaining <= available;
+        consume(available - remaining);
+    }
+
+    boolean refillDetailWord() throws IOException {
+        if (available < Integer.SIZE && data.length - nextByte >= Long.BYTES) {
+            refill();
+            return true;
+        }
+        return false;
+    }
+
     private void consume(int bits) {
         // A Java long shift by 64 uses a shift distance of zero.
         buffer = bits == Long.SIZE ? 0 : buffer << bits;

@@ -2,6 +2,8 @@
 
 Start the application with the [quick start](quickstart.md). Open its web address and sign in as `admin` using the password configured for that deployment. The **Dashboard** shows configured camera profiles and recent jobs. You can try the capture workflow with the built-in **Mock** backend before connecting a camera.
 
+Choose **Portrait** to [process an existing portrait series](hyperreal-portrait.md) from your computer or a completed capture job. You can compare and download results without connecting a camera.
+
 ## Create a camera profile
 
 1. Choose **Add Camera** on the dashboard.
@@ -18,6 +20,45 @@ Start the application with the [quick start](quickstart.md). Open its web addres
 4. Follow the frame count under **Progress**. Use **Refresh** to request the current state. When the job is **COMPLETED**, choose **Export Frames (ZIP)** to download its individual captures. The **Gallery** also lists completed jobs and offers **Download ZIP** and **Merge Stack**.
 
 ![New Job form with a mock camera, the Fast preset, a limit of two frames and motion detection switched off](screenshots/new-job.webp)
+
+## Merge a focus stack
+
+In **Gallery**, choose **Focus fusion** for a completed job with 2–100 frames. This choice affects the merged PNG. It leaves the original files, capture settings and stop advice unchanged.
+
+| Method | When to use it | What to check |
+|---|---|---|
+| **Pixel · classic** (default) | Start here for a quick comparison. Each pixel comes from the frame with the strongest local response. | Look for grain in smooth areas. |
+| **Regional · reduce noise** | Use when frames line up and exposure is consistent. Nearby edges guide the blend. | Check fine lines and edges where the subject meets the background. |
+| **Adaptive · align and blend** (experimental) | Use for a stationary subject when changing focus slightly shifts or magnifies the image. Keep the frames in capture order. | Check for double edges from movement, rotation or parallax. |
+| **Adaptive · correct clear movement only** (experimental) | Try this when aligning nearly stationary shots causes double edges. | Small shifts and local offsets remain uncorrected. |
+| **Adaptive · already aligned** (experimental) | Use if the originals were aligned in advance. | A shift or change in magnification can duplicate edges. |
+
+![Focus fusion selector in the Gallery with Adaptive · align and blend selected](screenshots/focus-fusion.png)
+
+1. Select **Merge Stack** on the job. For RAW files, check whether the gallery reports RAW development or embedded previews. If some captures were unavailable, look for the number of frames used.
+2. In **Before / After**, drag the divider. The left side shows the first capture and the right side shows the merge. Move the divider across the same feature and check both fine detail and smooth areas.
+3. Choose **Download Merged PNG** to keep the result. Changing methods clears the displayed comparison. Select **Merge Stack** again to try another method. Regional and adaptive filenames end in `-regional.png` and `-adaptive.png`.
+
+![Before / After with a blurred first capture on the left, visible surface detail in the merged image on the right, and the Download Merged PNG button below](screenshots/focus-comparison.png)
+
+### Merge using marked areas
+
+1. On a completed job, click **Choose focus areas**. Mark up to 32 cells on the first frame. The grid follows the image proportions. Use a pointer or navigate with arrow keys and toggle with Space. Include every important depth. Keep the scene stationary and use consistent framing. The server checks the areas before alignment. RAW previews may have different framing from the developed files.
+2. For small features at different depths inside the same cell, enable **Check four parts per area**. Each quadrant must have enough focus evidence. This option supports up to eight marked cells of at least 16 × 16 pixels and may keep additional frames or the whole stack.
+3. Select **Merge using marked areas**. Photographer reads every original and chooses a small set with strong regional focus peaks. The gallery lists the frames used, counting from one. If a single frame covers all marked details it can supply the entire result. Unclear peaks or an exhausted search budget keep the full stack.
+4. Check both marked and unmarked areas. Download the result with the `-sml.png` suffix, then use **Merge Stack** for the full comparison. The first selected frame may change the framing. Fine detail outside marked areas may be lost.
+
+Selection can reduce fusion work. Developing the originals again can also increase total time, especially with RAW. This optional step leaves every original available. See the [API settings](api.md#select-frames-by-focus-area) and [public comparison](focus-public-scenes.md).
+
+### Reading the alignment count
+
+The first readable frame fixes the canvas. In this 65-frame example, Adaptive adjusted 10 of the 64 later frames. All 10 received local corrections only, so no frame was transformed as a whole. A frame counts once even if several areas changed. Subtract the local count from the total to find how many frames were transformed as a whole.
+
+When the entire frame cannot be aligned, Adaptive can match small areas to the first frame in which each has enough detail. Zero adjustments can mean that the stack was already aligned or that there was too little shared detail. The count alone cannot tell you whether the result is sharp.
+
+The screenshots show a test job populated with the [65-frame Canon sample](focus-benchmark.md#reproduce-the-canon-experiment). The two-frame mock job above uses a synthetic pattern. The camera images in the comparison are derived from [Focus Stack Sample by jjjsood](https://huggingface.co/datasets/jjjsood/focus-stack-sample/tree/0f8256edf2d2e3f1f1ea162f78a8bca36eb6915c) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Photographer displays the first preview alongside the developed, aligned and fused RAW frames.
+
+[Canon measurements](focus-benchmark.md#adaptive-fusion-on-the-canon-sweep) · [Fusion parameters and response headers](api.md#analysis)
 
 ## Photograph birds at a fixed location
 

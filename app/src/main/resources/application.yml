@@ -1,5 +1,8 @@
 server:
   port: 8080
+  tomcat:
+    # Up to 100 images plus jobId and fusion when supplied as form fields.
+    max-part-count: 102
 
 spring:
   application:

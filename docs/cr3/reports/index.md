@@ -28,12 +28,21 @@ Generated and dated reports are evidence snapshots. The maintained interpretatio
 | 2026-11-22 | One-tile V1 C-RAW and wider camera panel | Single-tile RP crop verified. All 26 files match 690,078,496 native sensor values. | [RG6 camera and crop results](../../cr3-results/2026-11-22-crx-camera-coverage/README.md) |
 | 2026-11-22 | Adaptive single-tile V2 C-RAW | 14 files from nine models match all 369,019,808 native values. | [RG7 adaptive C-RAW results](../../cr3-results/2026-11-22-crx-adaptive/README.md) |
 | 2026-12-01 | Validated RAW sample addressing and explicit EOS R secondary-track selection ([#476](https://github.com/carstenartur/Photographer/issues/476)) | SUPPORTED for synthetic controls and both recorded EOS R extents. Encoded and native hashes match; zero differing sites across 24,806,400 sensor values. | [Fixed sample-addressing experiment](../../cr3-results/2026-12-01-raw-samples/README.md) |
+| 2026-12-15 | RAW entropy throughput on the macro sweep and camera fixtures | Mixed results. Keep the existing codec. | [PERF1 measurements](../../cr3-results/2026-12-15-entropy-replay/README.md) |
 
 ## Current verdict
 
 RG4 verifies complete lossless native Bayer reconstruction for the measured 14-bit four-plane V1 layout. RG5 verifies the full three-level C-RAW reconstruction on four public files and two project-owned PowerShot captures.
 RG6 adds the one-tile V1 crop, selected-track version routing and a wider
 V1 camera panel. RG7 verifies the measured adaptive V2 profile.
+
+The [optical and detail replay study](../../cr3-results/2026-12-15-balanced-import/README.md) records PERF12 and PERF13. The scheduler reduced the optical stage cost in paired tests. The packaged CRX prefix experiment was inconclusive, so the existing detail decoder remains in use.
+
+The [windowed import comparison](../../cr3-results/2026-12-15-windowed-import/README.md) records PERF7 through PERF11. It includes the costs of full-frame and sampled RGB16 imports, a direct comparison with LibRaw 0.22.3 and the memory limit for a 65-frame RAW merge.
+
+The [profiled import comparison](../../cr3-results/2026-12-15-profiled-import/README.md) measures RGB16 and Bayer imports against LibRaw 0.22.3, checks all 999 native R5 Mark II mosaics and records the decisions for PERF3 through PERF6.
+
+The [whole-row detail replay](../../cr3-results/2026-12-15-detail-rows/README.md) checks coefficient and bit-position agreement for V1 and V2 and measures sensor, RGB16 and fusion throughput.
 
 The [sample-addressing experiment](../../cr3-results/2026-12-01-raw-samples/README.md) verifies the existing codec on both recorded RAW tracks of the registered EOS R original and adds synthetic multi-frame controls. Selection was integrated in [PR #477](https://github.com/carstenartur/Photographer/pull/477). Camera-created burst rolls, per-frame CTMD association and optical/refocusing interpretation remain unqualified. The dated result retains the original inputs and recorded outcomes; [Current state](../current-state.md#verified-raw-sample-and-secondary-track-selection) describes the maintained implementation boundary.
 
