@@ -274,11 +274,15 @@ public final class StackFileProcessor {
     }
 
     static BufferedImage read(Input input, int workers, BufferedImage destination) throws IOException {
+        return read(input, workers, destination, false);
+    }
+
+    static BufferedImage read(Input input, int workers, BufferedImage destination, boolean deep) throws IOException {
         OriginalFrame frame = input.frame();
         if (input.source() == Source.RAW) {
             try (var decoder = new Cr3Decoder()) {
                 decoder.setInput(frame.path());
-                var options = Cr3DecodeOptions.rawProcessed().maxWorkers(workers);
+                var options = Cr3DecodeOptions.rawProcessed(deep ? Cr3DecodeOptions.BitDepth.SIXTEEN : Cr3DecodeOptions.BitDepth.EIGHT).maxWorkers(workers);
                 assertDimensions(input, decoder.getRawProcessedBounds(options).getSize());
                 return decoder.decodeRawProcessedRegion(options, null, destination);
             } catch (Cr3Exception | EOFException unavailable) {
