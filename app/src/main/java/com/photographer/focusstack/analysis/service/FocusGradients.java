@@ -18,6 +18,18 @@ class FocusGradients {
         return new FocusGradients();
     }
 
+    /** Optional kernel for full windows. The strength pass replaces the window sums in place. */
+    interface Blend {
+        int lanes();
+        void strength(int from, int end, int[] above, int[] below, float[] values,
+                      float area, float noise, float variance);
+        void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, AdaptiveFocusFusion target);
+    }
+
+    Blend blend() {
+        return null;
+    }
+
     final void horizontal(int[] rgb, int[] narrow, int[] wide, int left, int right) {
         if (right <= left) return;
         fill(rgb, rgb, narrow, left, right, 0, 1);

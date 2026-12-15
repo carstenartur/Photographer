@@ -76,6 +76,27 @@ class StackFileProcessorTest {
     }
 
     @Test
+    void decoderSlotsAndFusionBandsFitTheLease() {
+        assertEquals(4, AdaptiveFocusFusion.bandCount(3232, 9, true));
+        assertEquals(6, AdaptiveFocusFusion.bandCount(3232, 9, false));
+        assertEquals(6, StackFileProcessor.balancedSlots(6, 6));
+        assertEquals(3, StackFileProcessor.balancedSlots(4, 6));
+        for (int workers = 1; workers <= 64; workers++) {
+            for (int height : new int[]{1, 128, 300, 3232, 12000}) {
+                int bands = AdaptiveFocusFusion.bandCount(height, workers, true);
+                assertTrue(bands >= 1 && bands <= workers);
+                assertTrue(bands <= AdaptiveFocusFusion.bandCount(height, workers, false));
+                int decoderWorkers = workers - bands + 1;
+                for (int limit = 1; limit <= decoderWorkers; limit++) {
+                    int slots = StackFileProcessor.balancedSlots(limit, decoderWorkers);
+                    assertTrue(slots >= 1 && slots <= limit);
+                    assertTrue(slots + bands - 1 <= workers);
+                }
+            }
+        }
+    }
+
+    @Test
     void fullResolutionEosRLeavesRoomForADecoderUnderOneGiB() {
         int width = 6744, height = 4500, workers = 9;
         long reservation = FocusFusion.ADAPTIVE.workingBytes(width, height, workers) + (8L << 20)

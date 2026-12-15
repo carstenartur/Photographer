@@ -98,7 +98,9 @@ Full-resolution processing shares the decoder worker budget. Parallel bands read
 
 Each decoder slot can reuse its previous unrotated CR3 image once all bands finish reading it. This applies to all three CPU methods. There is no frame cache. Adaptive reads a dense sRGB integer raster directly and allocates a conversion buffer only for other layouts. The admission budget still reserves room for this conversion. It limits work admitted across requests, while the Java heap and the resident memory of the process also include other allocations.
 
-On Java 25 the optional `jdk.incubator.vector` module accelerates the one- and three-pixel colour gradients. Maven Spring Boot and Docker already enable the module. The scalar implementation handles clipped edges and any partial vector, and runs the full calculation when the module is absent. Both paths use the same integer contrast and floating-point blend. See the [full RAW replay](focus-benchmark.md#replay-a-full-raw-stack) to check timing, memory and the output digest on your machine.
+On Java 25 the optional `jdk.incubator.vector` module accelerates the one- and three-pixel colour gradients. With 256- or 512-bit preferred integer vectors it also evaluates focus strength, peak selection, weights and RGB sums in complete windows. Both paths preserve the scalar order of floating-point operations. Narrower species, clipped edges and partial vectors use scalar blending. The complete scalar implementation runs when the module is absent. Maven Spring Boot and Docker already enable the module.
+
+The RAW pipeline reserves more workers for decoding when vector blending is available. It limits prefetch to the granted memory and reuses the final owned dense RGB raster when eligible. See the [65-frame comparison](focus-benchmark.md#vector-weights-and-colour-accumulation) and [full RAW replay](focus-benchmark.md#replay-a-full-raw-stack) to check timing, allocations, resident memory and output digest on your machine.
 
 ### Reproduce the registration check
 

@@ -12,6 +12,11 @@ public enum FocusFusion {
         void add(BufferedImage frame);
         BufferedImage image();
 
+        /** Final result. The caller transfers ownership of an optional, fully consumed RAW raster. */
+        default BufferedImage finish(BufferedImage destination) {
+            return image();
+        }
+
         default int locallyAdjustedFrames() {
             return 0;
         }
