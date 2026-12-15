@@ -145,7 +145,7 @@ public final class PortraitFocusStack {
         final double initial;
         double min, peak;
         int winner, samples, dx, dy;
-        float[] residual;
+        short[] residual;
         boolean defocus;
 
         Tile(int x, int y, int r, int position) {
@@ -275,7 +275,7 @@ public final class PortraitFocusStack {
             peak = value;
             winner = position;
             if (!keep || peak < Math.max(3, initial * 1.035 + .15)) return false;
-            if (residual == null) residual = new float[4 * r * r];
+            if (residual == null) residual = new short[4 * r * r];
             double mean = 0;
             int offset = dy * width + dx;
             for (int j = y - r; j < y + r; j++) {
@@ -290,7 +290,7 @@ public final class PortraitFocusStack {
                 for (int i = x - r; i < x + r; i++) {
                     int k = j * width + i;
                     double change = (deep != null && donor != null ? PortraitSamples.luma(donor, k + offset) - PortraitSamples.luma(deep, k) : grey(src[k + offset]) - grey(reference[k])) - mean;
-                    residual[index++] = (float) Math.clamp(deep == null ? Math.round(change) : change, -limit, limit);
+                    residual[index++] = (short) Math.round(Math.clamp(change, -limit, limit) * (deep == null ? 1 : 257));
                 }
             }
             return true;
@@ -324,7 +324,7 @@ public final class PortraitFocusStack {
             for (int j = -step, index = 0; j < step; j++) {
                 for (int i = -step; i < step; i++) {
                     double w = (1 - Math.abs(i) / (double) step) * (1 - Math.abs(j) / (double) step);
-                    float value = (float) (w * strength * tile.residual[index++]);
+                    float value = (float) (w * strength * tile.residual[index++] / (deep == null ? 1 : 257));
                     delta[(tile.y + j) * width + tile.x + i] += value;
                     if (!used && Math.abs(value) * settings.blend() >= 50) {
                         used = Math.abs(value) * settings.blend() * mask(tile.x + i, tile.y + j) >= 50;

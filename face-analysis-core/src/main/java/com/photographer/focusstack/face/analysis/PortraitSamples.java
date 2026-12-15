@@ -37,8 +37,8 @@ final class PortraitSamples {
 
     static double luma(Raster data, int k) {
         int x = k % data.getWidth(), y = k / data.getWidth();
-        return (77 * data.getSample(x, y, 0) + 150 * data.getSample(x, y, 1)
-                + 29 * data.getSample(x, y, 2)) / (256. * 257);
+        return (54 * data.getSample(x, y, 0) + 183 * data.getSample(x, y, 1)
+                + 19 * data.getSample(x, y, 2)) / (256. * 257);
     }
 
     static void render(BufferedImage output, Raster base, int i, int j, double x, double y,

@@ -71,8 +71,9 @@ public final class PortraitProcessor {
         if (pixels > 32_000_000 || outputPixels > 32_000_000 || Math.min(size.width, size.height) < 64) {
             throw new InvalidPortrait("Use dimensions of at least 64 px and at most 32 MP on output");
         }
-        // Detector, two reference copies, current packed donor, grid, four accumulators and RGB output.
-        long bytes = (80L << 20) + largest + 26 * pixels + 24 * outputPixels;
+        // The final RGB output replaces the donor. Reserve anchor, packed analysis copies,
+        // extra RGB16 decoder storage and the larger of accumulation or rendering scratch.
+        long bytes = (80L << 20) + largest + 18 * pixels + 16 * outputPixels;
         if (bytes > budget.capacityBytes()) throw new InvalidPortrait("Use smaller frames or native size for the decode budget");
         try (var lease = budget.acquire(bytes, budget.capacityWorkers()); var detector = new YuNet()) {
             int best = -1;
