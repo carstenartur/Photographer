@@ -8,6 +8,7 @@ public enum FocusFusion {
     PIXEL, REGIONAL, ADAPTIVE;
 
     interface Accumulator {
+        /** Consumes the frame synchronously. The caller may reuse its storage after this returns. */
         void add(BufferedImage frame);
         BufferedImage image();
 

@@ -6,6 +6,8 @@ import com.photographer.focusstack.cr3.decode.Cr3Decoder;
 import com.photographer.focusstack.cr3.testutil.Cr3TestData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.imageio.ImageIO;
 import javax.imageio.stream.MemoryCacheImageInputStream;
@@ -79,6 +81,35 @@ class StackFileProcessorTest {
         long reservation = FocusFusion.ADAPTIVE.workingBytes(width, height, workers) + (8L << 20)
                 + RawDecodeBudget.estimateRawBytes(width, height, false, workers);
         assertTrue(reservation < (1L << 30));
+    }
+
+    @ParameterizedTest
+    @EnumSource(FocusFusion.class)
+    void reusesRawSlotsAcrossAStackWithAnInterveningRaster(FocusFusion fusion) throws Exception {
+        Path raw = rawWithPreview(widerPreview());
+        var original = new OriginalFrame("raw.cr3", raw);
+        BufferedImage developed;
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(raw);
+            developed = decoder.decode(Cr3DecodeOptions.rawProcessed());
+        }
+        var raster = new BufferedImage(2, 2, BufferedImage.TYPE_INT_RGB);
+        raster.setRGB(0, 0, 0xff0080);
+        Path path = directory.resolve("raster.png");
+        ImageIO.write(raster, "png", path.toFile());
+        var originals = List.of(original, original, original, new OriginalFrame("raster.png", path),
+                original, original, original);
+        var reference = fusion.accumulator(developed);
+        for (var frame : originals) reference.add(frame == original ? developed : raster);
+        int[] expected = reference.image().getRGB(0, 0, 2, 2, null, 0, 2);
+        for (int workers : new int[]{1, 2}) {
+            var processor = new StackFileProcessor(new RawDecodeBudget(workers, 64L << 20));
+            var result = processor.merge(originals, fusion);
+            assertEquals(StackFileProcessor.Source.RAW, result.source());
+            assertEquals(originals.size(), result.frameCount());
+            var actual = ImageIO.read(new ByteArrayInputStream(result.png()));
+            assertArrayEquals(expected, actual.getRGB(0, 0, 2, 2, null, 0, 2));
+        }
     }
 
     @Test

@@ -1,6 +1,8 @@
 package com.photographer.focusstack.analysis.service;
 
+import java.awt.color.ColorSpace;
 import java.awt.image.BufferedImage;
+import java.awt.image.DirectColorModel;
 import java.util.Random;
 import java.util.concurrent.Executors;
 import java.util.function.IntBinaryOperator;
@@ -191,6 +193,30 @@ class AdaptiveFocusFusionTest {
                 fusion.add(bgr);
                 assertArrayEquals(expected, pixels(fusion.image()));
                 assertThrows(IllegalArgumentException.class, () -> fusion.add(parent));
+            }
+        }
+    }
+
+    @Test
+    void borrowingRgbStorageDoesNotRetainAFrameOrBypassColourConversion() {
+        int w = 137, h = 261;
+        var random = new Random(493);
+        var packed = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
+        var linearModel = new DirectColorModel(ColorSpace.getInstance(ColorSpace.CS_LINEAR_RGB),
+                24, 0xff0000, 0xff00, 0xff, 0, false, java.awt.image.DataBuffer.TYPE_INT);
+        var linear = new BufferedImage(linearModel, linearModel.createCompatibleWritableRaster(w, h), false, null);
+        var reference = FocusFusion.ADAPTIVE.accumulator(packed);
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            var parallel = FocusFusion.ADAPTIVE.accumulator(packed, pool, 2);
+            for (var frame : new BufferedImage[]{packed, packed, linear, packed, linear}) {
+                int[] rgb = random.ints(w * h).toArray();
+                frame.setRGB(0, 0, w, h, rgb, 0, w);
+                var copy = new BufferedImage(w, h, BufferedImage.TYPE_3BYTE_BGR);
+                copy.setRGB(0, 0, w, h, pixels(frame), 0, w);
+                reference.add(copy);
+                parallel.add(frame);
+                frame.setRGB(0, 0, w, h, new int[w * h], 0, w);
+                assertArrayEquals(pixels(reference.image()), pixels(parallel.image()));
             }
         }
     }
