@@ -60,6 +60,8 @@ The application builds with JDK 25 and Maven 3.9+. The standalone CR3 libraries 
 
 ## Focus fusion
 
+The [Series page](docs/web-interface.md#depth-and-refocusing) estimates relative depth and renders a selected focus plane. For fixed-focus bursts use [RGB16 noise reduction](docs/web-interface.md#reduce-burst-noise).
+
 Open **Gallery**, choose a **Focus fusion** method and select **Merge Stack** on a completed job. Drag the divider to compare the first capture with the merged image before downloading the PNG.
 
 - **Pixel** (default) takes each pixel from the frame with the strongest local detail.

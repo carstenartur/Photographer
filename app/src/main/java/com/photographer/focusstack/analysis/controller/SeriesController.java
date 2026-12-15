@@ -34,9 +34,11 @@ public final class SeriesController {
         this.frames = frames;
     }
 
-    @PostMapping(value = "/burst", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PostMapping(value = "/series", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public void process(@RequestPart(value = "frames", required = false) List<MultipartFile> upload,
-                        @RequestParam(required = false) String jobId, HttpServletResponse response) throws IOException {
+                        @RequestParam(required = false) String jobId,
+                        @RequestParam(defaultValue = "BURST") SeriesProcessor.Mode mode,
+                        @RequestParam(defaultValue = "1") int plane, HttpServletResponse response) throws IOException {
         boolean stored = jobId != null && !jobId.isBlank();
         if (stored == (upload != null && !upload.isEmpty())) {
             response.sendError(400, "Provide one stored job or uploaded frames");
@@ -65,7 +67,7 @@ public final class SeriesController {
             }
             var output = directory.resolve("result.png");
             try {
-                processor.process(originals, output);
+                processor.process(originals, output, mode, plane);
             } catch (IOException badImage) {
                 response.sendError(422, "Unable to process series");
                 return;

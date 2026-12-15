@@ -19,7 +19,12 @@ public final class SeriesProcessor {
         this.budget = budget;
     }
 
-    public void process(List<OriginalFrame> originals, Path output) throws IOException {
+    public enum Mode { BURST, DEPTH, CONFIDENCE, REFOCUS }
+
+    public void process(List<OriginalFrame> originals, Path output, Mode mode, int plane) throws IOException {
+        if (originals.size() < 2 || originals.size() > 48 || plane < 1 || plane > originals.size()) {
+            throw new IllegalArgumentException("Check series length and selected frame");
+        }
         var inputs = new ArrayList<StackFileProcessor.Input>();
         long largest = 0;
         for (var frame : originals) {
@@ -38,6 +43,12 @@ public final class SeriesProcessor {
             throw new IllegalArgumentException("Series exceeds the processing budget");
         }
         try (var lease = budget.acquire(cost, budget.capacityWorkers())) {
+            if (mode != Mode.BURST) {
+                var planes = new FocusPlanes(size.width, size.height);
+                for (var input : inputs) planes.add(StackFileProcessor.read(input, lease.workers(), null));
+                if (!ImageIO.write(planes.render(mode, plane), "PNG", output.toFile())) throw new IOException("Missing PNG writer");
+                return;
+            }
             var burst = new BurstAverage(StackFileProcessor.read(inputs.getFirst(), lease.workers(), null, true));
             for (int i = 1; i < inputs.size(); i++) {
                 burst.add(StackFileProcessor.read(inputs.get(i), lease.workers(), null, true));

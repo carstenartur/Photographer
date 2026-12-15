@@ -118,10 +118,18 @@ Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with
 
 Choose **Series → Reduce burst noise**. Upload 2–48 equal-size CR3 files or 16-bit sRGB PNGs without alpha, or choose a completed job. Keep illumination, exposure, framing and focus fixed. The first frame defines the canvas. The estimator searches green-channel translations up to four pixels per axis. It ignores observations differing from the first by more than 3072/65535 on any channel. The PNG stores the rounded sRGB mean at 16 bits per channel. This operates after development, so small movement may still soften detail. Rotation and zoom are unsupported.
 
-Send a multipart POST to `/api/v1/analysis/burst` with repeated `frames` or one `jobId`. The usual upload and decode limits apply. Use a stored job for large bursts.
+Send a multipart POST to `/api/v1/analysis/series` with repeated `frames` or one `jobId`. The usual upload and decode limits apply. Use a stored job for large bursts.
 
 ## Local species examples
 
 For a fixed perch, point the server environment variable `PHOTOGRAPHER_BIRD_EXAMPLES` at a directory with 2–64 species folders, for example `Amsel/` and `Eisvogel/`. Place 2–32 tightly cropped JPEG or PNG examples per species in each. Include different poses, lighting and likely confusers. Restart the server. In **Observer → Live bird detection**, type the exact folder name into **Species filter** and start preview. Leave the field empty to detect any bird.
 
 After YOLOX locates a bird, the local filter compares colour histograms from four regions to the two closest examples per class. It drops small crops, distant matches and ambiguous results before the capture decision. Confidence still describes bird detection. Folder labels and example images stay local. No species weights or examples ship with this feature. Similar plumage, shadows or background can cause mistakes. Check preview before arming. The generated test checks filtering logic only.
+
+## Depth and refocusing
+
+Use **Series** with 2–48 prealigned frames of a stationary subject in focus order. Check filenames with the **Refocus** slider. In the same multipart request, select `mode=DEPTH`, `CONFIDENCE` or `REFOCUS` with a one-based `plane`. The default mode is `BURST`.
+
+- **Relative depth map** encodes the sharpest frame per 12 × 12 area from 1 (first) to 255 (last). Black indicates weak or ambiguous evidence. Reversing the sequence reverses the scale. These are relative positions, independent of physical distance.
+- **Focus confidence** shows the gap between the top two modified Laplacian scores divided by the best score. Regions below 10% confidence have no assigned depth.
+- **Refocus** keeps the selected plane sharp and applies increasing box blur to other confident areas of the sharpest-frame composite. Uncertain areas retain their winning samples. Expect possible block boundaries and edge halos, particularly with parallax or focus breathing. These three modes export 8-bit PNGs.
