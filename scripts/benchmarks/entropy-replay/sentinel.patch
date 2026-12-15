@@ -1,0 +1,14 @@
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java
+@@ -25 +25,2 @@
+-        history = new byte[width];
++        history = new byte[width + 1];
++        history[width] = NONZERO;
+@@ -52,2 +53,2 @@
+-            int aboveRight = x + 1 < width ? history[x + 1] : 0;
+-            boolean guard = x + 1 < width && ((left | above | aboveRight) & NONZERO) == 0;
++            int aboveRight = history[x + 1];
++            boolean guard = ((left | above | aboveRight) & NONZERO) == 0;
+@@ -63 +64 @@
+-                aboveRight = x + 1 < width ? history[x + 1] : 0;
++                aboveRight = history[x + 1];

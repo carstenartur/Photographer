@@ -10,6 +10,7 @@ import com.photographer.focusstack.cr3.preview.Cr3PreviewExtractor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.util.FastByteArrayOutputStream;
 
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
@@ -19,7 +20,6 @@ import javax.imageio.stream.MemoryCacheImageInputStream;
 import java.awt.Dimension;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.EOFException;
 import java.io.IOException;
 import java.io.InterruptedIOException;
@@ -111,7 +111,9 @@ public final class StackFileProcessor {
         long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height, cpuBudget) + 8 * MIB;
         boolean hasRaw = inputs.stream().anyMatch(input -> input.source() == Source.RAW);
         long frameBytes = inputs.stream().mapToLong(Input::estimatedBytes).max().orElseThrow();
-        int maxBands = fusion == FocusFusion.ADAPTIVE ? AdaptiveFocusFusion.bandCount(dimensions.height, cpuBudget) : 1;
+        boolean fastRaw = hasRaw && fusion == FocusFusion.ADAPTIVE && FocusGradients.INSTANCE.blend() != null;
+        int maxBands = fusion == FocusFusion.ADAPTIVE
+                ? AdaptiveFocusFusion.bandCount(dimensions.height, cpuBudget, fastRaw) : 1;
         int maxParallel = Math.min(cpuBudget - maxBands + 1, inputs.size());
         long preferredFrameSlots = Math.min(maxParallel, (Long.MAX_VALUE - stackBytes) / frameBytes);
         long preferredBytes = stackBytes + preferredFrameSlots * frameBytes;
@@ -119,15 +121,19 @@ public final class StackFileProcessor {
         try (var lease = budget.acquire(stackBytes + frameBytes, preferredBytes, requestedWorkers)) {
             int slotsByMemory = (int) ((lease.bytes() - stackBytes) / frameBytes);
             // The caller processes one band in the slot released by the current decoder.
-            int bands = Math.min(maxBands, AdaptiveFocusFusion.bandCount(dimensions.height, lease.workers()));
+            int bands = Math.min(maxBands, AdaptiveFocusFusion.bandCount(dimensions.height, lease.workers(), fastRaw));
             int decoderWorkers = lease.workers() - bands + 1;
             int parallel = Math.min(maxParallel, Math.min(decoderWorkers, slotsByMemory));
+            if (fastRaw && parallel < inputs.size()) {
+                parallel = balancedSlots(parallel, decoderWorkers);
+            }
             Merged merged = mergeInOrder(inputs, fusion, parallel, decoderWorkers, bands);
-            var output = new ByteArrayOutputStream();
+            var output = new FastByteArrayOutputStream(64 * 1024);
             if (!ImageIO.write(merged.image(), "png", output)) {
                 throw new IOException("No PNG writer available for the merged stack");
             }
-            return new Result(output.toByteArray(), merged.source(), merged.frameCount(),
+            // The stream is local and never written again. Transfer its exact-size array.
+            return new Result(output.toByteArrayUnsafe(), merged.source(), merged.frameCount(),
                     merged.adjustedFrames(), merged.locallyAdjustedFrames());
         } catch (RawDecodeBudget.LimitExceededException insufficient) {
             if (hasRaw) {
@@ -150,6 +156,7 @@ public final class StackFileProcessor {
                 int accepted = 0;
                 Source source = Source.RASTER;
                 FocusFusion.Accumulator accumulator = null;
+                BufferedImage destination = null;
                 while (!pending.isEmpty()) {
                     Input input = inputs.get(current++);
                     BufferedImage image = readIfAvailable(pending.removeFirst(), input);
@@ -158,6 +165,9 @@ public final class StackFileProcessor {
                             accumulator = fusion.accumulator(image, tasks, bands);
                         }
                         accumulator.add(image);
+                        if (input.reusable() && pending.isEmpty() && next == inputs.size()) {
+                            destination = image;
+                        }
                         accepted++;
                         if (input.source() != Source.RASTER) {
                             source = input.source();
@@ -168,20 +178,27 @@ public final class StackFileProcessor {
                     if (next < inputs.size()) {
                         int workers = workersForSlot(next % parallel, parallel, workerBudget);
                         Input nextInput = inputs.get(next++);
-                        BufferedImage destination = input.reusable() && nextInput.reusable() ? image : null;
-                        pending.addLast(submit(tasks, nextInput, workers, destination));
+                        BufferedImage reusable = input.reusable() && nextInput.reusable() ? image : null;
+                        pending.addLast(submit(tasks, nextInput, workers, reusable));
                     }
                 }
                 if (accumulator == null) {
                     throw new IOException("No readable stack originals");
                 }
-                return new Merged(accumulator.image(), source, accepted, accumulator.adjustedFrames(),
+                return new Merged(accumulator.finish(destination), source, accepted, accumulator.adjustedFrames(),
                         accumulator.locallyAdjustedFrames());
             } catch (IOException | RuntimeException | Error failure) {
                 tasks.shutdownNow();
                 throw failure;
             }
         }
+    }
+
+    // When memory limits prefetch, avoid a long queue behind a single slower slot.
+    // Six workers with four available slots can run three two-worker decodes.
+    static int balancedSlots(int slots, int workers) {
+        if (slots <= 2 || slots >= workers) return slots;
+        return Math.max(2, workers / Math.ceilDiv(workers, slots));
     }
 
     private static int workersForSlot(int slot, int slots, int budget) {

@@ -28,6 +28,7 @@ Generated and dated reports are evidence snapshots. The maintained interpretatio
 | 2026-11-22 | One-tile V1 C-RAW and wider camera panel | Single-tile RP crop verified. All 26 files match 690,078,496 native sensor values. | [RG6 camera and crop results](../../cr3-results/2026-11-22-crx-camera-coverage/README.md) |
 | 2026-11-22 | Adaptive single-tile V2 C-RAW | 14 files from nine models match all 369,019,808 native values. | [RG7 adaptive C-RAW results](../../cr3-results/2026-11-22-crx-adaptive/README.md) |
 | 2026-12-01 | Validated RAW sample addressing and explicit EOS R secondary-track selection ([#476](https://github.com/carstenartur/Photographer/issues/476)) | SUPPORTED for synthetic controls and both recorded EOS R extents. Encoded and native hashes match; zero differing sites across 24,806,400 sensor values. | [Fixed sample-addressing experiment](../../cr3-results/2026-12-01-raw-samples/README.md) |
+| 2026-12-15 | RAW entropy throughput on the macro sweep and camera fixtures | Mixed results. Keep the existing codec. | [PERF1 measurements](../../cr3-results/2026-12-15-entropy-replay/README.md) |
 
 ## Current verdict
 

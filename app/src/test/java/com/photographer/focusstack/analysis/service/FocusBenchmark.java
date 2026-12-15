@@ -7,6 +7,7 @@ import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import de.regelsuche.measurement.MinimumCover;
 import java.awt.image.BufferedImage;
+import java.lang.management.ManagementFactory;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
@@ -72,7 +73,28 @@ final class FocusBenchmark {
 
     record RawReport(String planSha256, String java, int workers, long maxHeapBytes, long budgetBytes,
                      int frames, int adjustedFrames, List<Long> trialsNs, long medianNs,
-                     Long processPeakRssBytes, String pngSha256) {}
+                     Long processPeakRssBytes, String pngSha256, boolean vectorBlend,
+                     RawCost warmupCost, List<RawCost> trialCosts) {}
+
+    /** Process-wide counters include the worker threads that terminate during the merge. */
+    record RawCost(Long cpuNs, Long allocatedBytes) {
+        static RawCost current() {
+            long cpu = ManagementFactory.getOperatingSystemMXBean() instanceof com.sun.management.OperatingSystemMXBean os
+                    ? os.getProcessCpuTime() : -1;
+            long bytes = ManagementFactory.getThreadMXBean() instanceof com.sun.management.ThreadMXBean threads
+                    && threads.isThreadAllocatedMemorySupported() && threads.isThreadAllocatedMemoryEnabled()
+                    ? threads.getTotalThreadAllocatedBytes() : -1;
+            return new RawCost(cpu < 0 ? null : cpu, bytes < 0 ? null : bytes);
+        }
+
+        RawCost since(RawCost start) {
+            return new RawCost(delta(cpuNs, start.cpuNs), delta(allocatedBytes, start.allocatedBytes));
+        }
+
+        private static Long delta(Long end, Long start) {
+            return start == null || end == null || end < start ? null : end - start;
+        }
+    }
 
     /** Replay whole files in plan order. Verify the originals once, before the warmup. */
     static Path fullRaw(Path source) throws Exception {
@@ -88,13 +110,16 @@ final class FocusBenchmark {
         var budget = new RawDecodeBudget(0, 0);
         var processor = new StackFileProcessor(budget);
         var times = new ArrayList<Long>();
+        var costs = new ArrayList<RawCost>();
         var digest = MessageDigest.getInstance("SHA-256");
         String expected = null;
         int adjusted = 0;
         for (int pass = 0; pass <= plan.trials(); pass++) {
+            var before = RawCost.current();
             long start = System.nanoTime();
             var result = processor.merge(originals, FocusFusion.ADAPTIVE);
             long elapsed = System.nanoTime() - start;
+            costs.add(RawCost.current().since(before));
             require(result.source() == StackFileProcessor.Source.RAW && result.frameCount() == originals.size(),
                     "A frame was skipped or developed from a preview");
             String hash = HexFormat.of().formatHex(digest.digest(result.png()));
@@ -108,7 +133,8 @@ final class FocusBenchmark {
         }
         var report = new RawReport(FocusStudy.hash(source), Runtime.version().toString(), budget.capacityWorkers(),
                 Runtime.getRuntime().maxMemory(), budget.capacityBytes(), originals.size(), adjusted,
-                times, median(times), rss(), expected);
+                times, median(times), rss(), expected, FocusGradients.INSTANCE.blend() != null,
+                costs.getFirst(), costs.subList(1, costs.size()));
         Path output = Files.createTempDirectory(source.getParent(), "full-raw-");
         FocusPilot.write(output.resolve("report.json"), report);
         return output;

@@ -13,6 +13,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -219,6 +221,50 @@ class AdaptiveFocusFusionTest {
                 assertArrayEquals(pixels(reference.image()), pixels(parallel.image()));
             }
         }
+    }
+
+    @Test
+    void fullWindowsEdgesAndDistantPeaksMatchScalarAccumulationExactly() {
+        var random = new Random(498);
+        for (int w : new int[]{9, 17, 18, 25, 26, 43, 139}) {
+            int h = 131;
+            var first = target(w, h, 1, 0, 0);
+            var expected = new AdaptiveFocusFusion(first, Runnable::run, 1, new FocusGradients());
+            var actual = new AdaptiveFocusFusion(first, Runnable::run, 3);
+            var flat = image(w, h, (x, y) -> grey(100));
+            for (var frame : new BufferedImage[]{first, target(w, h, 1.03, 1.1, -2.4), flat, flat,
+                    image(w, h, (x, y) -> random.nextInt()), flat, flat, flat, first,
+                    image(w, h, (x, y) -> grey(x % 2 == 0 ? 255 : 0))}) {
+                expected.add(frame);
+                actual.add(frame);
+                assertArrayEquals(expected.peak, actual.peak);
+                assertArrayEquals(expected.peakAge, actual.peakAge);
+                assertArrayEquals(expected.weights, actual.weights);
+                assertArrayEquals(expected.red, actual.red);
+                assertArrayEquals(expected.green, actual.green);
+                assertArrayEquals(expected.blue, actual.blue);
+            }
+            assertArrayEquals(pixels(expected.image()), pixels(actual.image()));
+        }
+    }
+
+    @Test
+    void finishOnlyOverwritesAnOwnedDenseRgbDestination() {
+        var first = target(43, 29, 1, 0, 0);
+        var fusion = FocusFusion.ADAPTIVE.accumulator(first);
+        fusion.add(first);
+        var parent = image(50, 37, (x, y) -> grey(13));
+        var view = parent.getSubimage(2, 4, 43, 29);
+        var before = pixels(parent);
+        assertNotSame(view, fusion.finish(view));
+        assertArrayEquals(before, pixels(parent));
+        var bgr = new BufferedImage(43, 29, BufferedImage.TYPE_3BYTE_BGR);
+        assertNotSame(bgr, fusion.finish(bgr));
+        var transposed = image(29, 43, (x, y) -> 0);
+        assertNotSame(transposed, fusion.finish(transposed));
+        var destination = image(43, 29, (x, y) -> 0);
+        assertSame(destination, fusion.finish(destination));
+        assertArrayEquals(pixels(first), pixels(destination));
     }
 
     private static BufferedImage target(int width, int height, double scale, double dx, double dy) {

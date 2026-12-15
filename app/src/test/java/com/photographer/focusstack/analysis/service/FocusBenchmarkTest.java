@@ -35,6 +35,13 @@ class FocusBenchmarkTest {
         var report = FocusPilot.read(output.resolve("report.json"), FocusBenchmark.RawReport.class);
         assertEquals(2, report.frames());
         assertEquals(3, report.trialsNs().size());
+        assertNotNull(report.warmupCost());
+        assertEquals(3, report.trialCosts().size());
+        assertEquals(FocusGradients.INSTANCE.blend() != null, report.vectorBlend());
+        for (var cost : report.trialCosts()) {
+            assertTrue(cost.cpuNs() == null || cost.cpuNs() >= 0);
+            assertTrue(cost.allocatedBytes() == null || cost.allocatedBytes() >= 0);
+        }
         assertEquals(report.trialsNs().stream().sorted().toList().get(1), report.medianNs());
         assertEquals(FocusStudy.hash(plan), report.planSha256());
         assertTrue(report.pngSha256().matches("[0-9a-f]{64}"));

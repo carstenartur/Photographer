@@ -1,0 +1,6 @@
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
+@@ -134,0 +135,3 @@
++        if (available < 16 && data.length - nextByte >= Long.BYTES) {
++            refill();
++        }

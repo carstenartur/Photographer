@@ -1,0 +1,27 @@
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
+@@ -163,0 +164,16 @@
++    }
++
++    // A terminating zero is immediately followed by the run remainder.
++    int readRunStep(int k) throws IOException {
++        if (buffer < 0) {
++            buffer <<= 1;
++            available--;
++            return -1;
++        }
++        if (available > k) {
++            int value = (int) (buffer >>> (63 - k));
++            buffer <<= k + 1;
++            available -= k + 1;
++            return value;
++        }
++        return readBit() == 0 ? readBits(k) : -1;
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxEntropyState.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxEntropyState.java
+@@ -50,2 +50,3 @@
+-            if (bits.readBit() == 0) {
+-                copies += bits.readBits(remainderBits);
++            int step = bits.readRunStep(remainderBits);
++            if (step >= 0) {
++                copies += step;

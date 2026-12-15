@@ -18,19 +18,29 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     // has mean 2 * (1 - 2/pi) variances. Four supported gradients give about 2.91.
     // Add this much baseline evidence to avoid choosing a single noisy exposure.
     private static final float NOISE_RESPONSE = (float) (8 * (1 - 2 / Math.PI));
-    private static final float BASE_WEIGHT = responseWeight(NOISE_RESPONSE) - responseWeight(0);
-    private static final float STRONG_RESPONSE = 64;
-    private static final int PEAK_NEIGHBOURS = 2;
+    static final float RESPONSE_SCALE = 64 * (2.25f + NOISE_RESPONSE);
+    static final float BASE_WEIGHT = responseWeight(NOISE_RESPONSE) - responseWeight(0);
+    static final float STRONG_RESPONSE = 64;
+    static final int PEAK_NEIGHBOURS = 2;
     private final int width, height;
     private final FocusRegistration registration;
     private int[] converted;
-    private final float[] red, green, blue, weights, peak;
-    private final byte[] peakAge;
+    // Shared with the optional vector kernel. Each task writes only its own rows.
+    final float[] red, green, blue, weights, peak;
+    final byte[] peakAge;
+    private final FocusGradients gradients;
+    private final FocusGradients.Blend vector;
     private final Band[] bands;
     private final Executor executor;
     private int globallyAdjusted, locallyAdjusted;
 
     AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount) {
+        this(first, executor, bandCount, FocusGradients.INSTANCE);
+    }
+
+    AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount, FocusGradients gradients) {
+        this.gradients = gradients;
+        vector = gradients.blend();
         this.executor = executor;
         width = first.getWidth();
         height = first.getHeight();
@@ -46,9 +56,10 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         Arrays.setAll(bands, i -> new Band());
     }
 
-    static int bandCount(int height, int workers) {
-        // Keep enough rows per worker to amortise the five-row overlap.
-        return Math.max(1, Math.min(height / 128, workers - workers / 3));
+    static int bandCount(int height, int workers, boolean fastRaw) {
+        // Vector blending leaves more of the RAW pipeline's work in the decoder.
+        int share = fastRaw ? workers / 2 : workers - workers / 3;
+        return Math.max(1, Math.min(height / 128, share));
     }
 
     static long workingBytes(int width, int height, int workers) {
@@ -56,7 +67,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         // and sparse registration (512 bytes of patches + 12 bytes of state per 64x64 tile).
         // Each band has colour rows, local cells, window history, columns and four gradient rows.
         int rows = (RADIUS + 2) + (RADIUS + 1) + WINDOW + 1 + 4;
-        return 28L * width * height + (long) rows * Integer.BYTES * width * bandCount(height, workers);
+        // Reserve the largest band count and the additional vector strength row.
+        return 28L * width * height + (long) (rows * Integer.BYTES + Float.BYTES) * width
+                * bandCount(height, workers, false);
     }
 
     @Override
@@ -85,6 +98,14 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     // Borrow a dense sRGB raster only for this add(). Subimages and other colour
     // models use a single conversion buffer regardless of the number of frames.
     private int[] packedInput(BufferedImage image) {
+        int[] samples = denseRgb(image);
+        if (samples != null) return samples;
+        if (converted == null) converted = new int[width * height];
+        return image.getRGB(0, 0, width, height, converted, 0, width);
+    }
+
+    private int[] denseRgb(BufferedImage image) {
+        if (image == null || image.getWidth() != width || image.getHeight() != height) return null;
         var raster = image.getRaster();
         if (image.getClass() == BufferedImage.class && image.getType() == BufferedImage.TYPE_INT_RGB
                 && image.getColorModel().getColorSpace().isCS_sRGB()
@@ -96,8 +117,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             int[] samples = data.getData();
             if (samples.length == width * height) return samples;
         }
-        if (converted == null) converted = new int[width * height];
-        return image.getRGB(0, 0, width, height, converted, 0, width);
+        return null;
     }
 
     @Override
@@ -156,7 +176,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         // At most 4 * 255^2 before scaling. The eighth power leaves room for
         // thousands of weighted 8-bit values in a float. Scaling the noise response
         // to a power of two also makes equal-weight sums exact on flat frames.
-        float v = (2.25f + strength) / (64 * (2.25f + NOISE_RESPONSE));
+        float v = (2.25f + strength) / RESPONSE_SCALE;
         float squared = v * v;
         float fourth = squared * squared;
         return fourth * fourth;
@@ -164,8 +184,16 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
 
     @Override
     public BufferedImage image() {
-        var image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
-        int[] result = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        return finish(null);
+    }
+
+    @Override
+    public BufferedImage finish(BufferedImage image) {
+        int[] result = denseRgb(image);
+        if (result == null) {
+            image = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);
+            result = ((DataBufferInt) image.getRaster().getDataBuffer()).getData();
+        }
         for (int i = 0; i < result.length; i++) {
             result[i] = Math.round(red[i] / weights[i]) << 16 | Math.round(green[i] / weights[i]) << 8
                     | Math.round(blue[i] / weights[i]);
@@ -182,6 +210,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         private final int[] columns = new int[width];
         private final int[] horizontal = new int[width], wideHorizontal = new int[width];
         private final int[] nextWide = new int[width], verticalWide = new int[width];
+        private final float[] strengths = vector == null ? null : new float[width];
 
         void process(int band, FocusRegistration.Mapping map, float noise, int[] input) {
             int left = 0, right = width - 1, top = 0, bottom = height - 1;
@@ -205,7 +234,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             load(input, map, begin, left, right);
             if (begin < bottom) {
                 load(input, map, begin + 1, left, right);
-                FocusGradients.INSTANCE.horizontal(colors[begin % colors.length], horizontal, wideHorizontal, left, right);
+                gradients.horizontal(colors[begin % colors.length], horizontal, wideHorizontal, left, right);
             }
             for (int row = begin; row < to + RADIUS - 1; row++) {
                 int[] expired = history[row % WINDOW];
@@ -247,9 +276,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             int[] a = colors[y % colors.length], b = colors[(y + 1) % colors.length];
             // Only the bottom row is new. Keep its horizontal contrasts for the next pair.
             // Reuse the two expired score rows as scratch until their last read below.
-            FocusGradients.INSTANCE.horizontal(b, local, nextWide, left, right);
-            FocusGradients.INSTANCE.fill(a, b, row, left, right + 1, 0, 0);
-            FocusGradients.INSTANCE.fill(before, after, verticalWide, left, right + 1, 0, 0);
+            gradients.horizontal(b, local, nextWide, left, right);
+            gradients.fill(a, b, row, left, right + 1, 0, 0);
+            gradients.fill(before, after, verticalWide, left, right + 1, 0, 0);
             for (int x = left; x < right; x++) {
                 int dx = Math.min(horizontal[x], local[x]);
                 int wx = Math.min(wideHorizontal[x], nextWide[x]);
@@ -273,25 +302,38 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             float variance = Math.max(1 + 0.25f * noise, noise);
             int sum = 0;
             for (int i = left; i < Math.min(left + RADIUS, right); i++) sum += columns[i];
-            for (int x = left, p = y * width + left; x <= right; x++, p++) {
-                float strength = 0;
-                if (rows > 0 && right > left) {
-                    int l = Math.max(left, x - 1), r = Math.min(x, right - 1);
-                    int cols = Math.min(x + RADIUS, right) - Math.max(x - RADIUS, left);
-                    float wide = (float) sum / (rows * cols);
-                    // The two weaker cells of the central 2x2 reject an edge supported
-                    // only on the far side of the pixel. Normalise both windows by area.
-                    int a = above[l], b = above[r], c = below[l], d = below[r];
-                    float local = 0.5f * Math.min(Math.min(a + b, c + d), Math.min(a, b) + Math.min(c, d));
-                    float activity = local / (local + 64 + 8 * noise);
-                    // Limit bleed from the stronger side but retain a proportional
-                    // response between the transitions of a broad stripe.
-                    float limited = Math.min(wide, 4 * local + Math.max(64, wide / 128));
-                    strength = (limited + activity * (local - limited)) / variance;
+            // Only complete windows have a common area. Keep clipped edges and tails scalar.
+            int first = left + RADIUS;
+            int interior = Math.max(0, right - left + 1 - WINDOW);
+            int count = vector == null || rows == 0 ? 0 : interior / vector.lanes() * vector.lanes();
+            int end = first + count;
+            for (int x = left; x <= right; x++) {
+                if (x >= first && x < end) {
+                    strengths[x] = sum;
+                } else {
+                    float strength = 0;
+                    if (rows > 0 && right > left) {
+                        int l = Math.max(left, x - 1), r = Math.min(x, right - 1);
+                        int cols = Math.min(x + RADIUS, right) - Math.max(x - RADIUS, left);
+                        float wide = (float) sum / (rows * cols);
+                        // The two weaker cells of the central 2x2 reject an edge supported
+                        // only on the far side of the pixel. Normalise both windows by area.
+                        int a = above[l], b = above[r], c = below[l], d = below[r];
+                        float local = 0.5f * Math.min(Math.min(a + b, c + d), Math.min(a, b) + Math.min(c, d));
+                        float activity = local / (local + 64 + 8 * noise);
+                        // Limit bleed from the stronger side but retain a proportional
+                        // response between the transitions of a broad stripe.
+                        float limited = Math.min(wide, 4 * local + Math.max(64, wide / 128));
+                        strength = (limited + activity * (local - limited)) / variance;
+                    }
+                    accumulate(y * width + x, rgb[x], strength);
                 }
-                accumulate(p, rgb[x], strength);
-                if (x >= left + RADIUS) sum -= columns[x - RADIUS];
+                if (x >= first) sum -= columns[x - RADIUS];
                 if (x + RADIUS < right) sum += columns[x + RADIUS];
+            }
+            if (count > 0) {
+                vector.strength(first, end, above, below, strengths, rows * WINDOW, noise, variance);
+                vector.accumulate(first, end, y * width, rgb, strengths, AdaptiveFocusFusion.this);
             }
         }
     }

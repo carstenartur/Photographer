@@ -109,6 +109,23 @@ At 3 GiB the median decreased by 18.1% and peak resident memory by 37.3%. Runnin
 
 Every run adjusted ten frames and produced the same PNG with SHA-256 `97b155b14d386cfead34f87c345ed3f627935abcb00cca4cc5b7526e2f457caf`.
 
+#### Vector weights and colour accumulation
+
+This comparison starts at [8925848](https://github.com/carstenartur/Photographer/commit/8925848923fd18738b015f047843468d59e78026), which already vectorises colour gradients and reuses RAW decode buffers. Remeasure the baseline in each session. Host load changes the absolute times between panels.
+
+The 65-frame replay ran on Linux with nine available processors on an AMD EPYC 9V74, OpenJDK 25.0.5 and the vector module. Each row used a fresh JVM, one warmup and three measured merges. Both sides used the Java 25 codec and processing classes. Wall time, process CPU time and cumulative Java allocations per merge are medians. RSS is the high-water mark over the whole process including warmup.
+
+| Heap | Adaptive fusion | Wall time (range) | CPU time | Allocated per merge | Peak RSS |
+|---|---|---:|---:|---:|---:|
+| 3 GiB | Baseline | 13.52 s (13.04–13.56) | 64.05 s | 893 MiB | 2,008 MiB |
+| 3 GiB | Vector blend | 10.94 s (10.80–11.03) | 54.98 s | 917 MiB | 1,810 MiB |
+| 1 GiB | Baseline | 13.32 s (12.48–13.46) | 65.53 s | 893 MiB | 1,178 MiB |
+| 1 GiB | Vector blend | 10.54 s (10.17–12.08) | 50.92 s | 737 MiB | 1,156 MiB |
+
+Median wall time fell by 19.1% and 20.9% respectively. All 16 merges used all 65 RAW files, adjusted ten frames and matched the PNG digest above. On this host the vector blend used four fusion bands. The 1 GiB processing budget allowed six concurrent single-worker decoders. With a 768 MiB budget it used three decoders with two workers each. The last eligible decoder buffer becomes the output raster after fusion.
+
+Extra concurrent decodes cost memory. At 3 GiB the warm merge allocated 24 MiB more despite the lower peak RSS. The first merge in each fork allocated more with the vector blend, from 1,673 to 2,395 MiB at 3 GiB and from 1,824 to 2,008 MiB at 1 GiB. Allocation totals include transient objects that the collector can reclaim during a merge. This is a single scene on one host. The timings do not establish that reducing the heap speeds up other workloads.
+
 #### Replay a full RAW stack
 
 Use the verified `r5-65.json` plan from the [Canon experiment](#reproduce-the-canon-experiment) with the cache path from the download step. Run each configuration in a fresh JVM. This phase processes complete CR3 files in plan order and ignores the crop, region labels and manual registration parameters.
@@ -121,6 +138,8 @@ JDK_JAVA_OPTIONS=--add-modules=jdk.incubator.vector \
 ```
 
 For a smaller heap use `-Dfocus.heap=1g`. Omit the module option to test the scalar path. The replay verifies every file digest before warmup, rejects skipped frames and preview fallback, and checks that every pass reproduces the warmup PNG digest and adjustment count. Each run creates a new `full-raw-*/report.json` beside the plan. The median covers only the timed merges, including PNG encoding. On Linux, `processPeakRssBytes` is the high-water mark of the entire fork including warmup, heap, native buffers and thread stacks. On systems without that counter the value is null.
+
+`vectorBlend` records whether the vector kernel is available for complete windows. `warmupCost` and each entry in `trialCosts` give process CPU nanoseconds and total Java bytes allocated across threads. Unavailable counters are null. Compare allocations separately from live heap and process RSS.
 
 ### Input contract
 
