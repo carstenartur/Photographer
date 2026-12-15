@@ -36,6 +36,8 @@ RG4 verifies complete lossless native Bayer reconstruction for the measured 14-b
 RG6 adds the one-tile V1 crop, selected-track version routing and a wider
 V1 camera panel. RG7 verifies the measured adaptive V2 profile.
 
+The [optical and detail replay study](../../cr3-results/2026-12-15-balanced-import/README.md) records PERF12 and PERF13. The scheduler reduced the optical stage cost in paired tests. The packaged CRX prefix experiment was inconclusive, so the existing detail decoder remains in use.
+
 The [windowed import comparison](../../cr3-results/2026-12-15-windowed-import/README.md) records PERF7 through PERF11. It includes the costs of full-frame and sampled RGB16 imports, a direct comparison with LibRaw 0.22.3 and the memory limit for a 65-frame RAW merge.
 
 The [profiled import comparison](../../cr3-results/2026-12-15-profiled-import/README.md) measures RGB16 and Bayer imports against LibRaw 0.22.3, checks all 999 native R5 Mark II mosaics and records the decisions for PERF3 through PERF6.

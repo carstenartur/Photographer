@@ -58,6 +58,12 @@ The parser reads the contiguous twelve-byte directory descriptors together, up t
 
 `CrxLossyDecoder` validates the measured V1 one- and two-tile, three-level layouts. Each tile plane starts with the signed approximation band `LL3`, followed by `X`, `Y` and `XY` details from coarsest to finest. An entropy window excludes the band's declared terminal padding. The approximation reuses the lossless predictor with a signed 21-bit coefficient range. `CrxWaveletDetail` decodes its own adaptive Rice and run state, using quantized coefficients for context. It multiplies each signed detail coefficient by the inverse quantization factor before synthesis. [C-RAW profile and band windows](format.md#profile-and-band-windows) · [Approximation and detail entropy](format.md#approximation-band-and-detail-entropy) · [Inverse quantization](format.md#inverse-quantization)
 
+For a buffered detail symbol, the next Rice width depends on the first six bits
+after the optional run guard. The decoder selects these bits using a
+shift and a mask. The symbol length includes the guard. The lookup does not
+consume additional bits.
+[Detail replay and full-import checks](../cr3-results/2026-12-15-balanced-import/README.md)
+
 `CrxWaveletTile` reads the physical band rows, including tile-boundary support columns. It synthesizes each level horizontally and then vertically using integer 5/3 lifting. A tile uses its stored support at the shared horizontal seam. At an outer edge, the lift repeats the nearest available value when a neighboring detail or even sample is missing. Some stored low-X detail rows are wider than the synthesis support, so the entropy reader still consumes the surplus columns. Intermediate coefficients stay signed. After the final lift, `CrxLossyDecoder` clamps the recovered samples to `0..16383` and emits the same Bayer row layout as the lossless path. The result represents the sensor mosaic reconstructed from the quantized capture. [Physical band dimensions and tile boundaries](format.md#physical-band-dimensions-and-tile-boundaries) · [Inverse integer 5/3 lifting](format.md#inverse-integer-53-lifting)
 
 The V2 single-tile profile adds an adaptive quantization map. Four plane readers
@@ -108,7 +114,11 @@ RGB8 and linear RGB retain full-field correction before selection.
 Camera tone runs after selection.
 
 For full, dense sRGB16 images with even dimensions of at least 32 × 32, the
-decoder processes mirrored strips from the edges inward. It delays overwriting
+decoder processes mirrored strips from the edges inward. Within each 112-row
+strip, workers take up to four 28 × 28 blocks at a time. Each worker renders the
+three reflections of each block as well. If a patch misses an interpolation tap,
+that worker reprocesses all four positions. Workers join before the decoder
+commits any rows from the strip. It delays overwriting
 rows until subsequent patches cannot read them. The heap estimate includes
 the displacement margin and the actual strip storage. With large displacements
 the scratch space can reach a full plane.

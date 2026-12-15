@@ -57,6 +57,10 @@ Geometric alignment was checked separately on 512-pixel-wide images using the sa
 
 ## Import cost
 
+### Optical scheduling, 15 December 2026
+
+The [strip scheduling comparison](../cr3-results/2026-12-15-balanced-import/README.md) covers [PR #510](https://github.com/carstenartur/Photographer/pull/510). On three captures with lens profiles, full RGB16 imports took **3–15% less time** with [PR #510](https://github.com/carstenartur/Photographer/pull/510) than with [PR #507](https://github.com/carstenartur/Photographer/pull/507). Both RAWs improved in all three rounds. The C-RAW result varied by round. Peak memory stayed close to the previous Java reader. Java used more aggregate CPU time than LibRaw on these three inputs.
+
 ### Optical windows and sampling, 15 December 2026
 
 The [memory and timing comparison](../cr3-results/2026-12-15-windowed-import/README.md) covers [PR #507](https://github.com/carstenartur/Photographer/pull/507). Mirrored strips reduced peak process RSS by 36–54 MiB on the three profiled RGB16 examples. On the G5 X II and EOS R RAWs, selecting every fourth pixel along each axis reduced elapsed time by 49–62%. Under constrained heaps, full-resolution imports retained parallel execution. With a 768 MiB heap limit the Java control was faster for full-frame reads.

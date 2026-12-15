@@ -2,6 +2,10 @@
 
 CR3 pull-request performance checks compare the base and head revisions on the same host. Longitudinal `main` history remains useful for trends and component localisation, but it is not used as the causal pull-request baseline.
 
+## Optical scheduling and CRX detail rows on 2026-12-15
+
+The [complete import comparison](cr3-results/2026-12-15-balanced-import/README.md) times the full-plane, fixed-strip and dynamically scheduled readers alongside LibRaw 0.22.3. It includes a [paired stage probe](cr3-results/2026-12-15-balanced-import/README.md#reproduction), reverse-order measurements and separate results for complete Bayer reads.
+
 ## Optical windows, adaptive expansion and focus stacks on 2026-12-15
 
 The [windowed import measurements](cr3-results/2026-12-15-windowed-import/README.md) compare the packaged Java reader with `fc16df7` and LibRaw 0.22.3. They include individual process results, native mosaic and RGB16 byte comparisons, sampled output, full development with limited heap, isolated adaptive quantization and a 65-RAW merge.

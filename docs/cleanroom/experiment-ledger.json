@@ -592,6 +592,50 @@
       "productionDecision": "Keep compact storage with the original float precision, adjustment count and PNG digest.",
       "missingRunMetadataReason": "Local process measurements. The digest covers stack.tsv.",
       "status": "complete"
+    },
+    {
+      "id": "PERF12",
+      "title": "Balanced optical strips",
+      "issue": 509,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Claim batches of up to four mirrored blocks inside each existing strip.",
+      "fixedInputs": "G5 X Mark II RAW, wide and IQ3 ending 02, and EOS R low ISO, identified in the linked windowed-import fingerprints.tsv.",
+      "implementationScope": "Replay the same predeveloped images and screen single-change imports in both orders. Verify complete RGB16 PPM files against the control.",
+      "commit": "5d271d039d562ac74182fff331c0a2f98d5c3b4a",
+      "workflowRun": null,
+      "artifactDigest": "sha256:0f5cdd5856bfa7a92ec11895d79c6c3d0cdea5b50c916d3ce35fde5c0b650568",
+      "durableReport": "docs/cr3-results/2026-12-15-balanced-import/README.md",
+      "verdict": "SUPPORTED for the optical stage. All six initial paired stage comparisons and four packaged replays improved. Static partition alternatives, a packed transfer table and combined tap checks were not retained.",
+      "productionDecision": "Keep dynamic claims and the existing delayed writes. Reject static repartitioning, the packed transfer table and the extra grouped tap check.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers final-imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF13",
+      "title": "Aligned CRX detail prefix",
+      "issue": 509,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Move the optional run guard past the top bit of a copy before extracting the width prefix.",
+      "fixedInputs": "G5 X Mark II IQ3 ending 02 and EOS R5 Mark II frames 000, 499, 998, identified in the linked windowed-import fingerprints.tsv.",
+      "implementationScope": "Rotate full-row replay order. Compare all coefficients and end-of-row bit positions. Check 999 complete R5 II mosaics.",
+      "commit": "fa02bc0eb0056008b062ba273ddbb65995cb2fc2",
+      "workflowRun": null,
+      "artifactDigest": "sha256:04d469fe2441a76df5ca4c16d6602280ac582630b404727eb207dbfe27181c5f",
+      "durableReport": "docs/cr3-results/2026-12-15-balanced-import/README.md",
+      "verdict": "INCONCLUSIVE. The packaged trial failed to confirm a reliable detail-stage speedup. 11 of 24 R5 II comparisons (median change +0.9%).",
+      "productionDecision": "Keep the existing decoder and the new byte-boundary tests. Reject the aligned prefix, paired-symbol and short-code-table variants.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers paired-stages.tsv.",
+      "status": "complete"
     }
   ]
 }

@@ -5,6 +5,11 @@ the project's public ImageIO/decoder interfaces. The C probe is a standalone
 black-box client of the documented LibRaw C API. It adds no native dependency
 to Photographer or its Fiji importer.
 
+For an isolated comparison of two Java builds, use the
+[paired optical and detail probe](paired-stages/PairedStages.java).
+Its [build and run instructions](../../docs/cr3-results/2026-12-15-balanced-import/README.md#reproduction) specify
+the input modes and what each stopwatch includes.
+
 The [QA and performance evidence](../../docs/cr3/performance-2026-11-19/README.md)
 records input and tool hashes, complete output comparisons, measurement settings,
 and results. Keep the exact measured harness version when reproducing a recorded
