@@ -1,0 +1,84 @@
+# Comparing long focus stacks on disk
+
+Use the [optical pilot](focus-pilot.md) to review camera images blind and replay the actual HTTP service. Use this benchmark to compare focus measures, stepping and fusion methods on ordered files, including sequences longer than 48 frames. Both use Photographer's RAW development, coordinate mapping and colour merger. The benchmark never uploads a file or moves a lens. The [HTTP service](measurement-plans.md#focus-coverage) retains its existing limits.
+
+## Start with known answers
+
+From a checkout with Java 25 and Maven 3.9+, run
+
+```bash
+mvn -B -pl app -am -Pfocus-pilot -DskipTests -Dfocus.phase=benchmark-demo test
+```
+
+Open the printed directory. Each of `complete` and `incomplete` has an input plan, 65 generated frames and a fresh `comparison-*` directory. Start with `summary.csv` and `report.json`. Frame numbers below start at one. File indices and all index lists start at zero.
+
+The complete sweep contains three groups of bars, with peak contrasts at frames 11, 33 and 55. Each has three acceptable exposures by construction. The amplitudes are 120 at the centre, 96 one step away and at most 72 elsewhere. The reference requires at least 96. Integer noise of up to two grey levels is added with a fixed seed. A checkerboard beside each required detail appears in the first exposure. In the incomplete control the final group of bars never appears.
+
+| Method | First advice on complete sweep | Required details absent from the selected inputs | Advice on incomplete sweep |
+|---|---:|---:|---|
+| 64 px tiles | 1 | 3 | 1 |
+| 32 px tiles | 54 | 2 | None |
+| 16 px tiles | 53 | 3 | None |
+| Regional Laplacian, SML or Haar | 57 | 0 | None |
+| Tenengrad | None | No cover | None |
+| SML with adaptive steps | 30 sampled exposures | 0 | None |
+| SML every fourth position | 17 sampled exposures | 2 | None |
+| Half-size SML | 57 | 1 | 55 |
+| Quarter-size Tenengrad | 10 | 2 | 10 |
+
+All details are first available at frame 54. An on-time stop leaves the entire prefix available for fusion. A minimum cover computed later can discard two essential details even with the same tile rule. A centred Sobel derivative also vanishes inside the finest alternating one-pixel bars. Inspect contrasts and source coverage separately. Adaptive stepping can retain an acceptable source while missing the peak contrast.
+
+## Reproduce the Canon experiment
+
+The optional source is [Focus Stack Sample by jjjsood](https://huggingface.co/datasets/jjjsood/focus-stack-sample), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). It contains a single macro sweep with a Canon EOS R5 Mark II and RF 100 mm F2.8 L Macro. The helper fetches the original CR3 files at revision `0f8256edf2d2e3f1f1ea162f78a8bca36eb6915c`. Keep the cache outside Git. Retain the source attribution, licence and a description of processing when sharing derived images.
+
+```bash
+CACHE="$HOME/.cache/photographer/focus-r5"
+N=65
+python3 scripts/fetch_focus_stack.py "$CACHE" --count "$N"
+mvn -B -pl app -am -Pfocus-pilot -DskipTests \
+    -Dfocus.phase=benchmark "-Dfocus.dir=$CACHE/r5-$N.json" test
+```
+
+Python 3.11+ uses only the standard library. The helper verifies the pinned SHA-256 of the publisher's checksum list, then verifies each cached file. Interrupted runs reuse complete files. A temporary download replaces a corrupt entry only after verification. Use `--offline` to prohibit network access or `--workers 2` to reduce concurrency. Repeating the command preserves any edits to the existing plan. Maven does not initiate a dataset download.
+
+Use `N=999` and repeat both commands for all positions. Allow about 9 GB for the originals plus space for developed crops on each run. The default 65 positions sample the entire sweep, including both endpoints. A sample omits intermediate positions and cannot establish the earliest safe stop of the full sweep. Both plans describe **one subject**. Files from this sweep cannot supply independent calibration and test populations.
+
+### Exploratory Canon result
+
+On the evenly spaced 65-frame sample only quarter-size Tenengrad advised stopping. It advised after 36 samples and selected the middle file, `frame_499.CR3`, for the three adjacent regions. This method was added after examining noise in the first run. It fails the fine-line control above. The sample serves as development data. There is no independent optical verdict or projected capture saving.
+
+On a Java 25.0.5 Linux run with nine available processors and a 3 GiB heap limit, preparing the 65 crops took 13.2 s. The median full merge took 642 ms and the pyramid took 1,004 ms. The apparent 279 ms processing saving for the quarter-size selection includes the cost of analysing the cached crops. It says nothing about whether one frame retains the required detail. Use the same input hashes and a dedicated machine to compare performance.
+
+The median absolute diagonal response in the three regions was approximately 1.00, 1.00 and 0.93 across source frames. It rose to 5.01, 4.71 and 12.49 after the pixel-wise merge. The pyramid produced 2.79, 2.65 and 3.00. Inspect flat areas for amplified noise and textured areas for lost detail before preferring either merge.
+
+### Input contract
+
+Pass an absolute plan filename via `focus.dir` in benchmark mode. The helper uses a fixed 512 × 512 crop at (2420, 1100) and three 96 × 96 regions within that crop. These are exploratory sensor-coordinate measurements. The plan uses identity transforms and supplies no independent labels. Lens breathing, subject drift and camera motion can move the detail relative to a region. Verify registration before interpreting a peak as the location of a particular feature.
+
+For another sequence copy a generated input plan, give it a new `revision` and declare the following before looking at scores.
+
+- Use at least two unique files in acquisition order. Supply `file` relative to the plan or absolute, lowercase `sha256`, and `scale`, `dx`, `dy` per frame. Use CR3 throughout or supported raster files throughout. The [registration convention](focus-pilot.md#registration-and-limits) maps the first image into the current image. Anchor frame zero at (1, 0, 0).
+- Set `crop` in developed pixels, then `regions` relative to the crop. Each region needs at least 8 × 8 pixels. The quarter-size gradient needs at least 12 × 12 and otherwise returns zero. Limit the 16-pixel grid to 16,384 cells. Choose an odd `trials` count of at least three.
+- Set `labels` to null for exploratory runs. For a separately adjudicated series, use one row per region and one entry per exposure. Values are `SHARP`, `BLURRED` and `INDETERMINATE`. Preserve unresolved judgments. Use independent source review before running comparisons. Optionally supply one `targets` entry per region with relative light and dark rectangles as in the pilot.
+- The output contains local paths, crops and ratings. Keep it private. To rerun, use the original input directory or restore it alongside the saved plan. A shortened negative control requires a fresh plan and the corresponding label columns. A shorter sweep alone does not establish that a detail is missing.
+
+## Decisions and measurements
+
+The three tile baselines apply the production ImageJ Laplacian variance threshold of 0.3 to every tile intersecting a region. This is the same rule as the bounded service. A regression test compares both on identical short input. The local path streams frames and retains masks and numerical curves. It never resets accumulated coverage at frame 48.
+
+The other methods work on display luma strictly inside each region. They measure Laplacian standard deviation, mean absolute second differences along both axes (SML), root mean squared Sobel gradient (Tenengrad), or the average of two levels of Haar detail energy. Adaptive SML descends into the strongest quadrant when its mean exceeds 1.25 times the parent mean, with a minimum child size of 16 × 16. Preview experiments use 2 × 2 area means for SML and 4 × 4 means for Tenengrad. These simulate a lower resolution input. Real LiveView sharpening, frame latency and focus repeatability still require hardware measurements.
+
+For each curve the peak must rise above the lowest earlier score by at least 20% of that low and at least 0.25 score units. Two consecutive samples must then fall below 90% of the rise above that low. A higher peak resets the confirmation. Record the first point where every region qualifies. Later observations cannot revise advice. These thresholds are experimental and the score scales differ. The full-stack comparison instead accepts exposures at or above 90% of each final prominent rise and uses Regelsuche `MinimumCover` with 10,000 search nodes. `MINIMUM` certifies the rule only. `SEARCH_LIMIT` is an incumbent and `UNCOVERED` produces no subset.
+
+The fixed four-step and [adaptive](../app/src/main/java/com/photographer/focusstack/camera/strategy/AdaptiveStepStrategy.java) variants read SML scores at visited positions only. Adaptive steps use the regional mean and a base step of four. Both schedules include the final position. A skipped sharp frame cannot satisfy the reference. Advice is a count among the sampled positions. Projected exposure savings compare that count against every input, including skips. The full-sweep solver receives the sampled sequence after replay. Retrospective selection never earns capture savings.
+
+### Reading a comparison
+
+- `plan.json` and `report.json` record ordered inputs, hashes, software, development time, configured heap and Linux process peak resident bytes when available. The process peak includes RAW decoding and native memory. It cannot attribute memory to individual methods.
+- `curves.json` contains per-frame values in region order. `methods.json` records sampled indices, regional maxima, first advice, greedy and exact choices. A maximum alone need not qualify. `summary.csv` distinguishes advice count from the last original index visited. A blank saving is unknown. Unlabelled input remains indeterminate.
+- `frames/` holds the common developed PNGs. `full.png` is Photographer's streaming colour merger. `pyramid.png` merges three Laplacian bands by strongest absolute luminance coefficient and averages the coarse base. Each distinct prefix or subset maps to a PNG through `outputs`. Identical frame lists share a measurement.
+- `missingDetails` lists only regions with exclusively blurred selected inputs. `uncertainDetails` records unknown coverage. Check signed line contrast, regional mean absolute luma differences from the full merge, and the median absolute diagonal response of disjoint 2 × 2 blocks against `source-diagonal.json`. Texture and noise both influence the latter. Inspect the PNGs for halos, seams and double edges. A small difference from the full merge cannot prove optical fidelity.
+- Development, registration, hash verification and writing the shared crop cache are timed once. After a warmup, analysis includes reading the cached PNGs, scoring and solving. Simulated sampling is charged for all scores computed offline. Merge trials rotate order and include PNG reads, fusion and encoding. The selected total is the median of paired analysis and selected merge durations. Processing saving subtracts that total from the full merge median. Negative values mean slower processing. This compares work on cached crops and excludes capture, download, RAW preparation and final writes. Use the optical pilot for end-to-end trials with repeated RAW development.
+
+Related methods include [Choi et al. on adaptive image selection](https://cs.uwaterloo.ca/~vanbeek/Publications/focusStacking.pdf) and the [review of shape-from-focus operators](https://doi.org/10.1007/s11831-026-10547-1). The thresholds and synthetic fixtures here are local experiments.
