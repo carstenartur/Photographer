@@ -14,6 +14,10 @@ The [entropy replay after adaptive fusion](cr3-results/2026-12-15-entropy-replay
 
 The [RGB16 series measurements](cr3/rgb16-destination-performance.md) compare ordinary supplied destinations, caller-authorized workspace reuse, and full-resolution portrait and landscape imports on the public ImageIO API. They also record the file-read counts for metadata parsing.
 
+## Whole-row detail decoding
+
+The [detail-row comparison](cr3-results/2026-12-15-detail-rows/README.md) isolates the CRX row reader, checks every coefficient and bit position, and compares the same change through ImageIO and a complete focus stack.
+
 ## RGB16 rotation, source subsampling and metadata reads
 
 The [RGB16 import study](cr3/rgb16-import-2026-11-24.md) compares compact portrait rotation, coarse source subsampling, and a series of six distinct ordinary `ImageIO.read(File)` calls. It records full-output equivalence, memory use, wall time and the number of file reads attributable to TIFF metadata changes.

@@ -347,6 +347,27 @@
       "status": "complete"
     },
     {
+      "id": "PERF2",
+      "title": "Whole-row C-RAW detail decoding",
+      "issue": 500,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-014",
+        "SRC-022"
+      ],
+      "oneChangedVariable": "Hold the detail bit reservoir locally across ordinary coefficients, including the above-right correction in the width transition.",
+      "fixedInputs": "Three R5 Mark II frames and a G5 X Mark II C-RAW original in fingerprints.tsv. Replay the pinned 65-frame macro stack for the complete application comparison.",
+      "implementationScope": "Isolated Java class overlay on 8925848. The focus replay uses the same application at 0e4cfb6 for both arms.",
+      "commit": "5ce7a149676a6194e0a7d035e53a9b68873edf7e",
+      "workflowRun": null,
+      "artifactDigest": "sha256:2825adeb777ca3e6675625ef83e48b731e52f678c6793bfe82c0d9f0157c7d73",
+      "durableReport": "docs/cr3-results/2026-12-15-detail-rows/README.md",
+      "verdict": "SUPPORTED: all 95,252 row results and bit positions agree. Sensor and RGB16 medians improve on both cameras in both orders.",
+      "productionDecision": "Promote the row reader separately. Keep the existing run, escape and bounded tail handling.",
+      "missingRunMetadataReason": "Local JVM comparisons with forward and reverse process order. The digest covers measurements.tsv.",
+      "status": "complete"
+    },
+    {
       "id": "RG8",
       "title": "Selection of recorded RAW track and sample extents",
       "issue": 476,

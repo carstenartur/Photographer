@@ -702,6 +702,24 @@
       "rationale": "Summarizes the independent observations of adaptive maps, black-box reference byte comparisons and full ImageIO sensor verification."
     },
     {
+      "id": "PERF2-detail-rows",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-codec",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/detail-rows/DetailRows.java",
+        "canon-cr3-benchmark/src/main/java/com/photographer/focusstack/cr3/benchmark/Cr3ImportProbe.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-detail-rows/README.md",
+        "docs/cr3-results/2026-12-15-detail-rows/fingerprints.tsv",
+        "docs/cr3-results/2026-12-15-detail-rows/measurements.tsv"
+      ],
+      "ledgerExperiment": "PERF2",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Reviewed comparison of independent row, sensor, RGB16 and fusion replays. Fingerprints are stable and timings depend on the host."
+    },
+    {
       "id": "RG8-raw-sample-selection",
       "classification": "historical-manual",
       "ownerModule": "canon-cr3-core",
