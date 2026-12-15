@@ -841,7 +841,7 @@ th {
 .status-item {
   white-space: nowrap;
 }
-@media (max-width: 800px) {
+@media (max-width: 1200px) {
   .navbar {
     height: auto;
     padding: 0.5rem 1rem;
@@ -849,13 +849,19 @@ th {
     align-items: flex-start;
   }
 
-  .navbar-links, .status-bar {
+  .navbar-links {
     flex-wrap: wrap;
     gap: 0.25rem 0.8rem;
   }
 
   .navbar-links {
     margin: 0.25rem 0 0;
+  }
+}
+@media (max-width: 800px) {
+  .status-bar {
+    flex-wrap: wrap;
+    gap: 0.25rem 0.8rem;
   }
 
   .main-content {
