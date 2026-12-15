@@ -21,13 +21,31 @@ Start the application with the [quick start](quickstart.md). Open its web addres
 
 ## Merge a focus stack
 
-In **Gallery**, choose **Focus fusion** and select **Merge Stack** on a completed job.
+In **Gallery**, choose **Focus fusion** for a completed job with 2–100 frames. This choice affects the merged PNG. It leaves the original files, capture settings and stop advice unchanged.
 
-- **Pixel · classic** is the default. It takes each pixel from the frame with the strongest local response.
-- **Regional · reduce noise** gives more weight to frames with edges supported by neighbouring pixels. Try it if smooth areas look grainy. Use aligned frames with consistent exposure. Subject motion and changes in magnification can cause double edges. This mode assumes that the frames are already aligned.
-- **Adaptive · align and blend** is experimental. Use it for a stationary subject when changing focus slightly shifts or magnifies the image. Keep the exposures in capture order. The first readable frame fixes the canvas. When global alignment fails, the app looks for small areas that match their first clear appearance in the sweep. The gallery reports how many frames changed and how many of those received local corrections only. A single small correction counts once. Zero can mean that the stack was already aligned or that no reliable match was found. Compare fine lines, colour edges and objects at different distances. Rotation, local movement or parallax can still cause double edges.
+| Method | When to use it | What to check |
+|---|---|---|
+| **Pixel · classic** (default) | Start here for a quick comparison. Each pixel comes from the frame with the strongest local response. | Look for grain in smooth areas. |
+| **Regional · reduce noise** | Use when frames line up and exposure is consistent. Nearby edges guide the blend. | Check fine lines and edges where the subject meets the background. |
+| **Adaptive · align and blend** (experimental) | Use for a stationary subject when changing focus slightly shifts or magnifies the image. Keep the frames in capture order. | Check for double edges from movement, rotation or parallax. |
 
-Check whether the gallery reports RAW development or embedded previews. Drag the divider over fine lines and the background before downloading the PNG. Changing methods clears the displayed result. Select **Merge Stack** again to see the other version. Regional and adaptive downloads end in `-regional.png` and `-adaptive.png` respectively. All methods preserve the original frames.
+![Focus fusion selector in the Gallery with Adaptive · align and blend selected](screenshots/focus-fusion.png)
+
+1. Select **Merge Stack** on the job. For RAW files, check whether the gallery reports RAW development or embedded previews. If some captures were unavailable, look for the number of frames used.
+2. In **Before / After**, drag the divider. The left side shows the first capture and the right side shows the merge. Move the divider across the same feature and check both fine detail and smooth areas.
+3. Choose **Download Merged PNG** to keep the result. Changing methods clears the displayed comparison. Select **Merge Stack** again to try another method. Regional and adaptive filenames end in `-regional.png` and `-adaptive.png`.
+
+![Before / After with a blurred first capture on the left, visible surface detail in the merged image on the right, and the Download Merged PNG button below](screenshots/focus-comparison.png)
+
+### Reading the alignment count
+
+The first readable frame fixes the canvas. In this 65-frame example, Adaptive adjusted 10 of the 64 later frames. All 10 received local corrections only, so no frame was transformed as a whole. A frame counts once even if several areas changed. Subtract the local count from the total to find how many frames were transformed as a whole.
+
+When the entire frame cannot be aligned, Adaptive can match small areas to the first frame in which each has enough detail. Zero adjustments can mean that the stack was already aligned or that there was too little shared detail. The count alone cannot tell you whether the result is sharp.
+
+The screenshots show a test job populated with the [65-frame Canon sample](focus-benchmark.md#reproduce-the-canon-experiment). The two-frame mock job above uses a synthetic pattern. The camera images in the comparison are derived from [Focus Stack Sample by jjjsood](https://huggingface.co/datasets/jjjsood/focus-stack-sample/tree/0f8256edf2d2e3f1f1ea162f78a8bca36eb6915c) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Photographer displays the first preview alongside the developed, aligned and fused RAW frames.
+
+[Canon measurements](focus-benchmark.md#adaptive-fusion-on-the-canon-sweep) · [Fusion parameters and response headers](api.md#analysis)
 
 ## Photograph birds at a fixed location
 
