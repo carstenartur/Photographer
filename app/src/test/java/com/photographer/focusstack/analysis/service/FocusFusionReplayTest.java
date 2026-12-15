@@ -35,7 +35,7 @@ class FocusFusionReplayTest {
 
         Path output = Files.createTempDirectory(Files.createDirectories(Path.of("target")), "fusion-");
         var outputs = new EnumMap<FocusFusion, String>(FocusFusion.class);
-        var order = List.of(FocusFusion.PIXEL, FocusFusion.REGIONAL);
+        var order = List.of(FocusFusion.values());
         var results = new StringBuilder("trial,method,nanoseconds,sha256\n");
         for (int trial = 0; trial <= 3; trial++) {
             for (var method : trial % 2 == 0 ? order : order.reversed()) {

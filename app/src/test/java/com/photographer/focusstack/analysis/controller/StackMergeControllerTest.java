@@ -10,6 +10,8 @@ import com.photographer.focusstack.common.model.JobStatus;
 import com.photographer.focusstack.common.model.StackingJob;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -68,26 +70,37 @@ class StackMergeControllerTest {
         mvc.perform(get(cached).param("fusion", "REGIONAL"))
                 .andExpect(header().string("X-Photographer-Stack-Fusion", "REGIONAL"))
                 .andExpect(content().bytes(regional));
+        mvc.perform(get(cached).param("fusion", "ADAPTIVE")).andExpect(status().isNotFound());
+        mvc.perform(post(ApiPaths.V1 + "/analysis/merge-stored-stack/job").param("fusion", "ADAPTIVE"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Photographer-Stack-Fusion", "ADAPTIVE"))
+                .andExpect(header().string("X-Photographer-Stack-Adjusted", "0"))
+                .andExpect(content().bytes(regional));
+        mvc.perform(get(cached).param("fusion", "ADAPTIVE"))
+                .andExpect(header().string("X-Photographer-Stack-Fusion", "ADAPTIVE"))
+                .andExpect(header().string("X-Photographer-Stack-Adjusted", "0"))
+                .andExpect(content().bytes(regional));
         mvc.perform(get(cached).param("fusion", "UNKNOWN")).andExpect(status().isBadRequest());
     }
 
-    @Test
-    void regionalUploadMergesColourAndCachesOnlyTheRequestedMethod() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"REGIONAL", "ADAPTIVE"})
+    void fileUploadMergesColourAndCachesOnlyTheRequestedMethod(String method) throws Exception {
         var files = new StackFileProcessor(new RawDecodeBudget(1, 64L << 20));
         var mvc = MockMvcBuilders.standaloneSetup(new StackMergeController(new ImageJStackMerger(), files,
                 mock(StackingJobService.class), new FrameDataStore(directory.toString(), 4096))).build();
         var output = mvc.perform(multipart(ApiPaths.V1 + "/analysis/merge-stack")
                         .file(new MockMultipartFile("frames", solid(0x400020)))
                         .file(new MockMultipartFile("frames", solid(0x004060)))
-                        .param("fusion", "REGIONAL").param("jobId", "upload"))
+                        .param("fusion", method).param("jobId", "upload"))
                 .andExpect(status().isOk())
-                .andExpect(header().string("X-Photographer-Stack-Fusion", "REGIONAL"))
+                .andExpect(header().string("X-Photographer-Stack-Fusion", method))
                 .andExpect(header().string("X-Photographer-Stack-Frame-Count", "2"))
                 .andReturn().getResponse().getContentAsByteArray();
         assertEquals(0xff202040, ImageIO.read(new ByteArrayInputStream(output)).getRGB(0, 0));
         String cached = ApiPaths.V1 + "/analysis/merge-result/upload";
         mvc.perform(get(cached)).andExpect(status().isNotFound());
-        mvc.perform(get(cached).param("fusion", "REGIONAL")).andExpect(content().bytes(output));
+        mvc.perform(get(cached).param("fusion", method)).andExpect(content().bytes(output));
     }
 
     private static byte[] solid(int rgb) throws Exception {

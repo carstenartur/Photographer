@@ -46,7 +46,11 @@ public final class StackFileProcessor {
         RAW, RASTER, EMBEDDED_PREVIEW
     }
 
-    public record Result(byte[] png, Source source, int frameCount) {}
+    public record Result(byte[] png, Source source, int frameCount, int adjustedFrames) {
+        public Result(byte[] png, Source source, int frameCount) {
+            this(png, source, frameCount, 0);
+        }
+    }
 
     public Result merge(List<OriginalFrame> originals) throws IOException {
         return merge(originals, FocusFusion.PIXEL);
@@ -96,24 +100,29 @@ public final class StackFileProcessor {
             throw new IOException("All stack originals must have the same developed dimensions");
         }
 
-        // Regional fusion creates the packed output only after draining all decoder slots.
+        // Regional and adaptive fusion create the packed output only after draining all decoder slots.
         // One released slot covers that output (each input reservation includes at least 4 B/pixel).
-        long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height) + 8 * MIB;
+        int cpuBudget = budget.capacityWorkers();
+        long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height, cpuBudget) + 8 * MIB;
         boolean hasRaw = inputs.stream().anyMatch(Input::raw);
         long frameBytes = inputs.stream().mapToLong(Input::estimatedBytes).max().orElseThrow();
-        int cpuBudget = budget.capacityWorkers();
-        int maxParallel = Math.min(cpuBudget, inputs.size());
+        int maxBands = fusion == FocusFusion.ADAPTIVE ? AdaptiveFocusFusion.bandCount(dimensions.height, cpuBudget) : 1;
+        int maxParallel = Math.min(cpuBudget - maxBands + 1, inputs.size());
         long preferredFrameSlots = Math.min(maxParallel, (Long.MAX_VALUE - stackBytes) / frameBytes);
         long preferredBytes = stackBytes + preferredFrameSlots * frameBytes;
-        try (var lease = budget.acquire(stackBytes + frameBytes, preferredBytes, hasRaw ? cpuBudget : maxParallel)) {
+        int requestedWorkers = hasRaw ? cpuBudget : maxParallel + maxBands - 1;
+        try (var lease = budget.acquire(stackBytes + frameBytes, preferredBytes, requestedWorkers)) {
             int slotsByMemory = (int) ((lease.bytes() - stackBytes) / frameBytes);
-            int parallel = Math.min(maxParallel, Math.min(lease.workers(), slotsByMemory));
-            Merged merged = mergeInOrder(inputs, fusion, parallel, lease.workers());
+            // The caller processes one band in the slot released by the current decoder.
+            int bands = Math.min(maxBands, AdaptiveFocusFusion.bandCount(dimensions.height, lease.workers()));
+            int decoderWorkers = lease.workers() - bands + 1;
+            int parallel = Math.min(maxParallel, Math.min(decoderWorkers, slotsByMemory));
+            Merged merged = mergeInOrder(inputs, fusion, parallel, decoderWorkers, bands);
             var output = new ByteArrayOutputStream();
             if (!ImageIO.write(merged.image(), "png", output)) {
                 throw new IOException("No PNG writer available for the merged stack");
             }
-            return new Result(output.toByteArray(), merged.source(), merged.frameCount());
+            return new Result(output.toByteArray(), merged.source(), merged.frameCount(), merged.adjustedFrames());
         } catch (RawDecodeBudget.LimitExceededException insufficient) {
             if (hasRaw) {
                 throw new RawDecodeException(insufficient.getMessage(), insufficient);
@@ -122,10 +131,10 @@ public final class StackFileProcessor {
         }
     }
 
-    private static Merged mergeInOrder(List<Input> inputs, FocusFusion fusion, int parallel, int workerBudget)
+    private static Merged mergeInOrder(List<Input> inputs, FocusFusion fusion, int parallel, int workerBudget, int bands)
             throws IOException {
         var pending = new ArrayDeque<Future<BufferedImage>>(parallel);
-        try (var tasks = Executors.newFixedThreadPool(parallel)) {
+        try (var tasks = Executors.newFixedThreadPool(parallel + bands - 1)) {
             try {
                 for (int i = 0; i < parallel; i++) {
                     pending.addLast(submit(tasks, inputs.get(i), workersForSlot(i, parallel, workerBudget)));
@@ -140,7 +149,7 @@ public final class StackFileProcessor {
                     BufferedImage image = readIfAvailable(pending.removeFirst(), input);
                     if (image != null) {
                         if (accumulator == null) {
-                            accumulator = fusion.accumulator(image);
+                            accumulator = fusion.accumulator(image, tasks, bands);
                         }
                         accumulator.add(image);
                         accepted++;
@@ -158,7 +167,7 @@ public final class StackFileProcessor {
                 if (accumulator == null) {
                     throw new IOException("No readable stack originals");
                 }
-                return new Merged(accumulator.image(), source, accepted);
+                return new Merged(accumulator.image(), source, accepted, accumulator.adjustedFrames());
             } catch (IOException | RuntimeException | Error failure) {
                 tasks.shutdownNow();
                 throw failure;
@@ -277,7 +286,7 @@ public final class StackFileProcessor {
 
     private record Input(OriginalFrame frame, Dimension size, boolean cr3, boolean raw, long estimatedBytes) {}
 
-    private record Merged(BufferedImage image, Source source, int frameCount) {}
+    private record Merged(BufferedImage image, Source source, int frameCount, int adjustedFrames) {}
 
     @FunctionalInterface
     private interface ReadOperation<T> {

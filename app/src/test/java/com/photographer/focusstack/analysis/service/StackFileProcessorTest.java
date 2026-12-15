@@ -65,6 +65,10 @@ class StackFileProcessorTest {
         // With the input slot and overhead, pixel selection needs 16 MiB and regional fusion over 18 MiB.
         assertThrows(RawDecodeBudget.LimitExceededException.class,
                 () -> processor.merge(originals, FocusFusion.REGIONAL));
+        var intermediate = new StackFileProcessor(new RawDecodeBudget(1, 21L << 20));
+        assertEquals(StackFileProcessor.Source.RASTER, intermediate.merge(originals, FocusFusion.REGIONAL).source());
+        assertThrows(RawDecodeBudget.LimitExceededException.class,
+                () -> intermediate.merge(originals, FocusFusion.ADAPTIVE));
         assertEquals(StackFileProcessor.Source.RASTER, processor.merge(originals).source());
     }
 
@@ -90,6 +94,7 @@ class StackFileProcessorTest {
         var originals = List.of(new OriginalFrame("raw-with-preview.cr3", original));
         assertPreview(processor.merge(originals), jpeg, 1);
         assertPreview(processor.merge(originals, FocusFusion.REGIONAL), jpeg, 1);
+        assertPreview(processor.merge(originals, FocusFusion.ADAPTIVE), jpeg, 1);
     }
 
     @Test

@@ -94,7 +94,7 @@ public class StackMergeController {
                     .body(Map.of("error", "Maximum 100 frames supported per merge"));
         }
 
-        CachedMerge result = fusion == FocusFusion.REGIONAL ? mergeRegionalUpload(frames) : mergePixelUpload(frames);
+        CachedMerge result = fusion == FocusFusion.PIXEL ? mergePixelUpload(frames) : mergeFileUpload(frames, fusion);
         if (result.png().length == 0) {
             return ResponseEntity.internalServerError()
                     .body(Map.of("error", "Stack merge produced no output — check frame format"));
@@ -112,11 +112,11 @@ public class StackMergeController {
             frameData.add(frame.getBytes());
         }
 
-        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0);
+        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0);
     }
 
     // Use the same admission budget and RAW fallback as stored jobs. Never trust uploaded file names.
-    private CachedMerge mergeRegionalUpload(List<MultipartFile> frames) throws IOException {
+    private CachedMerge mergeFileUpload(List<MultipartFile> frames, FocusFusion fusion) throws IOException {
         var directory = Files.createTempDirectory("stack-merge-");
         try {
             var originals = new ArrayList<OriginalFrame>(frames.size());
@@ -126,8 +126,8 @@ public class StackMergeController {
                 frame.transferTo(path);
                 originals.add(new OriginalFrame(name, path));
             }
-            var result = stackFiles.merge(originals, FocusFusion.REGIONAL);
-            return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount());
+            var result = stackFiles.merge(originals, fusion);
+            return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount(), result.adjustedFrames());
         } finally {
             FileSystemUtils.deleteRecursively(directory);
         }
@@ -160,7 +160,7 @@ public class StackMergeController {
                     .body(Map.of("error", "No stored stack originals were found"));
         }
         StackFileProcessor.Result result = stackFiles.merge(originals, fusion);
-        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount());
+        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount(), result.adjustedFrames());
         mergeResultCache.put(cacheKey, merged);
         return pngResponse(merged, fusion);
     }
@@ -190,7 +190,11 @@ public class StackMergeController {
         var response = ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)
                 .header("X-Photographer-Stack-Fusion", fusion.name())
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Photographer-Stack-Fusion",
-                        "X-Photographer-Stack-Source", "X-Photographer-Stack-Frame-Count");
+                        "X-Photographer-Stack-Source", "X-Photographer-Stack-Frame-Count",
+                        "X-Photographer-Stack-Adjusted");
+        if (fusion == FocusFusion.ADAPTIVE) {
+            response.header("X-Photographer-Stack-Adjusted", Integer.toString(merged.adjustedFrames()));
+        }
         if (merged.source() != null) {
             response.header("X-Photographer-Stack-Source", merged.source().name())
                     .header("X-Photographer-Stack-Frame-Count", Integer.toString(merged.frameCount()));
@@ -200,5 +204,6 @@ public class StackMergeController {
 
     private record CacheKey(String jobId, boolean storedOriginals, FocusFusion fusion) {}
 
-    private record CachedMerge(List<String> frameIds, byte[] png, StackFileProcessor.Source source, int frameCount) {}
+    private record CachedMerge(List<String> frameIds, byte[] png, StackFileProcessor.Source source,
+                               int frameCount, int adjustedFrames) {}
 }
