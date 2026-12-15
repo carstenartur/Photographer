@@ -57,6 +57,10 @@ Geometric alignment was checked separately on 512-pixel-wide images using the sa
 
 ## Import cost
 
+### Sharing optical calculations, 15 December 2026
+
+The [profiled import measurements](../cr3-results/2026-12-15-profiled-import/README.md) compare [PR #504](https://github.com/carstenartur/Photographer/pull/504) with `9fff8aa` and LibRaw 0.22.3. The four mirrored output regions share radial geometry and shading. Each projected coordinate retains its original rounding. The default RGB16 import took 16.3–29.8% less time on three profiled originals. The R5 Mark II macro recording had no matching optical profile and showed a slowdown in the main panel. The report includes the additional R5 runs.
+
 ### Further exact sRGB quantization, 25 November 2026
 
 The subsequent quantization change was compared with `567983ff`, which already

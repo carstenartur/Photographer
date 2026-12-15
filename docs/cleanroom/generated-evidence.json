@@ -758,6 +758,40 @@
       "ledgerExperiment": "PERF1",
       "timestampPolicy": "not-applicable",
       "rationale": "Reviewed comparison of forward and reverse JVM runs with input hashes and full-image fingerprints. Timings depend on the host."
+    },
+    {
+      "id": "PERF3-profiled-import",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-processing",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/libraw_bench.c",
+        "canon-cr3-benchmark/src/main/java/com/photographer/focusstack/cr3/benchmark/Cr3ImportProbe.java",
+        "scripts/benchmarks/adaptive-groups/AdaptiveGroups.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-profiled-import/README.md",
+        "docs/cr3-results/2026-12-15-profiled-import/imports.tsv",
+        "docs/cr3-results/2026-12-15-profiled-import/fingerprints.tsv"
+      ],
+      "ledgerExperiment": "PERF3",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Paired ImageIO, native mosaic and external binary measurements for PERF3 through PERF6. Timing is specific to the host."
+    },
+    {
+      "id": "PERF5-adaptive-groups",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-codec",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/adaptive-groups/AdaptiveGroups.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-profiled-import/expansion.tsv"
+      ],
+      "ledgerExperiment": "PERF5",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Isolated replay of decoded rows with fixed coefficient hashes and host-dependent timings."
     }
   ]
 }

@@ -2,6 +2,10 @@
 
 CR3 pull-request performance checks compare the base and head revisions on the same host. Longitudinal `main` history remains useful for trends and component localisation, but it is not used as the causal pull-request baseline.
 
+## Profiled RGB16 and Bayer imports compared with LibRaw on 2026-12-15
+
+The [four-file comparison with LibRaw 0.22.3](cr3-results/2026-12-15-profiled-import/README.md) measures the standard Java 25 ImageIO path and caller-owned native mosaics. It reports wall time, process CPU, peak RSS and Java allocation separately. The report includes a follow-up on the R5 Mark II, Java 21 checks, isolated adaptive quantization and fingerprints for 13 originals.
+
 ## RGB16 and Bayer imports compared with LibRaw on 2026-11-24
 
 The [six-file RGB16 comparison](cr3/import-comparison-2026-11-24/README.md) measures the default `ImageIO.read(File)` path at `6cb25a7` against LibRaw 0.21.4. It includes an independent comparison of byte-identical Bayer output on three originals, peak process memory, individual observations and instructions for reproducing the runs.
