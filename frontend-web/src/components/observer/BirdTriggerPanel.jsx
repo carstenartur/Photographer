@@ -56,6 +56,7 @@ function parseSettings(draft) {
   const roi = parseRegion(draft.roi);
   if (!roi) throw new Error('The observation region must fit inside the frame and have a positive width and height.');
   const settings = { roi };
+  if (draft.species?.trim()) settings.species = draft.species.trim();
   for (const { key, label, min, max, integer } of NUMBER_SETTINGS) {
     const value = Number(draft[key]);
     if (
@@ -302,6 +303,11 @@ export default function BirdTriggerPanel({ onEventSaved }) {
           </fieldset>
           <fieldset disabled={!canEdit}>
             <legend>Detection and capture</legend>
+            <label>Species filter (optional)
+              <input value={settings.species ?? ""} maxLength={80} placeholder="All birds"
+                onChange={event => changeSettings({ species: event.target.value })} />
+            </label>
+            <p>Use an exact local example folder name. Leave blank for all birds.</p>
             <div className="bird-trigger-fields">
               {NUMBER_SETTINGS.map(({ key, label, min, max, integer }) => (
                 <label key={key}>

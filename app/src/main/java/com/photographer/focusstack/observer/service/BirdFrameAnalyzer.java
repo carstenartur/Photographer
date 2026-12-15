@@ -20,9 +20,19 @@ import java.util.List;
 final class BirdFrameAnalyzer {
     static final int MAX_FRAME_BYTES = 16 * 1024 * 1024;
     private final VisionProvider provider;
+    private final SpeciesGallery gallery;
 
     BirdFrameAnalyzer(VisionProvider provider) {
+        this(provider, SpeciesGallery.configured());
+    }
+
+    BirdFrameAnalyzer(VisionProvider provider, SpeciesGallery gallery) {
         this.provider = provider;
+        this.gallery = gallery;
+    }
+
+    void validate(BirdTriggerSettings settings) {
+        if (settings != null) gallery.validate(settings.species());
     }
 
     record Analysis(byte[] previewJpeg, int width, int height, List<BoundingBox> boxes, VisionResult result) {}
@@ -44,11 +54,20 @@ final class BirdFrameAnalyzer {
         List<BoundingBox> boxes = new ArrayList<>();
         if (result.boundingBoxes() != null) for (BoundingBox box : result.boundingBoxes()) {
             if (!qualifies(box, settings)) continue;
+            String label = "bird";
+            if (!settings.species().isEmpty()) {
+                int x = (int) (box.x() * width), y = (int) (box.y() * height);
+                int w = Math.min(width - x, (int) (box.width() * width));
+                int h = Math.min(height - y, (int) (box.height() * height));
+                if (w < 16 || h < 16) continue;
+                label = gallery.classify(full.getSubimage(left + x, top + y, w, h));
+                if (!label.equals(settings.species())) continue;
+            }
             boxes.add(new BoundingBox(
                     (left + box.x() * width) / full.getWidth(),
                     (top + box.y() * height) / full.getHeight(),
                     box.width() * width / full.getWidth(),
-                    box.height() * height / full.getHeight(), "bird", box.confidence()));
+                    box.height() * height / full.getHeight(), label, box.confidence()));
         }
         BufferedImage preview = previewImage(full);
         return new Analysis(encode(preview, "jpg"), preview.getWidth(), preview.getHeight(), List.copyOf(boxes), result);

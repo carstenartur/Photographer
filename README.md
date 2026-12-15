@@ -159,7 +159,7 @@ The `ai-vision` module provides a `VisionProvider` interface that decouples the 
 
 - **`MockVisionProvider`** — returns pre-configured results; suitable for development and CI.
 - **`GeminiVisionProvider`** — calls the Google Gemini API; requires `GEMINI_API_KEY`.
-- **`LocalBirdVisionProvider`** — runs the bundled YOLOX-Nano model on the application host. The **Observer → Live bird detection** panel uses it to detect generic birds before capture, without a cloud account or API key. Species selection is not yet implemented.
+- **`LocalBirdVisionProvider`** — runs the bundled YOLOX-Nano model on the application host. The **Observer → Live bird detection** panel uses it to detect generic birds before capture, without a cloud account or API key. An optional [example-based species filter](docs/web-interface.md#local-species-examples) runs on detected crops.
 
 Configure `OBSERVER_AI_PROVIDER=gemini` and `GEMINI_API_KEY` for the existing Observer classification pipeline. Pass these variables into the application container when using Compose. The local live trigger uses `LocalBirdVisionProvider` and records its bird result directly; it does not invoke Gemini after capture.
 

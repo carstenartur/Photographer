@@ -72,6 +72,7 @@ public class LocalBirdObserverService {
     private record Configuration(boolean armed, BirdTriggerSettings settings) {}
 
     public Status start(String cameraId, boolean armed, BirdTriggerSettings settings) {
+        analyzer.validate(settings);
         if (armed) throw new IllegalArgumentException("Start in preview mode, then explicitly arm automatic capture");
         if (cameraId == null || cameraId.isBlank()) throw new IllegalArgumentException("Select a camera");
         if (!checkModel()) throw new IllegalStateException("The local bird model is unavailable");
@@ -92,6 +93,7 @@ public class LocalBirdObserverService {
     }
 
     public Status update(String cameraId, boolean armed, BirdTriggerSettings settings) {
+        analyzer.validate(settings);
         if (settings == null) throw new IllegalArgumentException("Settings are required");
         synchronized (this) {
             if (closing || current == null || current.finished || current.stopping) {
@@ -275,7 +277,9 @@ public class LocalBirdObserverService {
                          BirdFrameAnalyzer.Analysis analysis, String eventId, BirdCaptureStore.StoredCapture saved) {
         double confidence = analysis.boxes().stream().mapToDouble(BoundingBox::confidence).max().orElse(0);
         var result = new VisionResultData(analysis.result().provider(), analysis.result().model(), "object_detection",
-                "bird", List.of(), confidence, "Bird detected in observation region; species not classified",
+                "bird", List.of(), confidence, configuration.settings().species().isEmpty()
+                        ? "Bird detected in observation region; species not classified"
+                        : "Local example match: " + configuration.settings().species(),
                 analysis.boxes(), null, analysis.result().durationMs());
         events.onEventCompleted(new ObservationEvent.Builder().id(eventId).timestamp(frame.timestamp())
                 .completedAt(Instant.now()).state(EventState.COMPLETED).mode("wildlife")

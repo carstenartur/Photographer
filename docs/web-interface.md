@@ -80,7 +80,7 @@ The detector receives the selected region's actual pixels. The camera still take
 
 ### Enable automatic capture
 
-Choose **Arm automatic capture** after checking the preview. **Mode: Automatic capture armed** confirms that a qualifying bird can trigger the camera. The model currently identifies generic birds; it does not distinguish a kingfisher from a blackbird or fill the species ranking.
+Choose **Arm automatic capture** after checking the preview. **Mode: Automatic capture armed** confirms that a qualifying bird can trigger the camera. The default detector identifies generic birds. For a fixed location, see [local species examples](#local-species-examples).
 
 The initial settings analyse approximately every 500 ms, require a confidence score of 0.5 and a bird area of 0.0025 of the selected region, repeat photographs every five seconds, and reset a visit after three seconds of valid observations without a bird. **Repeat interval (s) = 0** takes one photograph per visit. These are adjustable starting values; the confidence is a model score and the analysis interval is not a measured shutter delay. See [all settings and frame-handling rules](developer/operations.md#local-bird-observer).
 
@@ -119,3 +119,9 @@ Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with
 Choose **Series → Reduce burst noise**. Upload 2–48 equal-size CR3 files or 16-bit sRGB PNGs without alpha, or choose a completed job. Keep illumination, exposure, framing and focus fixed. The first frame defines the canvas. The estimator searches green-channel translations up to four pixels per axis. It ignores observations differing from the first by more than 3072/65535 on any channel. The PNG stores the rounded sRGB mean at 16 bits per channel. This operates after development, so small movement may still soften detail. Rotation and zoom are unsupported.
 
 Send a multipart POST to `/api/v1/analysis/burst` with repeated `frames` or one `jobId`. The usual upload and decode limits apply. Use a stored job for large bursts.
+
+## Local species examples
+
+For a fixed perch, point the server environment variable `PHOTOGRAPHER_BIRD_EXAMPLES` at a directory with 2–64 species folders, for example `Amsel/` and `Eisvogel/`. Place 2–32 tightly cropped JPEG or PNG examples per species in each. Include different poses, lighting and likely confusers. Restart the server. In **Observer → Live bird detection**, type the exact folder name into **Species filter** and start preview. Leave the field empty to detect any bird.
+
+After YOLOX locates a bird, the local filter compares colour histograms from four regions to the two closest examples per class. It drops small crops, distant matches and ambiguous results before the capture decision. Confidence still describes bird detection. Folder labels and example images stay local. No species weights or examples ship with this feature. Similar plumage, shadows or background can cause mistakes. Check preview before arming. The generated test checks filtering logic only.
