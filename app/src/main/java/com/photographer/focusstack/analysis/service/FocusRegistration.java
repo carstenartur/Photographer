@@ -20,9 +20,25 @@ final class FocusRegistration {
         }
     }
 
-    private record Level(int width, int height, byte[] grey) {
-        Level(int width, int height) {
-            this(width, height, new byte[Math.multiplyExact(width, height)]);
+    private static final class Level {
+        private final int width, height;
+        private final byte[] grey;
+        // Only the moving full-resolution level borrows the caller's packed RGB.
+        // The reference and all coarser levels retain their own luminance.
+        private int[] borrowed;
+
+        Level(int width, int height, boolean movingBase) {
+            this.width = width;
+            this.height = height;
+            grey = movingBase ? null : new byte[Math.multiplyExact(width, height)];
+        }
+
+        private static int luminance(int v) {
+            return (54 * (v >> 16 & 255) + 183 * (v >> 8 & 255) + 19 * (v & 255) + 128) >> 8;
+        }
+
+        int at(int i) {
+            return grey == null ? luminance(borrowed[i]) : grey[i] & 255;
         }
 
         void reduce(Level from) {
@@ -30,8 +46,8 @@ final class FocusRegistration {
                 int i = 2 * y * from.width;
                 for (int x = 0; x < width; x++, i += 2) {
                     int j = i + from.width;
-                    grey[y * width + x] = (byte) (((from.grey[i] & 255) + (from.grey[i + 1] & 255)
-                            + (from.grey[j] & 255) + (from.grey[j + 1] & 255) + 2) >> 2);
+                    grey[y * width + x] = (byte) ((from.at(i) + from.at(i + 1)
+                            + from.at(j) + from.at(j + 1) + 2) >> 2);
                 }
             }
         }
@@ -39,8 +55,8 @@ final class FocusRegistration {
         double sample(double x, double y) {
             int i = (int) y * width + (int) x;
             double u = x - (int) x, v = y - (int) y;
-            return (1 - v) * ((1 - u) * (grey[i] & 255) + u * (grey[i + 1] & 255))
-                    + v * ((1 - u) * (grey[i + width] & 255) + u * (grey[i + width + 1] & 255));
+            return (1 - v) * ((1 - u) * at(i) + u * at(i + 1))
+                    + v * ((1 - u) * at(i + width) + u * at(i + width + 1));
         }
     }
 
@@ -54,8 +70,8 @@ final class FocusRegistration {
     FocusRegistration(int width, int height) {
         local = Math.min(width, height) >= 128 ? new LocalFocusRegistration(width, height) : null;
         while (Math.min(width, height) >= 32) {
-            reference.add(new Level(width, height));
-            current.add(new Level(width, height));
+            reference.add(new Level(width, height, false));
+            current.add(new Level(width, height, current.isEmpty()));
             if (Math.max(width, height) < 112) {
                 break;
             }
@@ -70,19 +86,24 @@ final class FocusRegistration {
             return Mapping.IDENTITY;
         }
         var pyramid = started ? current : reference;
-        byte[] base = pyramid.getFirst().grey;
-        for (int i = 0; i < base.length; i++) {
-            int v = rgb[i];
-            base[i] = (byte) ((54 * (v >> 16 & 255) + 183 * (v >> 8 & 255) + 19 * (v & 255) + 128) >> 8);
+        var base = pyramid.getFirst();
+        if (started) {
+            base.borrowed = rgb;
+        } else {
+            for (int i = 0; i < base.grey.length; i++) base.grey[i] = (byte) Level.luminance(rgb[i]);
         }
-        for (int i = 1; i < (lowTexture ? 2 : pyramid.size()); i++) {
-            pyramid.get(i).reduce(pyramid.get(i - 1));
+        try {
+            for (int i = 1; i < (lowTexture ? 2 : pyramid.size()); i++) {
+                pyramid.get(i).reduce(pyramid.get(i - 1));
+            }
+            Mapping map = globalMapping();
+            if (local != null && map.equals(Mapping.IDENTITY)) {
+                locallyAdjusted = local.estimate(pyramid.get(1).grey);
+            }
+            return map;
+        } finally {
+            base.borrowed = null;
         }
-        Mapping map = globalMapping();
-        if (local != null && map.equals(Mapping.IDENTITY)) {
-            locallyAdjusted = local.estimate(pyramid.get(1).grey);
-        }
-        return map;
     }
 
     boolean locallyAdjusted() {
@@ -261,7 +282,7 @@ final class FocusRegistration {
             double v = m.sourceY(y, h);
             for (int k = 0; k < (w - 2 * left) / sx; k++) {
                 int x = left + position(k, sx);
-                double r = ref.grey[y * w + x] & 255;
+                double r = ref.at(y * w + x);
                 double s = moving.sample(m.sourceX(x, w), v);
                 a += r;
                 b += s;

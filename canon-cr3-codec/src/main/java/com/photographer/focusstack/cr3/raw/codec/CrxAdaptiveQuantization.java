@@ -99,10 +99,28 @@ final class CrxAdaptiveQuantization {
         return 2 * step(maximum) <= CrxWaveletTile.MAX_BOUNDED_DETAIL_FACTOR;
     }
 
+    // Map cells are checked on input. Averaging two admitted cells cannot
+    // leave this interval. Group expansion can therefore use a single lookup.
+    private static final int[] HALF = factors(4);
+    private static final int[] UNIT = factors(8);
+    private static final int[] DOUBLE = factors(16);
+
+    private static int[] factors(int gain) {
+        int[] values = new int[LAST_QP + 1];
+        for (int qp = FIRST_QP; qp <= LAST_QP; qp++) values[qp] = step(qp) * gain / 8;
+        return values;
+    }
+
     CrxWaveletTile.Band expand(CrxWaveletTile.Band band, int subband, int gain) {
         if (gain == 0) {
             return band;
         }
+        int[] factors = switch (gain) {
+            case 4 -> HALF;
+            case 8 -> UNIT;
+            case 16 -> DOUBLE;
+            default -> throw new IllegalArgumentException("Invalid adaptive band gain");
+        };
         boolean pairRows = subband <= 6;
         int groupWidth = pairRows ? 2 : 4;
         return new CrxWaveletTile.Band(band.width(), band.height(), new CrxWaveletTile.RowReader() {
@@ -122,13 +140,13 @@ final class CrxAdaptiveQuantization {
                 if (pairRows) {
                     for (int i = 0; i < groups; i++) {
                         int qp = (unsigned(values[offset + i]) + unsigned(values[nextOffset + i])) / 2;
-                        int factor = step(qp) * gain / 8;
+                        int factor = factors[qp];
                         output[column++] *= factor;
                         output[column++] *= factor;
                     }
                 } else {
                     for (int i = 0; i < groups; i++) {
-                        int factor = step(unsigned(values[offset + i])) * gain / 8;
+                        int factor = factors[unsigned(values[offset + i])];
                         output[column++] *= factor;
                         output[column++] *= factor;
                         output[column++] *= factor;
@@ -140,7 +158,7 @@ final class CrxAdaptiveQuantization {
                     int i = Math.min(groups, width - 1);
                     int qp = unsigned(values[offset + i]);
                     if (pairRows) qp = (qp + unsigned(values[nextOffset + i])) / 2;
-                    int factor = step(qp) * gain / 8;
+                    int factor = factors[qp];
                     while (column < band.width()) output[column++] *= factor;
                 }
                 row++;

@@ -23,7 +23,8 @@ class FocusGradients {
         int lanes();
         void strength(int from, int end, int[] above, int[] below, float[] values,
                       float area, float noise, float variance);
-        void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, AdaptiveFocusFusion target);
+        void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, byte[] ageRow,
+                        AdaptiveFocusFusion target);
     }
 
     Blend blend() {

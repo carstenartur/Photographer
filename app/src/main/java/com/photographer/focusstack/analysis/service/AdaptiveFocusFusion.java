@@ -3,6 +3,9 @@ package com.photographer.focusstack.analysis.service;
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
 import java.awt.image.SinglePixelPackedSampleModel;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.VarHandle;
+import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
@@ -27,7 +30,12 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private int[] converted;
     // Shared with the optional vector kernel. Each task writes only its own rows.
     final float[] red, green, blue, weights, peak;
-    final byte[] peakAge;
+    // Eight saturating two-bit ages per short. Each band expands only one
+    // row for scalar or SIMD updates. Pad the row so bands never share a word.
+    private static final long AGE_BITS = 0x0303030303030303L;
+    private static final VarHandle AGE_BYTES = MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.LITTLE_ENDIAN);
+    final short[] peakAge;
+    private final int ageStride;
     private final FocusGradients gradients;
     private final FocusGradients.Blend vector;
     private final Band[] bands;
@@ -51,7 +59,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         blue = new float[size];
         weights = new float[size];
         peak = new float[size];
-        peakAge = new byte[size];
+        ageStride = Math.ceilDiv(width, 8);
+        peakAge = new short[ageStride * height];
         bands = new Band[bandCount];
         Arrays.setAll(bands, i -> new Band());
     }
@@ -63,13 +72,14 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     }
 
     static long workingBytes(int width, int height, int workers) {
-        // Five floats, worst-case RGB conversion buffer, a one-byte age, two byte pyramids (< 8/3 bytes per pixel)
-        // and sparse registration (512 bytes of patches + 12 bytes of state per 64x64 tile).
+        // Five floats, worst-case RGB conversion, registration pyramids (< 5/3 bytes per pixel
+        // since the moving base is borrowed) and sparse registration. Count packed ages separately.
         // Each band has colour rows, local cells, window history, columns and four gradient rows.
         int rows = (RADIUS + 2) + (RADIUS + 1) + WINDOW + 1 + 4;
         // Reserve the largest band count and the additional vector strength row.
-        return 28L * width * height + (long) (rows * Integer.BYTES + Float.BYTES) * width
-                * bandCount(height, workers, false);
+        long ageWords = Math.ceilDiv(width, 8);
+        long bandBytes = (long) (rows * Integer.BYTES + Float.BYTES) * width + 8 * ageWords;
+        return 26L * width * height + 2 * ageWords * height + bandBytes * bandCount(height, workers, false);
     }
 
     @Override
@@ -149,20 +159,24 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         return sigma * sigma;
     }
 
+    static short advanceAges(short word) {
+        return (short) (word + (~(word & (word >>> 1)) & 0x5555));
+    }
+
     private static int grey(int v) {
         return (54 * (v >> 16 & 255) + 183 * (v >> 8 & 255) + 19 * (v & 255) + 128) >> 8;
     }
 
-    private void accumulate(int p, int rgb, float strength) {
+    private void accumulate(int p, int rgb, float strength, byte[] ages, int x) {
         // Keep a soft blend around the strongest observed plane. A competing sharp
         // peak separated by more than two exposures must win before it can contribute.
-        boolean distant = peakAge[p] > PEAK_NEIGHBOURS;
+        boolean distant = ages[x] > PEAK_NEIGHBOURS;
         if (distant && peak[p] >= STRONG_RESPONSE && strength <= peak[p]) return;
         if (strength > peak[p]) {
             if (distant && strength >= STRONG_RESPONSE) {
                 weights[p] = red[p] = green[p] = blue[p] = 0;
             }
-            peakAge[p] = 0;
+            ages[x] = 0;
             peak[p] = strength;
         }
         float weight = BASE_WEIGHT + responseWeight(strength);
@@ -204,6 +218,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     // Every band has private rolling rows. Read the halo directly from the input,
     // write disjoint output rows, then join before advancing the focus curve.
     private final class Band {
+        private final byte[] ages = new byte[ageStride * 8];
         private final int[][] colors = new int[RADIUS + 2][width];
         private final int[][] cells = new int[RADIUS + 1][width];
         private final int[][] history = new int[WINDOW][width];
@@ -220,10 +235,10 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             while (map.sourceY(bottom, height) > height - 1) bottom--;
             int start = (int) ((long) band * height / bands.length);
             int end = (int) ((long) (band + 1) * height / bands.length);
-            // Only the distance to the dominant plane matters. Count skipped
-            // border samples as well and saturate before the byte can wrap.
-            for (int p = start * width; p < end * width; p++) {
-                peakAge[p] = (byte) Math.min(peakAge[p] + 1, PEAK_NEIGHBOURS + 1);
+            // Increment even skipped borders. A field equal to 11 receives
+            // zero, all others receive one, so carries never cross a field.
+            for (int p = start * ageStride; p < end * ageStride; p++) {
+                peakAge[p] = advanceAges(peakAge[p]);
             }
             int from = Math.max(top, start);
             int to = Math.min(bottom + 1, end);
@@ -293,6 +308,10 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         }
 
         private void blend(int y, int left, int right, int top, int bottom, float noise) {
+            int offset = y * ageStride;
+            for (int i = 0; i < ageStride; i++) {
+                AGE_BYTES.set(ages, i * 8, Long.expand(peakAge[offset + i], AGE_BITS));
+            }
             int[] rgb = colors[y % colors.length];
             int[] above = cells[Math.max(top, y - 1) % cells.length];
             int[] below = cells[Math.max(top, Math.min(y, bottom - 1)) % cells.length];
@@ -326,14 +345,17 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
                         float limited = Math.min(wide, 4 * local + Math.max(64, wide / 128));
                         strength = (limited + activity * (local - limited)) / variance;
                     }
-                    accumulate(y * width + x, rgb[x], strength);
+                    accumulate(y * width + x, rgb[x], strength, ages, x);
                 }
                 if (x >= first) sum -= columns[x - RADIUS];
                 if (x + RADIUS < right) sum += columns[x + RADIUS];
             }
             if (count > 0) {
                 vector.strength(first, end, above, below, strengths, rows * WINDOW, noise, variance);
-                vector.accumulate(first, end, y * width, rgb, strengths, AdaptiveFocusFusion.this);
+                vector.accumulate(first, end, y * width, rgb, strengths, ages, AdaptiveFocusFusion.this);
+            }
+            for (int i = 0; i < ageStride; i++) {
+                peakAge[offset + i] = (short) Long.compress((long) AGE_BYTES.get(ages, i * 8), AGE_BITS);
             }
         }
     }

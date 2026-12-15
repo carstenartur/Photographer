@@ -68,10 +68,14 @@ class StackFileProcessorTest {
         // With the input slot and overhead, pixel selection needs 16 MiB and regional fusion over 18 MiB.
         assertThrows(RawDecodeBudget.LimitExceededException.class,
                 () -> processor.merge(originals, FocusFusion.REGIONAL));
-        var intermediate = new StackFileProcessor(new RawDecodeBudget(1, 21L << 20));
+        // 8 MiB overhead plus the 6 MiB input slot for this raster.
+        long adaptive = (14L << 20) + FocusFusion.ADAPTIVE.workingBytes(512, 512, 1);
+        var intermediate = new StackFileProcessor(new RawDecodeBudget(1, adaptive - 1));
         assertEquals(StackFileProcessor.Source.RASTER, intermediate.merge(originals, FocusFusion.REGIONAL).source());
         assertThrows(RawDecodeBudget.LimitExceededException.class,
                 () -> intermediate.merge(originals, FocusFusion.ADAPTIVE));
+        var exact = new StackFileProcessor(new RawDecodeBudget(1, adaptive));
+        assertEquals(StackFileProcessor.Source.RASTER, exact.merge(originals, FocusFusion.ADAPTIVE).source());
         assertEquals(StackFileProcessor.Source.RASTER, processor.merge(originals).source());
     }
 

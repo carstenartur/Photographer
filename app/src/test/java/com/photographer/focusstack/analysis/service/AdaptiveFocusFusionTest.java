@@ -20,6 +20,19 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AdaptiveFocusFusionTest {
     @Test
+    void packedAgesSaturateIndependentlyAndPadOnlyTheRowEnd() {
+        for (int word = 0; word <= 0xffff; word++) {
+            int expected = 0;
+            for (int shift = 0; shift < 16; shift += 2) {
+                expected |= Math.min(((word >>> shift) & 3) + 1, 3) << shift;
+            }
+            assertEquals((short) expected, AdaptiveFocusFusion.advanceAges((short) word));
+        }
+        var fusion = new AdaptiveFocusFusion(image(139, 128, (x, y) -> grey(x)), Runnable::run, 1);
+        assertEquals(18 * 128, fusion.peakAge.length);
+    }
+
+    @Test
     void strongerForegroundDoesNotEraseDetailInFirstFourBackgroundColumns() {
         var near = image(96, 64, (x, y) -> grey(x < 48 ? 128 + 100 * sign(x) : 128));
         var far = image(96, 64, (x, y) -> grey(x < 48 ? 128 : 128 + 24 * sign(y)));
