@@ -55,3 +55,32 @@ it('rejects a classic result from an older service that ignores fusion', async (
   expect(await screen.findByText(/did not confirm regional fusion/)).toBeInTheDocument();
   expect(screen.queryByText('Download Merged PNG')).not.toBeInTheDocument();
 });
+
+it('requests adaptive alignment and rejects a different fusion response', async () => {
+  authenticatedFetch.mockResolvedValueOnce(new Response('wrong method', {
+    headers: { 'X-Photographer-Stack-Fusion': 'REGIONAL' },
+  }));
+  render(<StackGallery />);
+  fireEvent.change(await screen.findByLabelText('Focus fusion'), { target: { value: 'ADAPTIVE' } });
+  expect(screen.getByText(/focus breathing/)).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Merge Stack'));
+  expect(await screen.findByText(/did not confirm adaptive fusion/)).toBeInTheDocument();
+  expect(authenticatedFetch).toHaveBeenCalledWith('/analysis/merge-stored-stack/one%2Ftwo?fusion=ADAPTIVE',
+    { method: 'POST' });
+  expect(screen.queryByText('Download Merged PNG')).not.toBeInTheDocument();
+});
+
+it('shows how many frames were transformed, excluding the reference', async () => {
+  vi.stubGlobal('URL', { createObjectURL: () => 'blob:stack', revokeObjectURL: vi.fn() });
+  requestBlob.mockRejectedValueOnce(new Error('Missing frame'));
+  authenticatedFetch.mockResolvedValueOnce(new Response('aligned', {
+    headers: {
+      'X-Photographer-Stack-Fusion': 'ADAPTIVE', 'X-Photographer-Stack-Frame-Count': '2',
+      'X-Photographer-Stack-Adjusted': '1',
+    },
+  }));
+  render(<StackGallery />);
+  fireEvent.change(await screen.findByLabelText('Focus fusion'), { target: { value: 'ADAPTIVE' } });
+  fireEvent.click(screen.getByText('Merge Stack'));
+  expect(await screen.findByText(/Alignment changed 1 of 1 frames/)).toBeInTheDocument();
+});

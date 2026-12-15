@@ -238,12 +238,15 @@ Both merge endpoints accept 2–100 frames and an optional `fusion` query parame
 |---|---|
 | `PIXEL` (default) | Select the largest absolute Laplacian per pixel. Stored originals retain colour. The legacy multipart path returns grayscale. |
 | `REGIONAL` | Weight RGB samples by local contrast at two scales. Return an 8-bit RGB PNG. Multipart requests use temporary files and the same processing budget as stored originals. |
+| `ADAPTIVE` | Experimental. Estimate translation and focus breathing relative to the first readable frame. Combine local colour and luminance detail in capture order. Both upload paths return an 8-bit RGB PNG under the same processing budget. |
 
 For example, send `POST /api/v1/analysis/merge-stored-stack/{jobId}?fusion=REGIONAL` and retrieve the result with `GET /api/v1/analysis/merge-result/{jobId}?fusion=REGIONAL`. This setting applies only to the requested merge. The capture preview and stop advice are unchanged.
 
+For `?fusion=ADAPTIVE`, `X-Photographer-Stack-Adjusted` counts the subsequent frames actually transformed, excluding the reference. The count survives cache retrieval. Expose it along with the source, frame count and fusion headers for cross-origin clients. A value of zero includes already aligned inputs and cases with insufficient common texture. The algorithm retains each unconfirmed frame at its original coordinates. It does not compensate for rotation, parallax or independent subject motion.
+
 The stored-stack endpoint returns a PNG from the original files on the server. The response headers `X-Photographer-Stack-Source` and `X-Photographer-Stack-Frame-Count` report the development path (`RAW`, `RASTER` or `EMBEDDED_PREVIEW`) and the number of files used. Embedded previews let a CR3 stack remain usable when native development is unavailable or exceeds the configured budget.
 
-RAW analysis and stored-stack processing share the `focusstack.processing.decode.max-workers` and `focusstack.processing.decode.max-bytes` settings. By default they use the JVM's available processors and three quarters of its maximum heap up to 1 GiB. The limits apply to admitted processing work and its estimated working buffers. Regional fusion keeps four floats per pixel (16 bytes) plus rolling rows and reuses the space of a released decode slot for the final RGB output. Pixel selection needs about 8 bytes per pixel. The extra memory can reduce parallel decoding or trigger the preview fallback sooner.
+RAW analysis and stored-stack processing share the `focusstack.processing.decode.max-workers` and `focusstack.processing.decode.max-bytes` settings. By default they use the JVM's available processors and three quarters of its maximum heap up to 1 GiB. The limits apply to admitted processing work and its estimated working buffers. Regional fusion keeps four floats per pixel (16 bytes) plus rolling rows and reuses the space of a released decode slot for the final RGB output. Pixel selection needs about 8 bytes per pixel. Adaptive fusion reserves 31 bytes per pixel plus 112 bytes per column per parallel band. Its two luminance pyramids and rolling buffers are reused throughout the sweep. The extra memory can reduce parallel decoding or trigger the preview fallback sooner.
 
 ## WebSocket and event schema v1
 

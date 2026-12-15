@@ -48,13 +48,14 @@ export default function StackGallery() {
   }
 
   async function showResult(response) {
-    if (fusion === 'REGIONAL' && response.headers.get('X-Photographer-Stack-Fusion') !== fusion) {
-      throw new Error('The analysis service did not confirm regional fusion. Check the service version and response headers.');
+    if (fusion !== 'PIXEL' && response.headers.get('X-Photographer-Stack-Fusion') !== fusion) {
+      throw new Error(`The analysis service did not confirm ${fusion.toLowerCase()} fusion. Check the service version and response headers.`);
     }
     const blob = await response.blob();
     setMergeDetails({
       source: response.headers.get('X-Photographer-Stack-Source'),
       frames: Number(response.headers.get('X-Photographer-Stack-Frame-Count')),
+      adjusted: response.headers.get('X-Photographer-Stack-Adjusted'),
     });
     setMergedImageUrl(blob);
   }
@@ -67,7 +68,7 @@ export default function StackGallery() {
     setSelectedJob(job);
     setMerging(true);
     const id = encodeURIComponent(job.id);
-    const query = fusion === 'REGIONAL' ? '?fusion=REGIONAL' : '';
+    const query = fusion === 'PIXEL' ? '' : `?fusion=${fusion}`;
     try {
       if (!import.meta.env.VITE_ANALYSIS_URL) {
         const result = await authenticatedFetch(
@@ -148,7 +149,7 @@ export default function StackGallery() {
     if (!mergedImage || !selectedJob) return;
     const a     = document.createElement('a');
     a.href      = mergedImage;
-    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}${fusion === 'REGIONAL' ? '-regional' : ''}.png`;
+    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}${fusion === 'PIXEL' ? '' : '-' + fusion.toLowerCase()}.png`;
     a.click();
   }
 
@@ -195,8 +196,15 @@ export default function StackGallery() {
             }}>
               <option value="PIXEL">Pixel · classic</option>
               <option value="REGIONAL">Regional · reduce noise</option>
+              <option value="ADAPTIVE">Adaptive · align and blend</option>
             </select>
           </label>
+          {fusion === 'ADAPTIVE' && (
+            <p className="card-label">
+              For a stationary subject. Corrects shifts and focus breathing relative to the first frame
+              when there is enough detail. Moving subjects can still produce double edges.
+            </p>
+          )}
           {fusion === 'REGIONAL' && (
             <p className="card-label">
               Best for aligned frames with consistent exposure. Movement can cause double edges.
@@ -283,6 +291,11 @@ export default function StackGallery() {
           {mergeDetails?.source === 'RAW' && <p className="card-label">Developed from camera RAW.</p>}
           {mergeDetails?.source === 'EMBEDDED_PREVIEW' && (
             <p className="card-label">Merged from embedded previews.</p>
+          )}
+          {fusion === 'ADAPTIVE' && mergeDetails?.adjusted != null && mergeDetails.frames > 1 && (
+            <p className="card-label">
+              Alignment changed {mergeDetails.adjusted} of {mergeDetails.frames - 1} frames after the reference.
+            </p>
           )}
           {mergeDetails?.frames > 0 && mergeDetails.frames < (selectedJob.frames?.length ?? 0) && (
             <p className="card-label">
