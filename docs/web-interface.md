@@ -28,6 +28,8 @@ In **Gallery**, choose **Focus fusion** for a completed job with 2–100 frames.
 | **Pixel · classic** (default) | Start here for a quick comparison. Each pixel comes from the frame with the strongest local response. | Look for grain in smooth areas. |
 | **Regional · reduce noise** | Use when frames line up and exposure is consistent. Nearby edges guide the blend. | Check fine lines and edges where the subject meets the background. |
 | **Adaptive · align and blend** (experimental) | Use for a stationary subject when changing focus slightly shifts or magnifies the image. Keep the frames in capture order. | Check for double edges from movement, rotation or parallax. |
+| **Adaptive · correct clear movement only** (experimental) | Try this when aligning nearly stationary shots causes double edges. | Small shifts and local offsets remain uncorrected. |
+| **Adaptive · already aligned** (experimental) | Use if the originals were aligned in advance. | A shift or change in magnification can duplicate edges. |
 
 ![Focus fusion selector in the Gallery with Adaptive · align and blend selected](screenshots/focus-fusion.png)
 
@@ -36,6 +38,15 @@ In **Gallery**, choose **Focus fusion** for a completed job with 2–100 frames.
 3. Choose **Download Merged PNG** to keep the result. Changing methods clears the displayed comparison. Select **Merge Stack** again to try another method. Regional and adaptive filenames end in `-regional.png` and `-adaptive.png`.
 
 ![Before / After with a blurred first capture on the left, visible surface detail in the merged image on the right, and the Download Merged PNG button below](screenshots/focus-comparison.png)
+
+### Merge using marked areas
+
+1. On a completed job, click **Choose focus areas**. Mark up to 32 cells on the first frame. The grid follows the image proportions. Use a pointer or navigate with arrow keys and toggle with Space. Include every important depth. Keep the scene stationary and use consistent framing. The server checks the areas before alignment. RAW previews may have different framing from the developed files.
+2. For small features at different depths inside the same cell, enable **Check four parts per area**. Each quadrant must have enough focus evidence. This option supports up to eight marked cells of at least 16 × 16 pixels and may keep additional frames or the whole stack.
+3. Select **Merge using marked areas**. Photographer reads every original and chooses a small set with strong regional focus peaks. The gallery lists the frames used, counting from one. If a single frame covers all marked details it can supply the entire result. Unclear peaks or an exhausted search budget keep the full stack.
+4. Check both marked and unmarked areas. Download the result with the `-sml.png` suffix, then use **Merge Stack** for the full comparison. The first selected frame may change the framing. Fine detail outside marked areas may be lost.
+
+Selection can reduce fusion work. Developing the originals again can also increase total time, especially with RAW. This optional step leaves every original available. See the [API settings](api.md#select-frames-by-focus-area) and [public comparison](focus-public-scenes.md).
 
 ### Reading the alignment count
 

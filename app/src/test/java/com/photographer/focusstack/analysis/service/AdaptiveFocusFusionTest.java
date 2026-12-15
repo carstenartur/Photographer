@@ -94,6 +94,25 @@ class AdaptiveFocusFusionTest {
     }
 
     @Test
+    void conservativeAlignmentRejectsSmallFitsAndRetainsTranslationAndScale() {
+        int w = 513, h = 343;
+        var first = target(w, h, 1, 0, 0);
+        for (var mode : new FocusFusion[]{FocusFusion.ADAPTIVE_FIXED, FocusFusion.ADAPTIVE_AUTO}) {
+            var fusion = mode.accumulator(first);
+            fusion.add(first);
+            fusion.add(target(w, h, 1, .35, -.65));
+            assertEquals(0, fusion.adjustedFrames());
+            fusion.add(target(w, h, 1, -3, 0));
+            fusion.add(target(w, h, 1.027, 0, 0));
+            assertEquals(mode == FocusFusion.ADAPTIVE_AUTO ? 2 : 0, fusion.adjustedFrames());
+            assertEquals(0, fusion.locallyAdjustedFrames());
+        }
+        assertTrue(new FocusRegistration.Mapping(1, 0, 1.5).significant(64, 64));
+        assertTrue(new FocusRegistration.Mapping(1.002, 0, 0).significant(6000, 4000));
+        assertTrue(!new FocusRegistration.Mapping(1.002, 0, 0).significant(600, 400));
+    }
+
+    @Test
     void leavesFeaturelessAndUnrelatedFramesUnwarped() {
         var registration = new FocusRegistration(128, 96);
         var random = new Random(493);

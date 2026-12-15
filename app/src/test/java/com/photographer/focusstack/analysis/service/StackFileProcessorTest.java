@@ -177,6 +177,24 @@ class StackFileProcessorTest {
         assertPreview(result, jpeg, 2);
     }
 
+    @Test
+    void selectionSurvivesPreviewFallbackAndNeverRenumbersMissingFiles() throws Exception {
+        var stream = new ByteArrayOutputStream();
+        ImageIO.write(new BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB), "jpeg", stream);
+        byte[] jpeg = stream.toByteArray();
+        Path file = Files.write(directory.resolve("preview-only.cr3"), Cr3TestData.buildMinimalCr3WithJpeg(jpeg, jpeg));
+        var input = new OriginalFrame("preview-only.cr3", file);
+        var processor = new StackFileProcessor(new RawDecodeBudget(2, 64L << 20));
+        var regions = new FocusRegions(2, 2, List.of(0));
+        var result = processor.merge(List.of(input, input), FocusFusion.ADAPTIVE_AUTO, regions);
+        assertPreview(result, jpeg, 2);
+        assertEquals(FocusRegions.Status.UNRESOLVED, result.selection().status());
+        assertEquals(List.of(0, 1), result.selection().indices());
+        var missing = new OriginalFrame("missing", directory.resolve("missing"));
+        assertThrows(java.io.IOException.class, () ->
+                processor.merge(List.of(missing, input, input), FocusFusion.PIXEL, regions));
+    }
+
     private static byte[] widerPreview() throws Exception {
         var image = new BufferedImage(5, 3, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < image.getHeight(); y++) {

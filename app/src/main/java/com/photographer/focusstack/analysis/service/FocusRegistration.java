@@ -11,6 +11,14 @@ final class FocusRegistration {
     record Mapping(double scale, double dx, double dy) {
         static final Mapping IDENTITY = new Mapping(1, 0, 0);
 
+        // RMS motion of pixel centres for a centred scale and translation. Ignore small
+        // estimates in the conservative mode, where resampling can erase fine detail.
+        boolean significant(int width, int height) {
+            double variance = ((double) width * width + (double) height * height - 2) / 12;
+            double zoom = scale - 1;
+            return dx * dx + dy * dy + zoom * zoom * variance >= 1.5 * 1.5;
+        }
+
         double sourceX(double x, int width) {
             return scale * x + (1 - scale) * (width - 1) * 0.5 + dx;
         }
@@ -67,8 +75,15 @@ final class FocusRegistration {
     private boolean started;
     private boolean lowTexture;
 
+    private final boolean conservative;
+
     FocusRegistration(int width, int height) {
-        local = Math.min(width, height) >= 128 ? new LocalFocusRegistration(width, height) : null;
+        this(width, height, false);
+    }
+
+    FocusRegistration(int width, int height, boolean conservative) {
+        this.conservative = conservative;
+        local = !conservative && Math.min(width, height) >= 128 ? new LocalFocusRegistration(width, height) : null;
         while (Math.min(width, height) >= 32) {
             reference.add(new Level(width, height, false));
             current.add(new Level(width, height, current.isEmpty()));
@@ -97,6 +112,7 @@ final class FocusRegistration {
                 pyramid.get(i).reduce(pyramid.get(i - 1));
             }
             Mapping map = globalMapping();
+            if (conservative && !map.significant(base.width, base.height)) return Mapping.IDENTITY;
             if (local != null && map.equals(Mapping.IDENTITY)) {
                 locallyAdjusted = local.estimate(pyramid.get(1).grey);
             }

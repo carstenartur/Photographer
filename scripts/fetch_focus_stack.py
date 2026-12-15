@@ -21,19 +21,32 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def fetch(root, name, expected, offline, *, url=None):
+def fetch(root, name, expected, offline, *, url=None, byte_range=None):
     path = root / name
     if path.is_file() and digest(path) == expected:
         return
     if offline:
         raise IOError(f"Missing or corrupt cache entry: {name}")
     path.parent.mkdir(parents=True, exist_ok=True)
+    request = url or BASE + name
+    if byte_range is not None:
+        start, length, total = byte_range
+        interval = f"{start}-{start + length - 1}"
+        request = urllib.request.Request(request, headers={"Range": f"bytes={interval}"})
     for attempt in range(4):
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             part = Path(tmp.name)
         try:
-            with urllib.request.urlopen(url or BASE + name, timeout=60) as response, part.open("wb") as out:
-                shutil.copyfileobj(response, out)
+            with urllib.request.urlopen(request, timeout=60) as response, part.open("wb") as out:
+                if byte_range is None:
+                    shutil.copyfileobj(response, out)
+                else:
+                    if response.status != 206 or response.headers.get("Content-Range") != f"bytes {interval}/{total}":
+                        raise ValueError(f"Unexpected byte range for {name}")
+                    block = response.read(length + 1)
+                    if len(block) != length:
+                        raise IOError(f"Unexpected block length for {name}")
+                    out.write(block)
             if digest(part) != expected:
                 raise IOError(f"SHA-256 mismatch: {name}")
             os.replace(part, path)
