@@ -224,6 +224,7 @@ to `MEAN`.
 
 | Method | Path | Description |
 |---|---|---|
+| `POST` | `/api/v1/analysis/hyperreal-portrait` | [Create a reference-guided portrait](hyperreal-portrait.md) from uploaded frames or one stored job. Returns two PNGs and a JSON report in a ZIP. |
 | `POST` | `/api/v1/analysis/sharpness` | Analyse frame sharpness |
 | `POST` | `/api/v1/analysis/movement` | Detect movement between frames |
 | `GET` | `/api/v1/analysis/plugins` | List all registered analysis plugins |

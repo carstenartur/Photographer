@@ -2,6 +2,8 @@
 
 Start the application with the [quick start](quickstart.md). Open its web address and sign in as `admin` using the password configured for that deployment. The **Dashboard** shows configured camera profiles and recent jobs. You can try the capture workflow with the built-in **Mock** backend before connecting a camera.
 
+Choose **Portrait** to [process an existing portrait series](hyperreal-portrait.md) from your computer or a completed capture job. You can compare and download results without connecting a camera.
+
 ## Create a camera profile
 
 1. Choose **Add Camera** on the dashboard.

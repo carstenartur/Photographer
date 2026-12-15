@@ -2,6 +2,8 @@
 
 Provider implementations and provider-local support code for the neutral vision contracts owned by `common-api`.
 
+The local [YuNet detector](src/main/resources/com/photographer/focusstack/ai/local/YUNET-NOTICE.md) provides five facial landmarks for [Hyperreal Portrait](../docs/hyperreal-portrait.md).
+
 ## Purpose
 
 This module contains Gemini, local bird detection, mock and composition-oriented vision-provider implementations. The `common-api` module owns the public provider port and shared value types.

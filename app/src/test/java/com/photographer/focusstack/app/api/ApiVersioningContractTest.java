@@ -2,6 +2,7 @@ package com.photographer.focusstack.app.api;
 
 import com.photographer.focusstack.analysis.controller.AnalysisController;
 import com.photographer.focusstack.analysis.controller.PluginController;
+import com.photographer.focusstack.analysis.controller.PortraitController;
 import com.photographer.focusstack.analysis.controller.StackMergeController;
 import com.photographer.focusstack.app.controller.SystemInfoController;
 import com.photographer.focusstack.app.plugin.PluginManagementController;
@@ -30,6 +31,7 @@ class ApiVersioningContractTest {
     private static final List<Class<?>> REST_CONTROLLERS = List.of(
             AnalysisController.class,
             PluginController.class,
+            PortraitController.class,
             StackMergeController.class,
             SystemInfoController.class,
             PluginManagementController.class,

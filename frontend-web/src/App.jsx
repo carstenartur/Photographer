@@ -20,6 +20,7 @@ const RawOriginal = lazy(() => import('./pages/RawOriginal'));
 const JobList = lazy(() => import('./pages/JobList'));
 const JobDetail = lazy(() => import('./pages/JobDetail'));
 const StackGallery = lazy(() => import('./pages/StackGallery'));
+const HyperrealPortrait = lazy(() => import('./pages/HyperrealPortrait'));
 const HdrTimelapse = lazy(() => import('./pages/HdrTimelapse'));
 const FaceOrbit = lazy(() => import('./pages/FaceOrbit'));
 const ObserverDashboard = lazy(() => import('./pages/ObserverDashboard'));
@@ -53,6 +54,7 @@ function AuthenticatedApp() {
               <Route path="/jobs" element={<JobList />} />
               <Route path="/jobs/:id" element={<JobDetail />} />
               <Route path="/gallery" element={<StackGallery />} />
+              <Route path="/portrait" element={<HyperrealPortrait />} />
               <Route path="/hdr-timelapse" element={<HdrTimelapse />} />
               <Route path="/face-orbit" element={<FaceOrbit />} />
               <Route path="/observer" element={<ObserverDashboard />} />
