@@ -214,9 +214,9 @@ export default function HyperrealPortrait() {
 
   return <div className="page hp">
     <h1>Hyperreal Portrait</h1>
-    <p>Use 1–12 upright photos of the same person with matching framing. Photographer processes them on this server.
-      {focusStack ? 'Use 2–12 different focus positions with a steady pose and expression.'
-        : 'Eyes and mouth are protected using the reference face.'}</p>
+    <p>{focusStack ? 'Use 2–12 focus positions with a steady pose and expression.'
+      : 'Use 1–12 photos. The reference protects the eyes and mouth.'}
+      {' '}Choose upright photos of the same person with matching framing. Photographer processes them on this server.</p>
     <form onSubmit={e => { e.preventDefault(); renderPortrait(); }} onChange={() => { setResult(null); setError(''); }}>
       <fieldset className="card" disabled={busy}>
         <legend>Portrait series</legend>
