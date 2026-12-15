@@ -79,7 +79,7 @@ class PortraitControllerTest {
     void rejectsUnreadableInconsistentAndFacelessInputs() throws Exception {
         var mvc = endpoint(processor);
         mvc.perform(multipart(URL).file("frames", new byte[]{1, 2, 3})).andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.detail").value("Cannot read portrait 1. Use JPEG, PNG or supported CR3."));
+                .andExpect(jsonPath("$.detail").value("Cannot read portrait 1. Use JPEG, PNG, BMP or supported CR3."));
         mvc.perform(multipart(URL).file(blank(100)).file(blank(101))).andExpect(status().isBadRequest());
         mvc.perform(multipart(URL).file(blank(100))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.detail").value("No usable single face. Choose a clear, upright, frontal reference."));
