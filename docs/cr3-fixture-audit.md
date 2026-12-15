@@ -32,15 +32,15 @@ Reproduzierbar (z. B. nach `mvn -B test-compile -pl canon-cr3-core,canon-cr3-ima
 | `eosr-iso-low.cr3`  | Canon EOS R | **12 800** ⚠ | 4.0 | 0.004 | 24 mm | 6888 × 4546 | 6743 × 4499 | 2026-04-17 18:30:31 |
 | `eosr-iso-mid.cr3`  | Canon EOS R | **12 800** ⚠ | 4.0 | 0.004 | 24 mm | 6888 × 4546 | 6743 × 4499 | 2026-04-17 18:30:37 |
 | `eosr-iso-high.cr3` | Canon EOS R | **12 800** ⚠ | 4.0 | 0.004 | 24 mm | 6888 × 4546 | 6743 × 4499 | 2026-04-17 18:30:43 |
-| `sample.cr3`             | G5 X Mark II | 125  | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:18:45 *(siehe Hinweis)* |
+| `sample.cr3`             | G5 X Mark II | 400  | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-13 19:53:11 |
 | `sample-tele.cr3`        | G5 X Mark II | 125  | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:18:51 |
-| `sample-wide.cr3`        | G5 X Mark II | 125  | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:18:57 *(siehe Hinweis)* |
+| `sample-wide.cr3`        | G5 X Mark II | 125  | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:18:28 |
 | `sample-iso-high.cr3`    | G5 X Mark II | 1600 | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:19:12 |
 | `sample-wb-tungsten.cr3` | G5 X Mark II | 1600 | 2.8 | 0.3 | 8.8 mm | 5632 × 3710 | 5495 × 3667 | 2026-04-15 21:19:26 |
 
-> ⚠ **Wichtigste neue Beobachtung:** alle drei `eosr-iso-*.cr3`-Dateien melden in EXIF identisch **ISO 12800** — der Dateiname suggeriert eine ISO-Variation, die im Korpus tatsächlich **nicht vorhanden** ist. Der Variations-Korpus für ISO existiert nur auf der G5 X II (125 ↔ 1600). Siehe §4.4.
+> ⚠ **Wichtigste neue Beobachtung:** alle drei `eosr-iso-*.cr3`-Dateien melden in EXIF identisch **ISO 12800** — der Dateiname suggeriert eine ISO-Variation, die im Korpus tatsächlich **nicht vorhanden** ist. Der Variations-Korpus für ISO existiert nur auf der G5 X II (125, 400, 1600). Siehe §4.4.
 
-> *Hinweis:* `sample-tele.cr3`, `sample-wide.cr3`, `sample.cr3` haben dieselbe Brennweite 8.8 mm in EXIF, sind also vermutlich Burst-Frames mit gleicher Optik (siehe §4.1) — die Dateinamen `tele`/`wide` spiegeln nicht zwingend reale Brennweitenunterschiede wider.
+> *Hinweis:* `sample-tele.cr3`, `sample-wide.cr3`, `sample.cr3` haben laut EXIF dieselbe Brennweite von 8,8 mm. `sample.cr3` zeigt ein anderes Motiv und entstand zwei Tage früher. Die drei Dateien bilden keine Schärfereihe.
 
 <a name="preview-thumbnail-track-layout"></a>
 
@@ -268,13 +268,13 @@ Aus der Codebasis verifiziert: in `CrxLosslessRawDecoder` und `EosRPipelineDiagn
 | Gruppe | Kamera | Frames | EXIF identisch | Plane-Größe Δ |
 |---|---|---|---|---|
 | `eosr-iso-{low,mid,high}.cr3` | EOS R | 3 (`18:30:31`, `:37`, `:43`, ~ 6 s) | model, iso, f, t, mm, sensor | ≤ 0.4 % pro Plane (siehe §1.6) |
-| `sample.cr3` / `sample-tele.cr3` / `sample-wide.cr3` | G5 X II | 3 (`21:18:45`, `:51`, `:57`) | model, iso=125, f, t, mm | ≤ 9 % Σ Tile |
+| `sample-wide.cr3` / `sample-tele.cr3` | G5 X II | 2 (`21:18:28`, `:51`) | model, iso=125, f, t, mm | siehe §1.6 |
 
-**Konsequenz**: pixelweise Differenzbild zweier Burst-Frames würde nahezu nur Rauschen enthalten und ist eine kostenlose Validierungs-Achse für jeden Pixel-Decoder.
+Vor einem pixelweisen Rauschvergleich müssen Bildausschnitt, Registrierung und Bewegung geprüft werden.
 
 ### 4.2 Gleiche Kamera, unterschiedliche ISO
 
-Nur G5 X II hat reale ISO-Variation: ISO 125 (`sample*.cr3`) ↔ ISO 1600 (`sample-iso-high.cr3`, `sample-wb-tungsten.cr3`).
+Nur G5 X II hat reale ISO-Variation: ISO 125 (`sample-wide.cr3`, `sample-tele.cr3`), ISO 400 (`sample.cr3`) und ISO 1600 (`sample-iso-high.cr3`, `sample-wb-tungsten.cr3`).
 EOS R hat keine ISO-Variation im Korpus (alle ISO 12800).
 
 ISO 125 → ISO 1600 ändert die G5 X II CRX_BIG-Größe nicht systematisch (Σ Tile sample-iso-high = 5.49 + 5.54 MB ≈ 11 MB; sample-wide = 21.5 MB — der Faktor 2 erklärt sich nur teilweise durch ISO; die `sample-iso-high.cr3`-Datei ist ~½ so groß, weil sie vermutlich einfacher entropie-kodierbar ist (weniger Detail / mehr Sättigung), nicht weil das ISO direkt die Compression-Rate steuert).

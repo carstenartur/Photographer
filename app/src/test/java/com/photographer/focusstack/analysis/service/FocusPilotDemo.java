@@ -23,16 +23,15 @@ final class FocusPilotDemo {
     /** Decoder and fusion check only. These repository samples have no verified focus order. */
     static void rawSmoke(Path dir) throws Exception {
         Path samples = Path.of("../canon-cr3-imageio/src/test/resources/samples");
-        var frames = List.of(new Frame("sample.cr3", "a", "unknown", 1, 0, 0),
-                new Frame("sample-tele.cr3", "b", "unknown", 1, 0, 0),
-                new Frame("sample-wide.cr3", "c", "unknown", 1, 0, 0));
+        var frames = List.of(new Frame("sample-wide.cr3", "a", "unknown", 1, 0, 0),
+                new Frame("sample-tele.cr3", "b", "unknown", 1, 0, 0));
         var capture = new Capture("Canon PowerShot G5 X Mark II", "unknown", "file", "8.8 mm",
                 "2.8", "0.3 s", 125, "unknown", "fixture order");
         var detail = new Detail("Technical check only", new Box(50, 50, 128, 128), null);
         var series = new Series("smoke", "fixtures", Split.CALIBRATION, "smoke", capture,
                 new Box(2400, 1600, 512, 512), frames, List.of(detail), true);
         var settings = new FocusStudy.Settings(64, 0.3, 10_000, 3, 50);
-        var study = new FocusStudy("raw-smoke-v1", "local", "No optical labels", "EDF variance 5", List.of(series));
+        var study = new FocusStudy("raw-smoke-v2", "local", "No optical labels", "EDF variance 5", List.of(series));
         FocusPilot.write(dir.resolve("inputs.json"), study.inspect(samples));
         FocusPilot.write(dir.resolve("settings.json"), settings);
         FocusPilot.write(dir.resolve("smoke.json"), new FocusReplay(samples, settings).run(series, dir));

@@ -37,6 +37,10 @@ public final class FocusPilot {
         if (args[0].equals("demo")) {
             dir = Files.createTempDirectory(Files.createDirectories(dir), "synthetic-");
             FocusPilotDemo.run(dir);
+        } else if (args[0].equals("benchmark")) {
+            dir = FocusBenchmark.run(dir);
+        } else if (args[0].equals("benchmark-demo")) {
+            dir = FocusBenchmark.demo(dir);
         } else if (args[0].equals("raw-smoke")) {
             dir = Files.createTempDirectory(Files.createDirectories(dir), "raw-smoke-");
             FocusPilotDemo.rawSmoke(dir);

@@ -21,7 +21,7 @@ Each tile passes if any frame reaches the requested normalized ImageJ Laplacian-
 
 ### Check whether a stop preserves the subject
 
-A tile can pass on background texture while the required lettering is still blurred. In the [optical pilot](focus-pilot.md), a reproducible example reaches coverage after frame 1 but only resolves the required lines in frame 3. Treat the prefix as advice. Continue capturing complete sequences during validation.
+A tile can pass on background texture while the required lettering is still blurred. In the [optical pilot](focus-pilot.md), a reproducible example reaches coverage after frame 1 but only resolves the required lines in frame 3. Use the [local benchmark](focus-benchmark.md) for longer RAW sequences, including the 999-frame macro dataset. Treat the prefix as advice. Continue capturing complete sequences during validation.
 
 ```bash
 mvn -B -pl app -am -Pfocus-pilot -DskipTests test

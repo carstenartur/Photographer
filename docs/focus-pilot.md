@@ -31,7 +31,9 @@ The independent Fiji full-stack variance check also retained contrast 1.0 on the
 mvn -B -pl app -am -Pfocus-pilot -DskipTests -Dfocus.phase=raw-smoke test
 ```
 
-This develops three [PowerShot G5 X Mark II fixtures](cr3-fixture-audit.md) in the order `sample.cr3`, `sample-tele.cr3`, `sample-wide.cr3`. It tests a fixed 512 × 512 crop at (2400, 1600), exports its registered frames and measures the full colour merge. The default 0.3 threshold left all nine requested tiles uncovered on all three prefixes. `smoke.json` contains the reports and timings. The optional Fiji command below also accepts this output directory. Focus steps, firmware and independent optical judgments are unavailable for this check. Exclude these files from pilot conclusions.
+This develops the two ISO 125 [PowerShot G5 X Mark II fixtures](cr3-fixture-audit.md) in capture order, `sample-wide.cr3` followed by `sample-tele.cr3`. The ISO 400 fixture `sample.cr3` shows another scene. It tests a fixed 512 × 512 crop at (2400, 1600), exports its registered frames and measures the full colour merge. The default 0.3 threshold left all nine requested tiles uncovered on both prefixes. `smoke.json` contains the reports and timings. The optional Fiji command below also accepts this output directory. Focus steps, firmware and independent optical judgments are unavailable for this check. Exclude these files from pilot conclusions.
+
+For comparisons on disk beyond the HTTP frame limit, see the [long-stack benchmark](focus-benchmark.md).
 
 ## Plan a private study
 

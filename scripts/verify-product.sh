@@ -13,6 +13,7 @@ python3 scripts/test_release_handoff.py
 python3 scripts/test_release_docker.py
 python3 scripts/test_verify_central_release.py
 python3 scripts/test_cr3_repository.py
+python3 scripts/test_fetch_focus_stack.py
 python3 scripts/test_validate_vision_module_boundaries.py
 python3 scripts/validate_vision_module_boundaries.py .
 python3 scripts/test_validate_documentation.py
