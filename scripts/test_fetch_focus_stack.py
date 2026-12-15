@@ -8,11 +8,44 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import fetch_focus_depth as depth
 import fetch_focus_stack as stack
 import fetch_focus_scenes as scenes
 
 
 class FocusCacheTest(unittest.TestCase):
+    @patch("fetch_focus_depth.fetch")
+    def test_depth_pairs_cover_contiguous_test_split(self, download):
+        depth.prepare(Path("unused"), True, 1)
+        self.assertEqual(42, download.call_count)
+        offset = depth.LAYOUT["stack"][0]
+        for kind in ("stack", "disp"):
+            for i, call in enumerate(download.call_args_list[::2] if kind == "stack" else download.call_args_list[1::2]):
+                self.assertEqual(f"{kind}{i}.bin", call.args[1])
+                self.assertRegex(call.args[2], "^[0-9a-f]{64}$")
+                start, size, total = call.kwargs["byte_range"]
+                self.assertEqual((offset, depth.TOTAL), (start, total))
+                offset += size
+        self.assertEqual(depth.TOTAL, offset)
+
+    @patch("fetch_focus_stack.urllib.request.urlopen")
+    def test_range_download_refuses_whole_container_and_accepts_exact_block(self, download):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sha = hashlib.sha256(b"ok").hexdigest()
+            wrong = io.BytesIO(b"ok")
+            wrong.status = 200
+            right = io.BytesIO(b"ok")
+            right.status = 206
+            right.headers = {"Content-Range": "bytes 7-8/9"}
+            download.side_effect = [wrong, right]
+            with self.assertRaises(ValueError):
+                stack.fetch(root, "tile", sha, False, byte_range=(7, 2, 9))
+            self.assertFalse((root / "tile").exists())
+            stack.fetch(root, "tile", sha, False, byte_range=(7, 2, 9))
+            self.assertEqual("bytes=7-8", download.call_args.args[0].get_header("Range"))
+            self.assertEqual(b"ok", (root / "tile").read_bytes())
+
     @patch("fetch_focus_scenes.fetch")
     def test_public_scene_order_hashes_and_optional_screen(self, download):
         with tempfile.TemporaryDirectory() as tmp:

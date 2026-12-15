@@ -100,3 +100,46 @@ A second visual screen compared the full stack and both reduced stacks across th
 | `scene9` | (448, 0) | The white lettering also shows edge artifacts in `ADAPTIVE-SML_BRACKET.png`. |
 
 For Adaptive, a shorter stack can change the reference exposure and hence the coordinates. Differences may involve residual motion, registration, resampling or blending. A visually poor full result cannot certify a reduced result. The sample is useful for finding failure cases. It provides no two-reader verdict, general image-quality equivalence or evidence for stopping a Canon sequence early.
+
+## Replay the Gallery area selection on original JPEGs
+
+The Gallery lays about ten cells along the shorter side and at most twenty on the longer side. With these 640 × 896 originals, its 10 × 14 cells coincide with the pilot's 64-pixel boxes. The diagnostic also tries a coarser 8 × 8 grid by selecting the cells containing the same detail centres. To reproduce, set `RUN` to the completed public `--screen` suite above. Use an absolute path and keep the original JPEGs in its parent directory.
+
+```bash
+mvn -B -pl app -am test -Dtest=FocusAreaReplayTest -Dsurefire.failIfNoSpecifiedTests=false \
+    "-Dfocus.area.replay=$RUN"
+```
+
+This invokes the file processor with `ADAPTIVE_AUTO` using a 512 MiB decode budget. The timed interval includes opening, decoding and scoring the JPEGs, rereading the selected inputs, fusion and PNG encoding. It excludes transport and UI. One warmup precedes three trials with rotating order. The test checks repeated PNGs and agreement between the exact selection and the earlier pilot. The printed CSV records the individual trials.
+
+On 15 December 2026 the full stacks used all 90 JPEGs. The 8 × 8 comparison kept 25 images and included a clear source for 18 of 20 details. The current grid kept 17 and covered all 20. The paired median processing saving was 61.8% with the current grid in the instrumented Maven run. An earlier two-way run without test instrumentation measured 57.0%. Both used the same shared Linux host with Java 25 and nine visible processors. The grid was refined after inspecting these examples. They remain development data. Performance on full-resolution RAW, unmarked detail and final optical quality require separate checks.
+
+## Test by depth and imposed motion
+
+The optional [mDFF test split](https://github.com/MaximilianStaab/mDFF) by Caner Hazirbas, Sebastian Georg Soyer, Maximilian Christian Staab, Laura Leal-Taixé and Daniel Cremers accompanies [Deep Depth From Focus](https://arxiv.org/abs/1704.01085), ACCV 2018. The data are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The downloader reads only the contiguous test arrays of the published HDF5 revision, about 444 MB. It checks the byte ranges and the [42 SHA-256 values](../examples/focus-pilot/mdff.sha256). Training and validation data remain on the server. No photographs are included in Git.
+
+```bash
+DEPTH="$HOME/.cache/photographer/mdff"
+python3 scripts/fetch_focus_depth.py "$DEPTH"
+mvn -B -pl app -am test -Dtest=FocusDepthReplayTest -Dsurefire.failIfNoSpecifiedTests=false \
+    "-Dfocus.depth.replay=$DEPTH"
+```
+
+Use `--offline` to verify the cache without downloads. The test prints a path to a new CSV. It uses 21 scenes with ten 552 × 309 images each. The order in the file is used only for retrospective analysis. No chronological focus sweep or camera stop can be inferred.
+
+- On each grid, keep cells with at least 80% finite positive depth samples. Rank the cells by median depth and use the nearest ranks to the 10th, 50th and 90th percentiles. Selection uses only the RGB data within those cells. Changing grids can change the locations.
+- For each location, compare the best Tenengrad response among the retained sources with the best response among all sources. This Sobel-based measure and SML both respond to texture and noise. A ratio near one cannot establish optical sharpness. Depth selects regions independently of colour and does not provide sharpness labels.
+- Separately fuse all ten images for each mode. Keep the first stationary and shift later frames alternately three pixels right and left with replicated boundaries. Measure mean absolute luma change within each cell relative to the same mode on the unperturbed stack, excluding three columns on each side. Smaller values indicate stability under this perturbation. An already blurred baseline can also be stable.
+
+| Grid | Retained frames including fallback | Full stack fallback | Lowest retained gradient ratio on reduced stacks |
+|---|---:|---:|---:|
+| 8 × 8 | 56/210 | 3/21 | 0.922 |
+| 18 × 10 (Gallery) | 36/210 | 0/21 | 0.936 |
+
+The following medians cover the 63 Gallery cells. Both registration methods adjusted all 189 perturbed frames. The original Adaptive mode was the most stable in this test. Fixed alignment remains an explicit choice for input that is already registered.
+
+| Method | Adjustments on unperturbed input | Median absolute change in luma (0–255) |
+|---|---:|---:|
+| ADAPTIVE | 171/189 | 0.82 |
+| ADAPTIVE_AUTO | 21/189 | 1.91 |
+| ADAPTIVE_FIXED | 0/189 | 6.17 |
