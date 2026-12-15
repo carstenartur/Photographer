@@ -163,7 +163,7 @@ public final class BitReader {
         return CrxEntropyState.packDetailCode(k, value, value >>> k);
     }
 
-    // A detail row borrows the left-aligned word until a run, a refill or the end of the row.
+    // A prediction or detail row borrows the left-aligned word until a run, a refill or the end of the row.
     long bufferedWord() {
         return buffer;
     }
@@ -172,7 +172,7 @@ public final class BitReader {
         return available;
     }
 
-    void commitDetailWord(int remaining) {
+    void commitBufferedWord(int remaining) {
         assert remaining >= 0 && remaining <= available;
         consume(available - remaining);
     }

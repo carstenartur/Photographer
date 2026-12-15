@@ -10,6 +10,21 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class CrxNativeLosslessPlaneTest {
     @Test
+    void predictionRowRejectsAnEscapedOutOfRangeSampleAndEveryTruncation() {
+        // Two midpoint samples, then a zero run flag and an escape literal of 16384.
+        byte[] data = HexFormat.of().parseHex("0000000000200000800000000004080000");
+        var bits = new BitReader(data);
+        assertThatThrownBy(() -> CrxNativeLosslessPlane.decodeSensor(bits, 2, 2, 0, 0, (x, y, row) -> {}))
+                .isInstanceOf(IOException.class).hasMessageContaining("14-bit sensor range");
+        assertThat(8 * bits.bytePosition() + (-bits.bufferedCount() & 7)).isEqualTo(131);
+        for (int size = 0; size < data.length; size++) {
+            var truncated = new BitReader(data, 0, size);
+            assertThatThrownBy(() -> CrxNativeLosslessPlane.decodeSensor(truncated, 2, 2, 0, 0, (x, y, row) -> {}))
+                    .isInstanceOf(IOException.class).hasMessageContaining("end of data");
+        }
+    }
+
+    @Test
     void decodesLeftRowThreeCopiesNorthInterruptionAndMedianIntoTheChosenCfaSites() throws IOException {
         // Prefix, four regular sites; next line starts with 1110 (three copies, then an interruption).
         byte[] bytes = HexFormat.of().parseHex("abcd000000000020305f800933da80ff");

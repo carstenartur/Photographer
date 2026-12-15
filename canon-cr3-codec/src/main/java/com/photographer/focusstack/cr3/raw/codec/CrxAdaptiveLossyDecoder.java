@@ -125,7 +125,7 @@ final class CrxAdaptiveLossyDecoder {
             var band = plane.subbands().get(index);
             int count = Math.toIntExact(band.dataSize()) - band.paddingBytes();
             var bits = new BitReader(track.window(Math.toIntExact(band.dataOffset()), count,
-                    CrxLossyDecoder.SUBBAND_READ_AHEAD));
+                    CrxLossyDecoder.subbandReadAhead(index)));
             var shape = shapes[index];
             bands[index] = index == 0
                     ? CrxNativeLosslessPlane.approximation(bits, shape.width(), shape.height())
