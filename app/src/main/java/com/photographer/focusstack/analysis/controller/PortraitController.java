@@ -7,6 +7,11 @@ import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.camera.service.StackingJobService;
 import com.photographer.focusstack.face.analysis.PortraitFusion.InvalidPortrait;
 import com.photographer.focusstack.face.analysis.PortraitFusion.Settings;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -32,6 +37,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 @RestController
+@Tag(name = "Hyperreal Portrait", description = "Reference-guided portrait fusion on the local server.")
 @RequestMapping({ApiPaths.V1 + "/analysis", ApiPaths.LEGACY + "/analysis"})
 public final class PortraitController {
     private final PortraitProcessor processor;
@@ -47,6 +53,11 @@ public final class PortraitController {
     }
 
     @PostMapping(value = "/hyperreal-portrait", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Create a portrait from 1–12 uploaded frames or one stored job",
+            description = "Reference 0 selects automatically. A positive reference is a one-based frame number.")
+    @ApiResponse(responseCode = "200", description = "Reference PNG, portrait PNG and JSON report",
+            content = @Content(mediaType = "application/zip", schema = @Schema(type = "string", format = "binary")))
+    @ApiResponse(responseCode = "400", description = "Invalid settings, unusable inputs or insufficient subpixel shifts")
     public void portrait(@RequestPart(value = "frames", required = false) List<MultipartFile> upload,
                          @RequestParam(required = false) String jobId,
                          @RequestParam(defaultValue = "0") int reference,
