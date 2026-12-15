@@ -9,7 +9,11 @@ import java.io.IOException;
 /** Native decoder for three-level, 14-bit Canon CRX V1 C-RAW sensor tracks. */
 public final class CrxLossyDecoder {
     // All ten subbands of a plane can have a live entropy window during synthesis.
-    static final int SUBBAND_READ_AHEAD = 16 * 1024;
+    // A coarser level supplies roughly half as many rows and columns as the next.
+    // Budget 2 KiB for each coarse band, 4 KiB for middle and 8 KiB for fine.
+    static int subbandReadAhead(int index) {
+        return index < 4 ? 2048 : index < 7 ? 4096 : 8192;
+    }
 
     // Measured with isolated signed coefficient pulses and pinned full-sensor references.
     private static final int[] INVERSE_QUANTIZATION = {
@@ -125,7 +129,7 @@ public final class CrxLossyDecoder {
             int count = Math.toIntExact(band.dataSize()) - band.paddingBytes();
             int bw = shapes[b].width(), bh = shapes[b].height();
             int factor = uniformQuantizationStep(band.quantValue());
-            var bits = new BitReader(data.window(start, count, SUBBAND_READ_AHEAD));
+            var bits = new BitReader(data.window(start, count, subbandReadAhead(b)));
             if (b == 0) {
                 bands[b] = CrxNativeLosslessPlane.approximation(bits, bw, bh);
             } else {

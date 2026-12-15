@@ -125,6 +125,13 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                 source = (x, y) -> raster.getSample(x, y, channel);
             }
             Cr3Workers.run(workers, worker -> {
+                if (banks != null && decode != null && width >= Tile.EDGE && height >= Tile.EDGE
+                        && (width & 1) == 0 && (height & 1) == 0) {
+                    frame.renderMirrors(Pixels.stripeStart(worker, height / 2, workers),
+                            Pixels.stripeStart(worker + 1, height / 2, workers), colorScale, banks[channel],
+                            decode, output16, tiles[worker], source);
+                    return;
+                }
                 int first = Pixels.stripeStart(worker, height, workers);
                 int end = Pixels.stripeStart(worker + 1, height, workers);
                 frame.renderStripe(first, end, colorScale, source, decode, output16, output8, tiles[worker]);
@@ -275,6 +282,92 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             double x = dx * scale, y = dy * scale;
             return scale > 0 && x <= cx && y <= cy && (validSourceRadius == diagonal
                     || Math.hypot(Math.ceil(cx + x) - cx, Math.ceil(cy + y) - cy) <= validSourceRadius);
+        }
+
+        // A 28-pixel output block leaves room for both bilinear taps and a
+        // small displacement inside each 32-pixel source patch. The four
+        // mirrored patches share the existing tile's radiance storage.
+        private static final int BLOCK = 28;
+        private static final int EDGE = Tile.EDGE;
+        private static final int PATCH = EDGE * EDGE;
+
+        private void renderMirrors(int first, int end, double colorScale, short[] bank,
+                                   double[] decode, short[] output, Tile tile, Source source) {
+            for (int y = first; y < end; y += BLOCK) {
+                int bottom = Math.min(end, y + BLOCK);
+                for (int x = 0; x < width / 2; x += BLOCK) {
+                    int right = Math.min(width / 2, x + BLOCK);
+                    if (!renderFour(x, y, right, bottom, colorScale, bank, decode, output, tile.radiance)) {
+                        // An estimate can miss a tap at a border or under strong distortion.
+                        // Recompute all four blocks from the still untouched source bank.
+                        int rx = width - right, ry = height - bottom;
+                        renderTile(x, y, right, bottom, colorScale, source, decode, output, null, tile);
+                        renderTile(rx, y, width - x, bottom, colorScale, source, decode, output, null, tile);
+                        renderTile(x, ry, right, height - y, colorScale, source, decode, output, null, tile);
+                        renderTile(rx, ry, width - x, height - y, colorScale, source, decode, output, null, tile);
+                    }
+                }
+            }
+        }
+
+        private boolean renderFour(int x0, int y0, int x1, int y1, double colorScale, short[] bank,
+                                   double[] decode, short[] output, double[] shaded) {
+            // The projected midpoint is a hint, never a bound. Verify every
+            // footprint below before reading any of its four source taps.
+            int midX = (x0 + x1) >>> 1, midY = (y0 + y1) >>> 1;
+            double midScale = colorScale * lookup(geometry, xSquare[midX] + ySquare[midY]);
+            int sx0 = Math.clamp((int) (cx + (midX - cx) * midScale) - (EDGE / 2 - 1), 0, width - EDGE);
+            int sy0 = Math.clamp((int) (cy + (midY - cy) * midScale) - (EDGE / 2 - 1), 0, height - EDGE);
+            for (int y = sy0, i = 0; y < sy0 + EDGE; y++) {
+                int top = y * width;
+                int bottom = (height - 1 - y) * width;
+                double ry = ySquare[y];
+                for (int x = sx0; x < sx0 + EDGE; x++, i++) {
+                    double correction = lookup(gain, xSquare[x] + ry);
+                    int rx = width - 1 - x;
+                    shaded[i] = decode[bank[top + x] & 0xffff] * correction;
+                    shaded[i + PATCH] = decode[bank[top + rx] & 0xffff] * correction;
+                    shaded[i + 2 * PATCH] = decode[bank[bottom + x] & 0xffff] * correction;
+                    shaded[i + 3 * PATCH] = decode[bank[bottom + rx] & 0xffff] * correction;
+                }
+            }
+            int sx2 = width - 1 - sx0, sy2 = height - 1 - sy0;
+            for (int y = y0; y < y1; y++) {
+                int top = y * width, bottom = (height - 1 - y) * width;
+                double ry = ySquare[y], dy = y - cy;
+                for (int x = x0; x < x1; x++) {
+                    double scale = colorScale * lookup(geometry, xSquare[x] + ry);
+                    // Opposite source sites have the same squared radius. Form
+                    // each coordinate independently so both rounding and tap
+                    // order match the ordinary sampler, even at integer sites.
+                    double dx = (x - cx) * scale, shiftY = dy * scale;
+                    double sx = cx + dx, mx = cx - dx, sy = cy + shiftY, my = cy - shiftY;
+                    int left = (int) sx - sx0, right = sx2 - (int) mx;
+                    int upper = (int) sy - sy0, lower = sy2 - (int) my;
+                    // Mirrored patches have decreasing indices, so the second
+                    // tap there is at index - 1 instead of index + 1.
+                    if ((left | upper | (right - 1) | (lower - 1)) < 0
+                            || left >= EDGE - 1 || upper >= EDGE - 1 || right >= EDGE || lower >= EDGE
+                            || !(sx >= 0 && sy >= 0 && scale > 0)) {
+                        return false;
+                    }
+                    int rx = width - 1 - x;
+                    double fx = sx - (int) sx, gx = mx - (int) mx;
+                    double fy = sy - (int) sy, gy = my - (int) my;
+                    output[top + x] = sample(shaded, upper * EDGE + left, 1, EDGE, fx, fy);
+                    output[top + rx] = sample(shaded, PATCH + upper * EDGE + right, -1, EDGE, gx, fy);
+                    output[bottom + x] = sample(shaded, 2 * PATCH + lower * EDGE + left, 1, -EDGE, fx, gy);
+                    output[bottom + rx] = sample(shaded, 3 * PATCH + lower * EDGE + right, -1, -EDGE, gx, gy);
+                }
+            }
+            return true;
+        }
+
+        private static short sample(double[] src, int i, int dx, int dy, double fx, double fy) {
+            double tl = src[i], tr = src[i + dx], bl = src[i + dy], br = src[i + dy + dx];
+            double upper = tl + fx * (tr - tl);
+            double value = upper + fy * (bl + fx * (br - bl) - upper);
+            return Srgb16Encoder.encode(value / 65535);
         }
 
         void renderStripe(int first, int end, double colorScale, Source source, double[] decode,

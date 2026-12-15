@@ -31,6 +31,24 @@ class OpticalCorrectionRegressionTest {
     };
 
     @Test
+    void mirroredTilesMatchTheOrdinarySamplerAtBordersAndAcrossStripes() {
+        for (int[] shape : new int[][]{{32, 32}, {56, 58}, {130, 94}, {1026, 778}}) {
+            int width = shape[0], height = shape[1];
+            for (int fixture : new int[]{0, 6, 8}) {
+                var dense = image(width, height, 16, true);
+                // A translated view forces the original sampler on exactly the same samples.
+                var view = image(width + 2, height + 2, 16, true).getSubimage(1, 1, width, height);
+                fill(dense);
+                fill(view);
+                double strength = fixture == 0 ? 0 : fixture == 6 ? .35 : 1;
+                correction(fixture).applyToOwned(view, true, 1, strength);
+                correction(fixture).applyToOwned(dense, true, 4, strength);
+                assertEquals(hash(view), hash(dense), width + "x" + height + ", fixture " + fixture);
+            }
+        }
+    }
+
+    @Test
     void preservesEveryCodeAcrossTransferFunctionsShadingAndWorkerCounts() {
         // Opposite distortion signs cover repeated cells, adjacent cells, skipped source
         // columns and changing source rows. The large cases use multiple stripes whose

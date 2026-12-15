@@ -95,35 +95,60 @@ final class CrxNativeLosslessPlane {
         int above = previousRow[0];
         int left = above;
         int aboveLeft = above;
+        int k = state.k();
+        long word = bits.bufferedWord();
+        int remaining = bits.bufferedCount();
         while (x < last) {
             int aboveRight = previousRow[x + 1];
             int prediction;
-            if (left == above && above == aboveRight && bits.readBit() == 1) {
-                int end = x + state.readRunLength(width - x);
-                while (x < end) {
-                    output[x++] = left;
-                }
-                if (x >= last) {
-                    if (x == last) {
-                        readLastSample(output, x, previousRow[x]);
+            if (((left ^ above) | (above ^ aboveRight)) == 0) {
+                // Both a zero flag and the first sample following a run predict from above.
+                bits.commitBufferedWord(remaining);
+                if (bits.readBit() == 1) {
+                    int end = x + state.readRunLength(width - x);
+                    while (x < end) {
+                        output[x++] = left;
                     }
-                    return;
+                    if (x >= last) {
+                        state.setK(k);
+                        if (x == last) {
+                            readLastSample(output, x, previousRow[x]);
+                        }
+                        return;
+                    }
+                    above = previousRow[x];
+                    aboveRight = previousRow[x + 1];
                 }
-                above = previousRow[x];
-                aboveRight = previousRow[x + 1];
-                // A run interrupted inside the row predicts its next sample from above.
                 prediction = above;
+                word = bits.bufferedWord();
+                remaining = bits.bufferedCount();
             } else {
                 prediction = CrxMedPredictor.med(left, above, aboveLeft);
             }
 
-            int unsigned = state.readPredictionResidual();
-            left = reconstruct(prediction, unsigned);
+            // Consume complete Rice codes locally. Refills, escapes and short tails
+            // still go through the bounded reader, including its quotient checks.
+            int zeros = Long.numberOfLeadingZeros(word);
+            int size = zeros + 1 + k;
+            int unsigned;
+            if (size <= remaining && zeros < CrxEntropyState.ESCAPE_QUOTIENT) {
+                unsigned = ((zeros - 1) << k) + (int) (word >>> (Long.SIZE - size));
+                remaining -= size;
+                word <<= size;
+            } else {
+                bits.commitBufferedWord(remaining);
+                unsigned = bits.readRice(k, CrxEntropyState.ESCAPE_QUOTIENT, CrxEntropyState.LITERAL_BITS);
+                word = bits.bufferedWord();
+                remaining = bits.bufferedCount();
+            }
+            left = reconstruct(prediction, unsigned, remaining);
             output[x++] = left;
-            state.updateK((unsigned >>> 1) + Math.abs(aboveRight - above));
+            k = CrxEntropyState.predictionWidth(k, unsigned, Math.abs(aboveRight - above));
             aboveLeft = above;
             above = aboveRight;
         }
+        bits.commitBufferedWord(remaining);
+        state.setK(k);
         readLastSample(output, last, CrxMedPredictor.med(left, above, aboveLeft));
     }
 
@@ -135,11 +160,17 @@ final class CrxNativeLosslessPlane {
     }
 
     private int reconstruct(int prediction, int unsigned) throws IOException {
+        return reconstruct(prediction, unsigned, bits.bufferedCount());
+    }
+
+    private int reconstruct(int prediction, int unsigned, int remaining) throws IOException {
         int value = prediction + CrxResidualSignMapper.decode(unsigned, CrxResidualSignMapper.Mapping.ZIG_ZAG);
         if (!sensorValues && (value < -(1 << 20) || value >= 1 << 20)) {
+            bits.commitBufferedWord(remaining);
             throw new IOException("CRX approximation coefficient outside the signed 21-bit range: " + value);
         }
         if (sensorValues && (value < 0 || value >= 2 * HALF_RANGE)) {
+            bits.commitBufferedWord(remaining);
             throw new IOException("CRX sample outside the 14-bit sensor range: " + value);
         }
         return value;

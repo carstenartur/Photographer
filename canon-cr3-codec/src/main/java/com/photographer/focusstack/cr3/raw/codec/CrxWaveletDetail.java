@@ -99,7 +99,7 @@ final class CrxWaveletDetail implements CrxWaveletTile.RowReader {
                 word <<= size;
                 remaining -= size;
             } else {
-                bits.commitDetailWord(remaining);
+                bits.commitBufferedWord(remaining);
                 if (size > remaining && bits.refillDetailWord()) {
                     word = bits.bufferedWord();
                     remaining = bits.bufferedCount();
@@ -127,7 +127,7 @@ final class CrxWaveletDetail implements CrxWaveletTile.RowReader {
             int coefficient = (symbol >>> 1) ^ -(symbol & 1);
             long expanded = (long) coefficient * factor;
             if (expanded < Integer.MIN_VALUE || expanded > Integer.MAX_VALUE) {
-                bits.commitDetailWord(remaining);
+                bits.commitBufferedWord(remaining);
                 throw new IOException("CRX dequantized detail coefficient exceeds the signed integer range");
             }
             output[x] = (int) expanded;
@@ -135,7 +135,7 @@ final class CrxWaveletDetail implements CrxWaveletTile.RowReader {
             history[x++] = (byte) left;
             above = aboveRight;
         }
-        bits.commitDetailWord(remaining);
+        bits.commitBufferedWord(remaining);
         state.setK(k);
         if (++row == height && bits.consumedBytes() != bits.length()) {
             throw new IOException("Unconsumed bytes at the end of a CRX detail subband");

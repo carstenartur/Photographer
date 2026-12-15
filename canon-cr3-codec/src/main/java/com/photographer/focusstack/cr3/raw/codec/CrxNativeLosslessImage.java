@@ -81,7 +81,8 @@ final class CrxNativeLosslessImage {
             var band = plane.subbands().getFirst();
             int x = tile * tileWidth + (plane.index() & 1);
             int y = plane.index() / 2;
-            var bits = new BitReader(track.window((int) band.dataOffset(), (int) band.dataSize()));
+            var bits = new BitReader(track.window((int) band.dataOffset(),
+                    (int) band.dataSize(), 16 * 1024));
             try {
                 CrxNativeLosslessPlane.decodeSensor(bits, columns, rows, x, y, consumer);
             } catch (IOException e) {

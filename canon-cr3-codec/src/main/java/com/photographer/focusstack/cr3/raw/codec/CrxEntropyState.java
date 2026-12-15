@@ -17,6 +17,15 @@ final class CrxEntropyState {
             4, 4, 5, 5, 6, 6, 7, 7, 8, 9, 10, 11, 12, 13, 14, 15
     };
 
+    // A row carries the width from one site to the next. The last threshold
+    // is 12 half-units, so four bits suffice for the saturated statistic.
+    private static final byte[] PREDICTION_WIDTHS = new byte[16 * 16];
+    static {
+        for (int i = 0; i < PREDICTION_WIDTHS.length; i++) {
+            PREDICTION_WIDTHS[i] = (byte) adaptHalfUnits(i >>> 4, i & 15);
+        }
+    }
+
     private final BitReader bits;
     private int k;
     private int runIndex;
@@ -77,7 +86,16 @@ final class CrxEntropyState {
         // Express the statistic in half-units of 2^k. Its three thresholds then
         // stay at 1, 6 and 12 for all widths. Even a 21-bit residual plus a
         // difference of signed approximation coefficients can safely be doubled.
-        int halfUnits = (value << 1) >>> k;
+        return adaptHalfUnits(k, (value << 1) >>> k);
+    }
+
+    static int predictionWidth(int k, int symbol, int gradient) {
+        // Double the statistic after discarding the residual sign bit.
+        int halfUnits = ((symbol & ~1) + 2 * gradient) >>> k;
+        return PREDICTION_WIDTHS[(k << 4) + Math.min(halfUnits, 12)];
+    }
+
+    private static int adaptHalfUnits(int k, int halfUnits) {
         int decrease = (halfUnits - 1) >> 31;
         int increase = ((5 - halfUnits) >>> 31) + ((11 - halfUnits) >>> 31);
         return Math.clamp(k + decrease + increase, 0, MAX_RICE_WIDTH);

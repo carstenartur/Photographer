@@ -14,6 +14,22 @@ class CrxAdaptiveQuantizationTest {
     private static final byte[] ODD_ROWS = {0, 0, 1, 44, (byte) 0x84, 0x44};
 
     @Test
+    void fineGroupsRespectPartialAndRepeatedEdgeCells() throws IOException {
+        // Two horizontal map cells with QP 150 and 152.
+        var map = CrxAdaptiveQuantization.read(new BitReader(new byte[]{0, 0, 1, 44, 0x40}), 32, 4);
+        for (int width = 1; width <= 10; width++) {
+            int columns = width;
+            var band = new CrxWaveletTile.Band(width, 1, row -> Arrays.fill(row, 0, columns, -2));
+            int[] row = new int[width + 1];
+            map.expand(band, 9, 16).rows().read(row);
+            int[] expected = new int[width + 1];
+            Arrays.fill(expected, 0, Math.min(4, width), -48);
+            if (width > 4) Arrays.fill(expected, 4, width, -64);
+            assertArrayEquals(expected, row);
+        }
+    }
+
+    @Test
     void expandsInGroupsUsingAveragedPairsAndAnUnpairedLastRow() throws IOException {
         var map = CrxAdaptiveQuantization.read(new BitReader(ODD_ROWS), 16, 20);
         var band = new CrxWaveletTile.Band(2, 3, row -> Arrays.fill(row, -2));
