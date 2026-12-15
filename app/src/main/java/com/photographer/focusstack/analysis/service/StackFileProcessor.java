@@ -46,7 +46,11 @@ public final class StackFileProcessor {
         RAW, RASTER, EMBEDDED_PREVIEW
     }
 
-    public record Result(byte[] png, Source source, int frameCount, int adjustedFrames) {
+    public record Result(byte[] png, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {
+        public Result(byte[] png, Source source, int frameCount, int adjustedFrames) {
+            this(png, source, frameCount, adjustedFrames, 0);
+        }
+
         public Result(byte[] png, Source source, int frameCount) {
             this(png, source, frameCount, 0);
         }
@@ -122,7 +126,8 @@ public final class StackFileProcessor {
             if (!ImageIO.write(merged.image(), "png", output)) {
                 throw new IOException("No PNG writer available for the merged stack");
             }
-            return new Result(output.toByteArray(), merged.source(), merged.frameCount(), merged.adjustedFrames());
+            return new Result(output.toByteArray(), merged.source(), merged.frameCount(),
+                    merged.adjustedFrames(), merged.locallyAdjustedFrames());
         } catch (RawDecodeBudget.LimitExceededException insufficient) {
             if (hasRaw) {
                 throw new RawDecodeException(insufficient.getMessage(), insufficient);
@@ -167,7 +172,8 @@ public final class StackFileProcessor {
                 if (accumulator == null) {
                     throw new IOException("No readable stack originals");
                 }
-                return new Merged(accumulator.image(), source, accepted, accumulator.adjustedFrames());
+                return new Merged(accumulator.image(), source, accepted, accumulator.adjustedFrames(),
+                        accumulator.locallyAdjustedFrames());
             } catch (IOException | RuntimeException | Error failure) {
                 tasks.shutdownNow();
                 throw failure;
@@ -286,7 +292,7 @@ public final class StackFileProcessor {
 
     private record Input(OriginalFrame frame, Dimension size, boolean cr3, boolean raw, long estimatedBytes) {}
 
-    private record Merged(BufferedImage image, Source source, int frameCount, int adjustedFrames) {}
+    private record Merged(BufferedImage image, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {}
 
     @FunctionalInterface
     private interface ReadOperation<T> {

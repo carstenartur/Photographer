@@ -11,6 +11,10 @@ public enum FocusFusion {
         void add(BufferedImage frame);
         BufferedImage image();
 
+        default int locallyAdjustedFrames() {
+            return 0;
+        }
+
         default int adjustedFrames() {
             return 0;
         }

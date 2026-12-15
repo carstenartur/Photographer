@@ -70,17 +70,19 @@ it('requests adaptive alignment and rejects a different fusion response', async 
   expect(screen.queryByText('Download Merged PNG')).not.toBeInTheDocument();
 });
 
-it('shows how many frames were transformed, excluding the reference', async () => {
+it.each([null, '0', '1'])('shows local adjustments (%s) within the adjusted frame count', async (local) => {
   vi.stubGlobal('URL', { createObjectURL: () => 'blob:stack', revokeObjectURL: vi.fn() });
   requestBlob.mockRejectedValueOnce(new Error('Missing frame'));
   authenticatedFetch.mockResolvedValueOnce(new Response('aligned', {
     headers: {
       'X-Photographer-Stack-Fusion': 'ADAPTIVE', 'X-Photographer-Stack-Frame-Count': '2',
       'X-Photographer-Stack-Adjusted': '1',
+      ...(local != null && { 'X-Photographer-Stack-Local': local }),
     },
   }));
   render(<StackGallery />);
   fireEvent.change(await screen.findByLabelText('Focus fusion'), { target: { value: 'ADAPTIVE' } });
   fireEvent.click(screen.getByText('Merge Stack'));
-  expect(await screen.findByText(/Alignment changed 1 of 1 frames/)).toBeInTheDocument();
+  const count = await screen.findByText(/Alignment changed 1 of 1 frames/);
+  expect(count.textContent.includes('Local corrections only in 1')).toBe(local === '1');
 });

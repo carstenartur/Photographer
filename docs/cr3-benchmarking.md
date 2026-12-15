@@ -80,12 +80,16 @@ Regional fusion measures luminance differences one and three pixels apart, horiz
 
 ### Adaptive fusion and registration
 
-`ADAPTIVE` uses the first readable exposure as its coordinate system. It searches for translation and uniform scale on box-filtered luminance levels, refines both a wide and a near-centre estimate down to 1/32 pixel steps and checks the fit on a denser grid. A match needs better intensity and edge agreement. The search is limited to ±7.5% translation per axis and ±20% scale. These are search bounds, not guaranteed tolerances. An ambiguous fit, a textureless reference or an image smaller than 32 pixels on either axis can leave the transformation at identity. Each accepted mapping samples the original once with bilinear interpolation. Outside the overlap only valid exposures contribute.
+`ADAPTIVE` uses the first readable exposure as its coordinate system. It searches for translation and uniform scale on box-filtered luminance levels, refines both a wide and a near-centre estimate down to 1/32 pixel steps and checks the fit on a denser grid. A match needs better intensity and edge agreement. The search is limited to ±7.5% translation per axis and ±20% scale. An ambiguous fit, a textureless reference or an image smaller than 32 pixels on either axis can prevent global alignment. Outside the overlap only valid exposures contribute.
+
+When there is no global transform and both dimensions reach 128 pixels, the local fallback uses a grid spaced 64 pixels apart. Each interior point stores the first sufficiently textured 16 × 16 high-pass patch in the original coordinates. This lets a feature first seen halfway through a sweep become its own reference. Frames with a global transform bypass this step.
+
+The local search tests translations within ±12 native pixels per axis on a half-resolution luminance image. It rejects weak matches, competing peaks, negligible gains and peaks at the search boundary. A quadratic fit refines accepted offsets. Bilinear interpolation between grid points brings the displacement back to zero at unmatched nodes and the border. The output samples the original RGB frame once. Neither corrections nor resampling accumulate across frames.
 
 For each pixel the fusion combines two measurements of supported gradients, normalised for the available window area.
 
 - The broad measurement averages one- and three-pixel gradients over 10 × 10 edge positions. The local measurement averages the two weaker responses of the central 2 × 2 cells. Strong local structure shifts weight towards the small window. The local response limits contamination from a strong feature on just one side of a depth boundary.
-- The largest channel difference can supply evidence when the luminance difference is small. A robust noise estimate from diagonal differences reduces the influence of noisier exposures.
+- The largest channel difference can supply evidence when the luminance difference is small. A robust noise estimate from diagonal differences reduces the influence of noisier exposures. With independent Gaussian noise, the four supported gradient terms in the broad window have an expected sum of `8 × (1 − 2/π) ≈ 2.91` noise variances. The blend adds a common weight based on this estimate so small random fluctuations have less influence. Correlated camera noise and demosaicing can change the actual distribution.
 - A running maximum and a one-byte age counter track the dominant focus plane per pixel. After a strong response, a new exposure more than two positions away must beat that maximum to start a new blend. Close exposures and weak responses are blended with positive eighth-power weights. Keep the frames in their original sweep order. The counter saturates at three exposures and stays bounded on long sweeps.
 
 Full-resolution processing shares the decoder worker budget. Parallel bands read overlapping source rows and write separate result rows. The crop replay runs the accumulator on one thread. A crop can have different alignment or noise evidence from the whole image. Do not compare its timing directly with full RAW development.
@@ -99,7 +103,7 @@ mvn -B -pl app -am -Dtest=FocusRegistrationReplayTest -Dsurefire.failIfNoSpecifi
   -Dfocus.registration.replay=/absolute/path/to/one-jpeg-sequence test
 ```
 
-The test reports each mapping and the mean absolute luma difference to the first exposure. It samples every third row and column over the same valid overlap before and after the mapping, then averages equally across frame pairs. The luma scale is 0–255.
+The test reports each global mapping or local fallback and the mean absolute luma difference to the first exposure. This whole-frame residual can miss changes in small areas and cannot validate a local feature absent from the first frame. It samples every third row and column over the same valid overlap before and after the mapping, then averages equally across frame pairs. The luma scale is 0–255.
 
 | Input sequence | Adjusted after reference | Before | After |
 |---|---:|---:|---:|
@@ -107,7 +111,7 @@ The test reports each mapping and the mean absolute luma difference to the first
 | [PCB](https://github.com/PetteriAimonen/focus-stack/tree/0cd289e224fe24aead5b146faeaa46950775f346/examples/pcb) excluding `expected.jpg` | 6/6 | 21.94 | 17.41 |
 | [Depth map](https://github.com/PetteriAimonen/focus-stack/tree/0cd289e224fe24aead5b146faeaa46950775f346/examples/depthmap) | 9/9 | 29.86 | 10.31 |
 
-These exploratory examples helped tune the fit. Changes in blur, interpolation and exposure also affect the residual. Lower values alone cannot establish sharper fusion or justify stopping capture. The synthetic controls in `AdaptiveFocusFusionTest` check known transformations, detail across a depth boundary, equal-luminance colour patterns and pixel agreement across band boundaries.
+These exploratory examples helped tune the fit. Changes in blur, interpolation and exposure also affect the residual. Lower values alone cannot establish sharper fusion or justify stopping capture. The synthetic controls in `AdaptiveFocusFusionTest` check known transformations, detail across a depth boundary, equal-luminance colour patterns and pixel agreement across band boundaries. `LocalFocusRegistrationTest` checks opposing shifts after a blank first frame, repeated patterns, search limits, fixed borders, drift and parallel bands.
 
 ## Local two-ref comparison
 
