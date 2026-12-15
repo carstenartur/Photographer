@@ -5,7 +5,11 @@ import java.util.concurrent.Executor;
 
 /** Focus measure, optional registration and colour combination for equally sized frames. */
 public enum FocusFusion {
-    PIXEL, REGIONAL, ADAPTIVE;
+    PIXEL, REGIONAL, ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED;
+
+    public boolean adaptive() {
+        return this == ADAPTIVE || this == ADAPTIVE_AUTO || this == ADAPTIVE_FIXED;
+    }
 
     interface Accumulator {
         /** Consumes the frame synchronously. The caller may reuse its storage after this returns. */
@@ -34,7 +38,8 @@ public enum FocusFusion {
         return switch (this) {
             case PIXEL -> new ImageJStackMerger.ColorAccumulator(first);
             case REGIONAL -> new RegionalFocusFusion(first);
-            case ADAPTIVE -> new AdaptiveFocusFusion(first, executor, bands);
+            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED ->
+                    new AdaptiveFocusFusion(first, executor, bands, FocusGradients.INSTANCE, this);
         };
     }
 
@@ -43,7 +48,7 @@ public enum FocusFusion {
         return switch (this) {
             case PIXEL -> 8 * pixels; // output and winning response
             case REGIONAL -> 4 * Float.BYTES * pixels + RegionalFocusFusion.rowBytes(width);
-            case ADAPTIVE -> AdaptiveFocusFusion.workingBytes(width, height, workers);
+            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED -> AdaptiveFocusFusion.workingBytes(width, height, workers);
         };
     }
 }

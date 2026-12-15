@@ -4,6 +4,7 @@ import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.analysis.service.FocusFusion;
+import com.photographer.focusstack.analysis.service.FocusRegions;
 import com.photographer.focusstack.analysis.service.StackMerger;
 import com.photographer.focusstack.analysis.service.StackFileProcessor;
 import com.photographer.focusstack.camera.service.FrameDataStore;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * REST endpoint for merging a focus-stack sequence into a single all-in-focus image.
@@ -75,6 +77,7 @@ public class StackMergeController {
      * @param frames 2–100 image files (JPEG or PNG recommended)
      * @param jobId  optional job identifier; if supplied the result is cached for
      *               later retrieval via {@code GET /api/analysis/merge-result/{jobId}}
+     * @param sml optional grid columns, rows and zero-based required tile indices
      * @param fusion focus weighting and colour combination
      * @return merged PNG image as binary response
      */
@@ -83,8 +86,9 @@ public class StackMergeController {
     public ResponseEntity<?> mergeStack(
             @RequestPart("frames") List<MultipartFile> frames,
             @RequestParam(value = "jobId", required = false) String jobId,
-            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion) throws IOException {
-
+            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion,
+            @RequestParam(value = "sml", required = false) List<Integer> sml) throws IOException {
+        FocusRegions regions = FocusRegions.parse(sml);
         if (frames == null || frames.size() < 2) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "At least 2 frames are required for merging"));
@@ -94,14 +98,15 @@ public class StackMergeController {
                     .body(Map.of("error", "Maximum 100 frames supported per merge"));
         }
 
-        CachedMerge result = fusion == FocusFusion.PIXEL ? mergePixelUpload(frames) : mergeFileUpload(frames, fusion);
+        CachedMerge result = fusion == FocusFusion.PIXEL && regions == null
+                ? mergePixelUpload(frames) : mergeFileUpload(frames, fusion, regions);
         if (result.png().length == 0) {
             return ResponseEntity.internalServerError()
                     .body(Map.of("error", "Stack merge produced no output — check frame format"));
         }
 
         if (jobId != null && !jobId.isBlank()) {
-            mergeResultCache.put(new CacheKey(jobId, false, fusion), result);
+            mergeResultCache.put(new CacheKey(jobId, false, fusion, regions), result);
         }
         return pngResponse(result, fusion);
     }
@@ -112,11 +117,12 @@ public class StackMergeController {
             frameData.add(frame.getBytes());
         }
 
-        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0, 0);
+        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0, 0, null);
     }
 
     // Use the same admission budget and RAW fallback as stored jobs. Never trust uploaded file names.
-    private CachedMerge mergeFileUpload(List<MultipartFile> frames, FocusFusion fusion) throws IOException {
+    private CachedMerge mergeFileUpload(List<MultipartFile> frames, FocusFusion fusion, FocusRegions regions)
+            throws IOException {
         var directory = Files.createTempDirectory("stack-merge-");
         try {
             var originals = new ArrayList<OriginalFrame>(frames.size());
@@ -126,9 +132,9 @@ public class StackMergeController {
                 frame.transferTo(path);
                 originals.add(new OriginalFrame(name, path));
             }
-            var result = stackFiles.merge(originals, fusion);
+            var result = stackFiles.merge(originals, fusion, regions);
             return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount(),
-                    result.adjustedFrames(), result.locallyAdjustedFrames());
+                    result.adjustedFrames(), result.locallyAdjustedFrames(), result.selection());
         } finally {
             FileSystemUtils.deleteRecursively(directory);
         }
@@ -138,13 +144,15 @@ public class StackMergeController {
     @PostMapping("/merge-stored-stack/{jobId}")
     @Operation(summary = "Merge the original stored frames for a capture job")
     public ResponseEntity<?> mergeStoredStack(@PathVariable String jobId,
-            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion) throws IOException {
+            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion,
+            @RequestParam(value = "sml", required = false) List<Integer> sml) throws IOException {
+        FocusRegions regions = FocusRegions.parse(sml);
         List<String> ids = jobs.getJob(jobId).frames();
         if (ids.size() < 2 || ids.size() > 100) {
             return ResponseEntity.badRequest()
                     .body(Map.of("error", "Between 2 and 100 frames are required for merging"));
         }
-        var cacheKey = new CacheKey(jobId, true, fusion);
+        var cacheKey = new CacheKey(jobId, true, fusion, regions);
         CachedMerge cached = mergeResultCache.getIfPresent(cacheKey);
         if (cached != null && ids.equals(cached.frameIds())) {
             return pngResponse(cached, fusion);
@@ -156,13 +164,13 @@ public class StackMergeController {
                 originals.add(original);
             }
         }
-        if (originals.isEmpty()) {
+        if (originals.isEmpty() || regions != null && originals.size() != ids.size()) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND)
-                    .body(Map.of("error", "No stored stack originals were found"));
+                    .body(Map.of("error", "Required stack originals are missing"));
         }
-        StackFileProcessor.Result result = stackFiles.merge(originals, fusion);
+        StackFileProcessor.Result result = stackFiles.merge(originals, fusion, regions);
         var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount(),
-                result.adjustedFrames(), result.locallyAdjustedFrames());
+                result.adjustedFrames(), result.locallyAdjustedFrames(), result.selection());
         mergeResultCache.put(cacheKey, merged);
         return pngResponse(merged, fusion);
     }
@@ -171,16 +179,19 @@ public class StackMergeController {
      * Returns the cached merge result for the given job, if available.
      *
      * @param jobId the job identifier used when calling {@code /merge-stack}
+     * @param sml optional grid columns, rows and zero-based required tile indices
      * @param fusion method used to create the cached result
      * @return the merged PNG image, or 404 if no result is cached for this job
      */
     @GetMapping("/merge-result/{jobId}")
     @Operation(summary = "Get cached merged PNG by job id")
     public ResponseEntity<?> getMergeResult(@PathVariable String jobId,
-            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion) {
-        CachedMerge cached = mergeResultCache.getIfPresent(new CacheKey(jobId, true, fusion));
+            @RequestParam(value = "fusion", defaultValue = "PIXEL") FocusFusion fusion,
+            @RequestParam(value = "sml", required = false) List<Integer> sml) {
+        FocusRegions regions = FocusRegions.parse(sml);
+        CachedMerge cached = mergeResultCache.getIfPresent(new CacheKey(jobId, true, fusion, regions));
         if (cached == null) {
-            cached = mergeResultCache.getIfPresent(new CacheKey(jobId, false, fusion));
+            cached = mergeResultCache.getIfPresent(new CacheKey(jobId, false, fusion, regions));
         }
         if (cached == null) {
             return ResponseEntity.notFound().build();
@@ -193,8 +204,14 @@ public class StackMergeController {
                 .header("X-Photographer-Stack-Fusion", fusion.name())
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Photographer-Stack-Fusion",
                         "X-Photographer-Stack-Source", "X-Photographer-Stack-Frame-Count",
-                        "X-Photographer-Stack-Adjusted", "X-Photographer-Stack-Local");
-        if (fusion == FocusFusion.ADAPTIVE) {
+                        "X-Photographer-Stack-Adjusted", "X-Photographer-Stack-Local",
+                        "X-Photographer-Stack-Selection", "X-Photographer-Stack-Indices");
+        if (merged.selection() != null) {
+            response.header("X-Photographer-Stack-Selection", merged.selection().status().name());
+            response.header("X-Photographer-Stack-Indices", merged.selection().indices().stream()
+                    .map(String::valueOf).collect(Collectors.joining(",")));
+        }
+        if (fusion.adaptive()) {
             response.header("X-Photographer-Stack-Adjusted", Integer.toString(merged.adjustedFrames()));
             response.header("X-Photographer-Stack-Local", Integer.toString(merged.locallyAdjustedFrames()));
         }
@@ -205,8 +222,9 @@ public class StackMergeController {
         return response.body(merged.png());
     }
 
-    private record CacheKey(String jobId, boolean storedOriginals, FocusFusion fusion) {}
+    private record CacheKey(String jobId, boolean storedOriginals, FocusFusion fusion, FocusRegions regions) {}
 
     private record CachedMerge(List<String> frameIds, byte[] png, StackFileProcessor.Source source,
-                               int frameCount, int adjustedFrames, int locallyAdjustedFrames) {}
+                               int frameCount, int adjustedFrames, int locallyAdjustedFrames,
+                               FocusRegions.Selection selection) {}
 }
