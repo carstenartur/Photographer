@@ -109,6 +109,9 @@ class AdaptiveFocusFusionTest {
         var fusion = FocusFusion.ADAPTIVE.accumulator(a);
         for (var frame : new BufferedImage[]{a, flat, flat, b}) fusion.add(frame);
         assertEquals(a.getRGB(12, 12), fusion.image().getRGB(12, 12));
+        for (int i = 0; i < 253; i++) fusion.add(flat);
+        fusion.add(b);
+        assertEquals(a.getRGB(12, 12), fusion.image().getRGB(12, 12));
         fusion.add(c);
         assertEquals(c.getRGB(12, 12), fusion.image().getRGB(12, 12));
     }

@@ -19,10 +19,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private final FocusRegistration registration;
     private final int[] input;
     private final float[] red, green, blue, weights, peak;
-    private final int[] peakFrame;
+    private final byte[] peakAge;
     private final Band[] bands;
     private final Executor executor;
-    private int index;
     private int adjusted;
 
     AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount) {
@@ -37,7 +36,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         blue = new float[size];
         weights = new float[size];
         peak = new float[size];
-        peakFrame = new int[size];
+        peakAge = new byte[size];
         bands = new Band[bandCount];
         Arrays.setAll(bands, i -> new Band());
     }
@@ -48,8 +47,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     }
 
     static long workingBytes(int width, int height, int workers) {
-        // Five floats, two ints and two byte pyramids (< 8/3 bytes per pixel together).
-        return 31L * width * height + (long) (2 * WINDOW + RADIUS + 3) * Integer.BYTES * width * bandCount(height, workers);
+        // Five floats, packed RGB, a one-byte age and two byte pyramids (< 8/3 bytes per pixel together).
+        return 28L * width * height + (long) (2 * WINDOW + RADIUS + 3) * Integer.BYTES * width * bandCount(height, workers);
     }
 
     @Override
@@ -77,7 +76,6 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             bands[pending.length].process(pending.length, map, noise);
             CompletableFuture.allOf(pending).join();
         }
-        index++;
     }
 
     @Override
@@ -121,13 +119,13 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private void accumulate(int p, int rgb, float strength) {
         // Keep a soft blend around the strongest observed plane. A competing sharp
         // peak separated by more than two exposures must win before it can contribute.
-        boolean distant = index - peakFrame[p] > PEAK_NEIGHBOURS;
+        boolean distant = peakAge[p] > PEAK_NEIGHBOURS;
         if (distant && peak[p] >= STRONG_RESPONSE && strength <= peak[p]) return;
         if (strength > peak[p]) {
             if (distant && strength >= STRONG_RESPONSE) {
                 weights[p] = red[p] = green[p] = blue[p] = 0;
             }
-            peakFrame[p] = index;
+            peakAge[p] = 0;
             peak[p] = strength;
         }
         // At most 4 * 255^2 before scaling. The eighth power leaves room for
@@ -167,8 +165,15 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             while (map.sourceX(right, width) > width - 1) right--;
             while (map.sourceY(top, height) < 0) top++;
             while (map.sourceY(bottom, height) > height - 1) bottom--;
-            int from = Math.max(top, (int) ((long) band * height / bands.length));
-            int to = Math.min(bottom + 1, (int) ((long) (band + 1) * height / bands.length));
+            int start = (int) ((long) band * height / bands.length);
+            int end = (int) ((long) (band + 1) * height / bands.length);
+            // Only the distance to the dominant plane matters. Count skipped
+            // border samples as well and saturate before the byte can wrap.
+            for (int p = start * width; p < end * width; p++) {
+                peakAge[p] = (byte) Math.min(peakAge[p] + 1, PEAK_NEIGHBOURS + 1);
+            }
+            int from = Math.max(top, start);
+            int to = Math.min(bottom + 1, end);
             if (from >= to) return;
             Arrays.fill(columns, 0);
             int begin = Math.max(top, from - RADIUS);

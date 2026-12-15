@@ -22,6 +22,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class StackFileProcessorTest {
 
@@ -70,6 +71,14 @@ class StackFileProcessorTest {
         assertThrows(RawDecodeBudget.LimitExceededException.class,
                 () -> intermediate.merge(originals, FocusFusion.ADAPTIVE));
         assertEquals(StackFileProcessor.Source.RASTER, processor.merge(originals).source());
+    }
+
+    @Test
+    void fullResolutionEosRLeavesRoomForADecoderUnderOneGiB() {
+        int width = 6744, height = 4500, workers = 9;
+        long reservation = FocusFusion.ADAPTIVE.workingBytes(width, height, workers) + (8L << 20)
+                + RawDecodeBudget.estimateRawBytes(width, height, false, workers);
+        assertTrue(reservation < (1L << 30));
     }
 
     @Test

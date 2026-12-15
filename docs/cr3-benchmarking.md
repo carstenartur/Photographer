@@ -86,7 +86,7 @@ For each pixel the fusion combines two measurements of supported gradients, norm
 
 - The broad measurement averages one- and three-pixel gradients over 10 × 10 edge positions. The local measurement averages the two weaker responses of the central 2 × 2 cells. Strong local structure shifts weight towards the small window. The local response limits contamination from a strong feature on just one side of a depth boundary.
 - The largest channel difference can supply evidence when the luminance difference is small. A robust noise estimate from diagonal differences reduces the influence of noisier exposures.
-- A running maximum and its frame index track the dominant focus plane per pixel. After a strong response, a new exposure more than two positions away must beat that maximum to start a new blend. Close exposures and weak responses are blended with positive eighth-power weights. Keep the frames in their original sweep order. The frame index is an estimate in the supplied sequence, not a physical distance.
+- A running maximum and a one-byte age counter track the dominant focus plane per pixel. After a strong response, a new exposure more than two positions away must beat that maximum to start a new blend. Close exposures and weak responses are blended with positive eighth-power weights. Keep the frames in their original sweep order. The counter saturates at three exposures and stays bounded on long sweeps.
 
 Full-resolution processing shares the decoder worker budget. Parallel bands read overlapping source rows and write separate result rows. The crop replay runs the accumulator on one thread. A crop can have different alignment or noise evidence from the whole image. Do not compare its timing directly with full RAW development.
 
