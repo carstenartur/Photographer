@@ -2,6 +2,7 @@ package com.photographer.focusstack.face.analysis;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
+import java.util.Map;
 import static com.photographer.focusstack.face.analysis.PortraitFace.grey;
 
 /**
@@ -15,8 +16,16 @@ public final class PortraitFusion {
         public InvalidPortrait(String message) { super(message); }
     }
 
-    public record Settings(int texture, int light, int blend, boolean doubleSize) {
+    public record Settings(int texture, int light, int blend, boolean doubleSize, boolean focusStack,
+                           Map<PortraitFocusStack.Area, PortraitFace.Point> targets) {
+        public Settings(int texture, int light, int blend, boolean doubleSize) {
+            this(texture, light, blend, doubleSize, false, Map.of());
+        }
+
         public Settings {
+            targets = Map.copyOf(targets);
+            if (focusStack && (doubleSize || blend == 0)) throw new InvalidPortrait("Stack at native size with positive blend");
+            if (!focusStack && !targets.isEmpty()) throw new InvalidPortrait("Markers require a focus stack");
             if (texture < 0 || texture > 100 || light < -50 || light > 50 || blend < 0 || blend > 100) {
                 throw new InvalidPortrait("Texture and blend range from 0 to 100, light from -50 to 50");
             }
@@ -24,7 +33,7 @@ public final class PortraitFusion {
         }
     }
 
-    public enum Use { REFERENCE, CONTRIBUTED, NO_FACE, POSE, MOTION, DISABLED }
+    public enum Use { REFERENCE, CONTRIBUTED, NO_FACE, POSE, MOTION, DISABLED, NOT_SHARPER }
     public record Result(BufferedImage image, long blendedPixels, long rejectedEdges, long rejectedChanges, long clippedPixels) {}
     private final PortraitFace face;
     private final PortraitFace.Mask mask;
@@ -36,6 +45,7 @@ public final class PortraitFusion {
     private long rejectedSamples;
 
     public PortraitFusion(BufferedImage anchor, PortraitFace face, Settings settings) {
+        if (settings.focusStack()) throw new InvalidPortrait("Use PortraitFocusStack for a focus series");
         width = anchor.getWidth();
         height = anchor.getHeight();
         if (!face.usable(width, height)) throw new InvalidPortrait("Choose a larger, nearly frontal face");

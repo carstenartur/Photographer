@@ -81,3 +81,40 @@ it('blocks excess input and aborts work when leaving the page', async () => {
   view.unmount();
   expect(requestBlob.mock.calls[0][1].signal.aborted).toBe(true);
 });
+
+it('separates the native focus stack from expression protection and 2× and rechecks a moved marker', async () => {
+  const zip = new JSZip();
+  zip.file('reference.png', 'left');
+  zip.file('portrait.png', 'right');
+  zip.file('report.json', JSON.stringify({ width: 640, height: 480, reference: 2,
+    frames: [{ position: 1, use: 'CONTRIBUTED' }, { position: 2, use: 'REFERENCE' }], source: 'RASTER',
+    settings: { doubleSize: false, focusStack: true }, blendedPixels: 101, rejectedEdges: 0, rejectedChanges: 4,
+    clippedPixels: 0, focusAreas: [
+      { area: 'NOSE', x: 282, y: 113, state: 'IMPROVED', peakFrame: 1, comparableFrames: 2 },
+      { area: 'HAIR', x: 291, y: 50, state: 'NO_PEAK', peakFrame: 2, comparableFrames: 2 },
+    ] }));
+  requestBlob.mockResolvedValue({ arrayBuffer: () => zip.generateAsync({ type: 'arraybuffer' }) });
+  render(<HyperrealPortrait />);
+  upload(1);
+  fireEvent.click(button('Stack focus across head'));
+  expect(button('Stack portrait')).toBeDisabled();
+  upload(3);
+  expect(screen.getByRole('checkbox')).toBeDisabled();
+  fireEvent.click(button('Stack portrait'));
+  expect(await screen.findByText('1 of 2 checks near peak detail')).toBeVisible();
+  expect(screen.getByText('No distinct focus peak')).toBeVisible();
+  const first = requestBlob.mock.calls[0][1].body;
+  expect(first.get('focusStack')).toBe('true');
+  expect(first.get('blend')).toBe('100');
+  expect(first.get('doubleSize')).toBe('false');
+  fireEvent.click(button(/2 · Hair/));
+  fireEvent.keyDown(button('Place Hair'), { key: 'ArrowDown' });
+  fireEvent.click(button('Recheck with frame 2'));
+  expect(await screen.findByText('1 of 2 checks near peak detail')).toBeVisible();
+  const rerun = requestBlob.mock.calls[1][1].body;
+  expect(rerun.get('reference')).toBe('2');
+  expect(rerun.get('targets')).toBe('HAIR,291,51');
+  fireEvent.click(button('Protect expression'));
+  expect(screen.queryByText('No distinct focus peak')).toBeNull();
+  expect(screen.getByLabelText('Frame blend').value).toBe('70');
+});
