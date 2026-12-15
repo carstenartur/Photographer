@@ -366,6 +366,27 @@
       "productionDecision": "Resolve ISO BMFF sample extents, support the observed CCDT secondary role, and keep secondary access explicit.",
       "missingRunMetadataReason": "Executed locally with Java 25. Fixture manifest identifies both original extents and expected hashes.",
       "status": "complete"
+    },
+    {
+      "id": "PERF1",
+      "title": "RAW entropy throughput after adaptive focus fusion",
+      "issue": 493,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Replace one run, detail or prediction operation per fork using an isolated class overlay.",
+      "fixedInputs": "SHA-256 pinned G5 X Mark II, EOS R and EOS R5 Mark II originals in fingerprints.tsv.",
+      "implementationScope": "Offline timing overlays against the Java reader. Preserve bitstream semantics and all image samples.",
+      "commit": "8925848923fd18738b015f047843468d59e78026",
+      "workflowRun": null,
+      "artifactDigest": "sha256:bbc2da537a9d666e078a5319f4a10edce19ab14a01e0c4aef2a0719336fe06ae",
+      "durableReport": "docs/cr3-results/2026-12-15-entropy-replay/README.md",
+      "verdict": "PARTIAL: full fingerprints agree. No consistent acceleration across the C-RAW and lossless panels.",
+      "productionDecision": "Keep the current codec and evaluate prediction changes separately from C-RAW runs.",
+      "missingRunMetadataReason": "Local JVM comparisons. The digest covers forks.tsv. The report identifies the overlays and replay parameters.",
+      "status": "complete"
     }
   ]
 }

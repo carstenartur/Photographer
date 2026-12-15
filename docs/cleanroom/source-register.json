@@ -324,6 +324,24 @@
         "algorithm": "sha256",
         "digest": "08ae87dd40cf051d2073d0eb2309548297ce8780e0d956bd766fe36dc561d7d1"
       }
+    },
+    {
+      "id": "SRC-021",
+      "class": "black-box-reference",
+      "title": "EOS R5 Mark II focus sweep for C-RAW throughput measurements",
+      "citation": "jjjsood, Focus Stack Sample, CC BY 4.0, https://huggingface.co/datasets/jjjsood/focus-stack-sample/tree/0f8256edf2d2e3f1f1ea162f78a8bca36eb6915c",
+      "verifiedDate": "2026-12-15",
+      "permittedUse": "Benchmark the recorded images and check for output changes against the unmodified Java reader.",
+      "prohibitedUse": "Treating agreement with the baseline as independent verification of sensor values.",
+      "repositoryEvidence": [
+        "scripts/fetch_focus_stack.py",
+        "docs/focus-benchmark.md",
+        "docs/cr3-results/2026-12-15-entropy-replay/fingerprints.tsv"
+      ],
+      "integrity": {
+        "algorithm": "sha256",
+        "digest": "388a35703e56c19fe5bf90ff01d893ce881621a3142a124bcdc5abcf3acba9d2"
+      }
     }
   ]
 }

@@ -1,0 +1,21 @@
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java
+@@ -163,0 +164,13 @@
++    }
++
++    int readRunInterruption(int k) throws IOException {
++        if (k == 0) {
++            int quotient = Long.numberOfLeadingZeros(buffer);
++            // A buffered terminator must lie inside the left-aligned payload.
++            if (quotient < CrxEntropyState.ESCAPE_QUOTIENT) {
++                buffer <<= quotient + 1;
++                available -= quotient + 1;
++                return CrxEntropyState.packDetailCode(0, quotient, quotient);
++            }
++        }
++        return readDetailRice(k, false);
+--- a/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java
++++ b/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java
+@@ -65 +65 @@
+-                code = bits.readDetailRice(k, false);
++                code = bits.readRunInterruption(k);

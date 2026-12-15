@@ -8,6 +8,8 @@ The [six-file RGB16 comparison](cr3/import-comparison-2026-11-24/README.md) meas
 
 Subsequent decoder measurements cover [lossless RAW prediction](cr3/lossless-rice-width-2026-11-24.md) and [C-RAW detail coefficients](cr3/detail-entropy-2026-11-24/README.md). The [color-chart procedure](cr3/color-chart-validation.md) measures developed RGB16 values against physical reference patches under a specified light.
 
+The [entropy replay after adaptive fusion](cr3-results/2026-12-15-entropy-replay/README.md) compares five C-RAW changes and a lossless prediction variant in both run orders. It includes isolated patches, checksums and a default RGB16 import check.
+
 ## RGB16 series, destinations and portrait development
 
 The [RGB16 series measurements](cr3/rgb16-destination-performance.md) compare ordinary supplied destinations, caller-authorized workspace reuse, and full-resolution portrait and landscape imports on the public ImageIO API. They also record the file-read counts for metadata parsing.
