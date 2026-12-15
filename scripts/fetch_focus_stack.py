@@ -21,7 +21,7 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def fetch(root, name, expected, offline):
+def fetch(root, name, expected, offline, *, url=None):
     path = root / name
     if path.is_file() and digest(path) == expected:
         return
@@ -32,7 +32,7 @@ def fetch(root, name, expected, offline):
         with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
             part = Path(tmp.name)
         try:
-            with urllib.request.urlopen(BASE + name, timeout=60) as response, part.open("wb") as out:
+            with urllib.request.urlopen(url or BASE + name, timeout=60) as response, part.open("wb") as out:
                 shutil.copyfileobj(response, out)
             if digest(part) != expected:
                 raise IOError(f"SHA-256 mismatch: {name}")

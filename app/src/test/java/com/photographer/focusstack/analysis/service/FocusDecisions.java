@@ -121,6 +121,36 @@ final class FocusDecisions {
         return cover(n, passes, observed, advice, java.util.Arrays.stream(peaks).map(p -> p.index).toList());
     }
 
+    /**
+     * Retrospective only. The first or last sampled position may already be the best.
+     * Retain immediate neighbours of every tied maximum to tolerate peak quantisation.
+     * Abstain for the entire stack if any region has too little modulation.
+     */
+    static Decision bracket(double[][] scores) {
+        var retained = new BitSet();
+        var peaks = new ArrayList<Integer>();
+        var observed = all(scores.length);
+        for (int d = 0; d < scores[0].length; d++) {
+            double low = Double.POSITIVE_INFINITY, high = 0;
+            for (double[] row : scores) {
+                low = Math.min(low, row[d]);
+                high = Math.max(high, row[d]);
+            }
+            if (high - low < Math.max(.25, .20 * low)) {
+                return new Decision(observed, null, "UNCOVERED", List.of(), List.of(), List.of());
+            }
+            int first = -1;
+            for (int i = 0; i < scores.length; i++) {
+                if (scores[i][d] == high) {
+                    if (first < 0) first = i;
+                    retained.set(Math.max(0, i - 1), Math.min(scores.length, i + 2));
+                }
+            }
+            peaks.add(first);
+        }
+        return new Decision(observed, null, "BRACKETED", List.of(), retained.stream().boxed().toList(), peaks);
+    }
+
     static Reference reference(List<List<Label>> labels, List<Integer> observed) {
         int n = observed.size(), earliest = 0, possible = 0, unknown = 0;
         for (var row : labels) {

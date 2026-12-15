@@ -27,7 +27,7 @@ final class FocusScan {
     record Result(Map<String, Decision> decisions, Map<String, Long> analysisNs,
                   Map<FocusMeasures, double[][]> scores, double[][] diagonal) {}
 
-    private static int[] indices(FocusBenchmarkPlan plan, int block) {
+    static int[] indices(FocusBenchmarkPlan plan, int block) {
         int columns = Math.ceilDiv(plan.crop().width(), block);
         var required = new BitSet();
         for (Box b : plan.regions()) {
@@ -91,6 +91,9 @@ final class FocusScan {
             long scan = read + elapsed.get(op.name()) + preparation;
             solve(op.name(), op, Sampling.EVERY, scan);
             if (op == FocusMeasures.SML) {
+                long start = System.nanoTime();
+                decisions.put("SML_BRACKET", FocusDecisions.bracket(scores.get(op)));
+                elapsed.put("SML_BRACKET", scan + (System.nanoTime() - start));
                 solve("SML_STRIDE_FOUR", op, Sampling.STRIDE_FOUR, scan);
                 solve("SML_ADAPTIVE_STEP", op, Sampling.ADAPTIVE, scan);
             }

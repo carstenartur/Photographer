@@ -14,6 +14,8 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -61,13 +63,17 @@ final class FocusBenchmark {
         source = source.toAbsolutePath();
         var plan = FocusPilot.read(source, FocusBenchmarkPlan.class);
         Path output = Files.createTempDirectory(source.getParent(), "comparison-");
+        return run(plan, source.getParent(), output, false);
+    }
+
+    static Path run(FocusBenchmarkPlan plan, Path inputs, Path output, boolean compareModes) throws Exception {
         System.out.println("Focus benchmark output " + output);
         var benchmark = new FocusBenchmark(plan, output);
         FocusPilot.write(output.resolve("plan.json"), plan);
         long start = System.nanoTime();
-        var hashes = plan.develop(source.getParent(), benchmark.images);
+        var hashes = plan.develop(inputs, benchmark.images);
         long elapsed = System.nanoTime() - start;
-        benchmark.compare(hashes, elapsed);
+        benchmark.compare(hashes, elapsed, compareModes);
         return output;
     }
 
@@ -140,7 +146,7 @@ final class FocusBenchmark {
         return output;
     }
 
-    private void compare(List<String> hashes, long developmentNs) throws Exception {
+    private void compare(List<String> hashes, long developmentNs, boolean compareModes) throws Exception {
         var baseline = new FocusScan().measure(plan, images);
         FocusPilot.write(output.resolve("curves.json"), baseline.scores());
         FocusPilot.write(output.resolve("source-diagonal.json"), baseline.diagonal());
@@ -160,11 +166,18 @@ final class FocusBenchmark {
             register(outputs, "prefix", d.prefix());
             register(outputs, "greedy", d.greedy());
             register(outputs, "selected", d.selected());
-            methods.put(key, new Method(d, FocusDecisions.assess(plan, d), times.get(key),
+            Assessment assessment = FocusDecisions.assess(plan, d);
+            if (key.equals("SML_BRACKET")) {
+                assessment = new Assessment(assessment.reference(), FocusResults.Stop.NOT_APPLICABLE, null);
+            } else if (compareModes) {
+                // A public position index is not evidence of physical acquisition order.
+                assessment = new Assessment(assessment.reference(), assessment.stop(), null);
+            }
+            methods.put(key, new Method(d, assessment, times.get(key),
                     median(times.get(key)), outputs));
         }
         FocusPilot.write(output.resolve("methods.json"), methods);
-        var fusions = fuse();
+        var fusions = fuse(methods, compareModes);
         for (int i = 0; i < hashes.size(); i++) {
             require(hashes.get(i).equals(FocusStudy.hash(FocusBenchmarkPlan.image(images, i))), "Crop changed");
         }
@@ -197,11 +210,7 @@ final class FocusBenchmark {
                     csv.write(",,,," + method.medianAnalysisNs + ",,," + full + ",\n");
                 } else {
                     Fusion fusion = report.fusions.get(method.outputs.get("selected"));
-                    var paired = new ArrayList<Long>();
-                    for (int i = 0; i < plan.trials(); i++) {
-                        paired.add(method.analysisNs.get(i) + fusion.trialsNs.get(i));
-                    }
-                    long total = median(paired);
+                    long total = selectedTotal(method, fusion);
                     csv.write("," + d.selected().size() + "," + fusion.missingDetails.size() + ","
                             + fusion.uncertainDetails.size() + "," + method.medianAnalysisNs + ","
                             + fusion.medianNs + "," + total + "," + full + "," + (full - total) + "\n");
@@ -218,43 +227,71 @@ final class FocusBenchmark {
         if (!frames.isEmpty()) outputs.put(variant, selections.computeIfAbsent(frames, f -> "merge-" + selections.size()));
     }
 
-    private Map<String, Fusion> fuse() throws Exception {
+    static long selectedTotal(Method method, Fusion fusion) {
+        require(method.decision.selected().equals(fusion.frames) && method.analysisNs.size() == fusion.trialsNs.size(),
+                "Cannot pair different selections or trial counts");
+        var paired = new ArrayList<Long>();
+        for (int i = 0; i < method.analysisNs.size(); i++) {
+            paired.add(method.analysisNs.get(i) + fusion.trialsNs.get(i));
+        }
+        return median(paired);
+    }
+
+    private Map<String, Fusion> fuse(Map<String, Method> methods, boolean compareModes) throws Exception {
         var jobs = new LinkedHashMap<String, List<Integer>>();
         selections.forEach((frames, name) -> jobs.put(name, frames));
         jobs.put("pyramid", jobs.get("full"));
+        var modes = new TreeMap<String, FocusFusion>();
+        if (compareModes) {
+            for (var mode : List.of(FocusFusion.REGIONAL, FocusFusion.ADAPTIVE)) {
+                for (String selection : List.of("full", "SML", "SML_BRACKET")) {
+                    var indices = selection.equals("full") ? jobs.get("full")
+                            : methods.get(selection).decision.selected();
+                    if (indices.isEmpty()) continue;
+                    String name = mode.name() + "-" + selection;
+                    jobs.put(name, indices);
+                    modes.put(name, mode);
+                }
+            }
+        }
         var durations = new TreeMap<String, List<Long>>();
         var order = new ArrayList<>(jobs.keySet());
         for (String name : order) {
             durations.put(name, new ArrayList<>());
-            Files.write(output.resolve(name + ".png"), merge(jobs.get(name), name.equals("pyramid")));
+            modes.putIfAbsent(name, FocusFusion.PIXEL);
+            Files.write(output.resolve(name + ".png"), merge(jobs.get(name), name.equals("pyramid"), modes.get(name)));
         }
         for (int trial = 0; trial < plan.trials(); trial++) {
             Collections.rotate(order, 1);
             for (String name : order) {
                 long start = System.nanoTime();
-                byte[] result = merge(jobs.get(name), name.equals("pyramid"));
+                byte[] result = merge(jobs.get(name), name.equals("pyramid"), modes.get(name));
                 durations.get(name).add(System.nanoTime() - start);
                 require(Arrays.equals(result, Files.readAllBytes(output.resolve(name + ".png"))), "Unstable merge");
             }
         }
         var fusions = new TreeMap<String, Fusion>();
-        BufferedImage full = ImageIO.read(output.resolve("full.png").toFile());
+        var references = new EnumMap<FocusFusion, BufferedImage>(FocusFusion.class);
+        for (var mode : new HashSet<>(modes.values())) {
+            String name = mode == FocusFusion.PIXEL ? "full" : mode.name() + "-full";
+            references.put(mode, ImageIO.read(output.resolve(name + ".png").toFile()));
+        }
         for (var entry : jobs.entrySet()) {
             String name = entry.getKey();
             Path path = output.resolve(name + ".png");
-            fusions.put(name, compareFusion(entry.getValue(), path, durations.get(name), full));
+            fusions.put(name, compareFusion(entry.getValue(), path, durations.get(name), references.get(modes.get(name))));
         }
         return fusions;
     }
 
-    private byte[] merge(List<Integer> frames, boolean multiScale) throws Exception {
+    private byte[] merge(List<Integer> frames, boolean multiScale, FocusFusion mode) throws Exception {
         var pyramid = multiScale ? new FocusPyramid(plan.crop().width(), plan.crop().height()) : null;
-        ImageJStackMerger.ColorAccumulator merger = null;
+        FocusFusion.Accumulator merger = null;
         for (int index : frames) {
             BufferedImage image = ImageIO.read(FocusBenchmarkPlan.image(images, index).toFile());
             if (multiScale) pyramid.add(image);
             else {
-                if (merger == null) merger = new ImageJStackMerger.ColorAccumulator(image);
+                if (merger == null) merger = mode.accumulator(image);
                 merger.add(image);
             }
         }

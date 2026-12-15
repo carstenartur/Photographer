@@ -15,7 +15,7 @@ import static com.photographer.focusstack.analysis.service.FocusReview.key;
 
 /** Independent detail labels are the only input to the reference, including for negative controls. */
 final class FocusResults {
-    enum Stop { EARLY, ON_TIME, LATE, MISSED, FALSE_STOP, CORRECT_ABSTENTION, INDETERMINATE }
+    enum Stop { NOT_APPLICABLE, EARLY, ON_TIME, LATE, MISSED, FALSE_STOP, CORRECT_ABSTENTION, INDETERMINATE }
     enum Quality { PRESERVED, LOST_OR_ARTIFACT, INCONCLUSIVE, UNAVAILABLE }
 
     record Reference(Integer earliest, Integer earliestPossible, int indeterminate, int judgments) {
