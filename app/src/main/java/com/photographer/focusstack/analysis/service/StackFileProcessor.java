@@ -77,16 +77,7 @@ public final class StackFileProcessor {
         List<Input> inputs = new ArrayList<>(originals.size());
         for (OriginalFrame frame : originals) {
             try {
-                inputs.add(withReader(frame, reader -> {
-                    boolean cr3 = reader instanceof CanonCr3ImageReader;
-                    if (cr3 && preferRaw) {
-                        return inspectRaw(frame);
-                    }
-                    Dimension size = cr3 ? withPreviewReader(frame, StackFileProcessor::imageDimensions)
-                            : imageDimensions(reader);
-                    Source source = cr3 ? Source.EMBEDDED_PREVIEW : Source.RASTER;
-                    return new Input(frame, size, source, false, 8L * size.width * size.height + 4 * MIB);
-                }));
+                inputs.add(inspect(frame, preferRaw));
             } catch (RawDecodeException | InterruptedIOException failure) {
                 throw failure;
             } catch (IOException unreadable) {
@@ -219,24 +210,39 @@ public final class StackFileProcessor {
 
     private static Future<BufferedImage> submit(ExecutorService tasks, Input input, int workers,
                                                   BufferedImage destination) {
-        return tasks.submit(() -> {
-            OriginalFrame frame = input.frame();
-            if (input.source() == Source.RAW) {
-                try (var decoder = new Cr3Decoder()) {
-                    decoder.setInput(frame.path());
-                    var options = Cr3DecodeOptions.rawProcessed().maxWorkers(workers);
-                    assertDimensions(input, decoder.getRawProcessedBounds(options).getSize());
-                    return decoder.decodeRawProcessedRegion(options, null, destination);
-                } catch (Cr3Exception | EOFException unavailable) {
-                    throw new RawDecodeException(frame, unavailable);
-                }
+        return tasks.submit(() -> read(input, workers, destination));
+    }
+
+    Input inspect(OriginalFrame frame, boolean preferRaw) throws IOException {
+        return withReader(frame, reader -> {
+            boolean cr3 = reader instanceof CanonCr3ImageReader;
+            if (cr3 && preferRaw) {
+                return inspectRaw(frame);
             }
-            ReadOperation<BufferedImage> read = reader -> {
-                assertDimensions(input, imageDimensions(reader));
-                return reader.read(0);
-            };
-            return input.source() == Source.EMBEDDED_PREVIEW ? withPreviewReader(frame, read) : withReader(frame, read);
+            Dimension size = cr3 ? withPreviewReader(frame, StackFileProcessor::imageDimensions)
+                    : imageDimensions(reader);
+            Source source = cr3 ? Source.EMBEDDED_PREVIEW : Source.RASTER;
+            return new Input(frame, size, source, false, 8L * size.width * size.height + 4 * MIB);
         });
+    }
+
+    static BufferedImage read(Input input, int workers, BufferedImage destination) throws IOException {
+        OriginalFrame frame = input.frame();
+        if (input.source() == Source.RAW) {
+            try (var decoder = new Cr3Decoder()) {
+                decoder.setInput(frame.path());
+                var options = Cr3DecodeOptions.rawProcessed().maxWorkers(workers);
+                assertDimensions(input, decoder.getRawProcessedBounds(options).getSize());
+                return decoder.decodeRawProcessedRegion(options, null, destination);
+            } catch (Cr3Exception | EOFException unavailable) {
+                throw new RawDecodeException(frame, unavailable);
+            }
+        }
+        ReadOperation<BufferedImage> read = reader -> {
+            assertDimensions(input, imageDimensions(reader));
+            return reader.read(0);
+        };
+        return input.source() == Source.EMBEDDED_PREVIEW ? withPreviewReader(frame, read) : withReader(frame, read);
     }
 
     private static void assertDimensions(Input input, Dimension current) throws IOException {
@@ -311,7 +317,7 @@ public final class StackFileProcessor {
         }
     }
 
-    private record Input(OriginalFrame frame, Dimension size, Source source,
+    record Input(OriginalFrame frame, Dimension size, Source source,
                          boolean reusable, long estimatedBytes) {}
 
     private record Merged(BufferedImage image, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {}
