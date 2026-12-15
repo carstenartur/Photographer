@@ -6,6 +6,7 @@ import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.awt.image.WritableRaster;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Centered rectilinear lens calibration at one focal length, aperture and focus distance.
@@ -400,6 +401,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         // mirrored patches share the existing tile's radiance storage.
         private static final int BLOCK = 28;
         private static final int STRIP = 4 * BLOCK;
+        private static final int BLOCKS_PER_CLAIM = 4;
         private static final int EDGE = Tile.EDGE;
         private static final int PATCH = EDGE * EDGE;
 
@@ -421,8 +423,9 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             return 2 * rows * width;
         }
 
-        // Process both edges toward the centre. Workers own disjoint column
-        // ranges. Join the entire strip before overwriting any source row.
+        // Work towards the centre from both edges. Some blocks need a second
+        // pass for outlying taps. Claim small batches so one slow column range
+        // cannot hold up an entire strip. Join before overwriting source rows.
         private void renderMirrors(double scale, short[] bank, double[] decode, short[] output,
                                    Tile[] tiles, Source source) {
             int rows = output.length / width / 2;
@@ -431,14 +434,16 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             int committed = 0;
             for (int first = 0; first < height / 2; first += STRIP) {
                 int from = first, to = Math.min(height / 2, first + STRIP);
+                int blocks = columns * Math.ceilDiv(to - from, BLOCK);
+                var next = new AtomicInteger();
                 Cr3Workers.run(workers, worker -> {
-                    int start = Pixels.stripeStart(worker, columns, workers);
-                    int end = Pixels.stripeStart(worker + 1, columns, workers);
                     Tile tile = tiles[worker];
-                    for (int y = from; y < to; y += BLOCK) {
-                        int bottom = Math.min(to, y + BLOCK);
-                        for (int column = start; column < end; column++) {
-                            int x = column * BLOCK;
+                    for (int start; (start = next.getAndAdd(BLOCKS_PER_CLAIM)) < blocks;) {
+                        int end = Math.min(start + BLOCKS_PER_CLAIM, blocks);
+                        for (int item = start; item < end; item++) {
+                            int y = from + (item / columns) * BLOCK;
+                            int bottom = Math.min(to, y + BLOCK);
+                            int x = item % columns * BLOCK;
                             int right = Math.min(width / 2, x + BLOCK);
                             if (!renderFour(x, y, right, bottom, scale, bank, decode, output, tile.radiance)) {
                                 // A patch missed a tap. Replay all four blocks before committing them.
