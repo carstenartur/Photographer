@@ -5,6 +5,11 @@ import com.photographer.focusstack.app.api.ApiPaths;
 import com.photographer.focusstack.camera.service.FrameDataStore;
 import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.camera.service.StackingJobService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,6 +27,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 @RestController
+@Tag(name = "Image series", description = "Local burst averaging and focus-plane analysis.")
 @RequestMapping(ApiPaths.V1 + "/analysis")
 public final class SeriesController {
     private final SeriesProcessor processor;
@@ -35,6 +41,13 @@ public final class SeriesController {
     }
 
     @PostMapping(value = "/series", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = "Process 2–48 uploaded frames or one stored job",
+            description = "Choose BURST for RGB16 noise reduction, DEPTH or CONFIDENCE for relative focus maps, "
+                    + "or REFOCUS with a one-based plane for an aligned sweep. Provide frames or jobId.")
+    @ApiResponse(responseCode = "200", description = "Processed PNG",
+            content = @Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")))
+    @ApiResponse(responseCode = "400", description = "Invalid source, frame count, plane or processing budget")
+    @ApiResponse(responseCode = "422", description = "Unable to process the supplied images")
     public void process(@RequestPart(value = "frames", required = false) List<MultipartFile> upload,
                         @RequestParam(required = false) String jobId,
                         @RequestParam(defaultValue = "BURST") SeriesProcessor.Mode mode,
