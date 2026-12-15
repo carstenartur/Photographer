@@ -58,13 +58,17 @@ final class FocusReview {
     }
 
     void add(Series s, int detail, String variant, BufferedImage image, Path reference) throws Exception {
-        var region = s.details().get(detail);
+        add(s.id(), detail, s.details().get(detail), variant, image, reference);
+    }
+
+    void add(String series, int detail, FocusStudy.Detail region, String variant,
+             BufferedImage image, Path reference) throws Exception {
         var patch = region.box().extract(image);
         String token = UUID.randomUUID().toString();
         Path crop = Files.write(staging.resolve(token + ".png"), FocusReplay.png(patch));
         String referenceHash = reference == null ? null : hash(Files.copy(reference, staging.resolve(token + "-ref.png")));
         criteria.put(token, region.criterion());
-        items.add(new Item(s.id(), detail, variant, token, hash(crop), referenceHash, region.contrast(patch)));
+        items.add(new Item(series, detail, variant, token, hash(crop), referenceHash, region.contrast(patch)));
     }
 
     Packet finish(String parent) throws Exception {

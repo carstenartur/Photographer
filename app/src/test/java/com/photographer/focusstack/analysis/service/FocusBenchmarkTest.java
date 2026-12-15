@@ -68,6 +68,10 @@ class FocusBenchmarkTest {
             assertEquals(1, tile.decision().advice());
             assertEquals(complete ? Stop.EARLY : Stop.FALSE_STOP, tile.assessment().stop());
             assertEquals(0, tile.assessment().projectedExposuresSaved());
+            var bracket = report.methods().get("SML_BRACKET");
+            assertNull(bracket.decision().advice());
+            assertEquals(complete ? 9 : 0, bracket.decision().selected().size());
+            if (complete) assertTrue(report.fusions().get(bracket.outputs().get("selected")).missingDetails().isEmpty());
             var sml = report.methods().get("SML");
             if (complete) {
                 assertEquals(54, sml.assessment().reference().earliest());
@@ -88,6 +92,21 @@ class FocusBenchmarkTest {
                 assertTrue(sml.outputs().isEmpty());
             }
         }
+    }
+
+    @Test
+    void bracketKeepsEndpointPeaksAndNeighboursWithoutIssuingAdvice() {
+        var result = FocusDecisions.bracket(new double[][]{{9, 1}, {5, 1}, {2, 1}, {1, 2}, {1, 8}});
+        assertNull(result.advice());
+        assertEquals(List.of(0, 4), result.peaks());
+        assertEquals(List.of(0, 1, 3, 4), result.selected());
+        assertEquals("BRACKETED", result.status());
+        assertTrue(result.greedy().isEmpty());
+        var ties = FocusDecisions.bracket(new double[][]{{1, 1}, {4, 1}, {4, 8}, {1, 2}});
+        assertEquals(List.of(0, 1, 2, 3), ties.selected());
+        var flat = FocusDecisions.bracket(new double[][]{{1, 5}, {8, 5.1}, {3, 5}});
+        assertEquals("UNCOVERED", flat.status());
+        assertTrue(flat.selected().isEmpty());
     }
 
     @Test

@@ -2,6 +2,8 @@
 
 [Focus coverage](measurement-plans.md#focus-coverage) optimizes a rule about tiles. Test the actual detail independently before changing capture defaults. This offline experiment addresses [issue 493](https://github.com/carstenartur/Photographer/issues/493). It never connects to a camera.
 
+For a camera-free comparison on real photographs, start with the [public scene replay](focus-public-scenes.md). It includes a separate path for two independent readers.
+
 ## Reproduce the failure
 
 Run from the repository root with Java 25 and Maven 3.9+.

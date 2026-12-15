@@ -66,7 +66,7 @@ Open **Gallery**, choose a **Focus fusion** method and select **Merge Stack** on
 - **Regional** blends frames using nearby edges to reduce grain when the images already line up.
 - **Adaptive** (experimental) corrects small shifts and changes in magnification on stationary subjects. If only parts of the scene match, it can align those areas individually.
 
-See the [illustrated comparison](docs/web-interface.md#merge-a-focus-stack), [REST API](docs/api.md#analysis), [alignment and weighting algorithm](docs/cr3-benchmarking.md#adaptive-fusion-and-registration) and [results for 65 and 999 Canon RAWs](docs/focus-benchmark.md#adaptive-fusion-on-the-canon-sweep).
+See the [illustrated comparison](docs/web-interface.md#merge-a-focus-stack), [REST API](docs/api.md#analysis), [alignment and weighting algorithm](docs/cr3-benchmarking.md#adaptive-fusion-and-registration) and [results for 65 and 999 Canon RAWs](docs/focus-benchmark.md#adaptive-fusion-on-the-canon-sweep). [Replay ten public focus sequences](docs/focus-public-scenes.md) to compare shorter selections in all three modes without a camera.
 
 ## Architecture
 

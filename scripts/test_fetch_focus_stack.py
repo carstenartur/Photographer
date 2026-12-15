@@ -1,6 +1,7 @@
 """Offline checks for the opt-in dataset cache."""
 
 import hashlib
+import json
 import io
 import tempfile
 import unittest
@@ -8,9 +9,38 @@ from pathlib import Path
 from unittest.mock import patch
 
 import fetch_focus_stack as stack
+import fetch_focus_scenes as scenes
 
 
 class FocusCacheTest(unittest.TestCase):
+    @patch("fetch_focus_scenes.fetch")
+    def test_public_scene_order_hashes_and_optional_screen(self, download):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            scenes.prepare(root, True, 1, False)
+            suite = json.loads((root / "unrated.json").read_text(encoding="utf-8"))
+            self.assertEqual(10, len(suite))
+            self.assertEqual(90, download.call_count)
+            self.assertEqual(90, len({f["sha256"] for s in suite for f in s["plan"]["frames"]}))
+            for call in download.call_args_list:
+                name, sha, offline = call.args[1:]
+                self.assertTrue(offline)
+                self.assertRegex(sha, r"^[0-9a-f]{64}$")
+                self.assertIn(scenes.REVISION, call.kwargs["url"])
+                self.assertTrue(call.kwargs["url"].endswith(f"focal_position_000{name[-5]}_frame_0000.jpg"))
+            scenes.prepare(root, True, 1, True)
+            screened = json.loads((root / "screen.json").read_text(encoding="utf-8"))
+            for base, rated in zip(suite, screened, strict=True):
+                self.assertIsNone(base["plan"]["labels"])
+                labels = rated["plan"].pop("labels")
+                self.assertEqual(2, len(labels))
+                self.assertTrue(all(len(row) == 9 for row in labels))
+                self.assertEqual(base["plan"], dict(rated["plan"], labels=None))
+            (root / "screen.json").write_text("private", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                scenes.prepare(root, True, 1, True)
+            self.assertEqual("private", (root / "screen.json").read_text(encoding="utf-8"))
+
     def test_sweep_spans_range_instead_of_truncating_the_tail(self):
         for count in (2, 65, 999):
             selected = stack.indices(count)

@@ -55,14 +55,7 @@ final class FocusReplay {
             prepare += System.nanoTime() - start;
 
             start = System.nanoTime();
-            var post = multipart("/api/v1/analysis/focus-coverage")
-                    .param("blockSize", Integer.toString(settings.blockSize()))
-                    .param("threshold", Double.toString(settings.threshold()))
-                    .param("maxSearchNodes", Integer.toString(settings.maxSearchNodes()));
-            tiles.forEach(tile -> post.param("tiles", tile.toString()));
-            images.forEach(post::file);
-            var response = mvc.perform(post).andExpect(status().isOk()).andReturn().getResponse();
-            Report result = FocusPilot.JSON.readValue(response.getContentAsByteArray(), Report.class);
+            Report result = request(images, tiles);
             last = System.nanoTime() - start;
             requests += last;
             prefixes.add(result);
@@ -73,6 +66,17 @@ final class FocusReplay {
             if (export != null) Files.write(export.resolve("%03d.png".formatted(images.size() - 1)), data);
         }
         return new Replay(prefixes, advice, toAdvice, prepare + last);
+    }
+
+    Report request(List<MockMultipartFile> images, List<Integer> tiles) throws Exception {
+        var post = multipart("/api/v1/analysis/focus-coverage")
+                .param("blockSize", Integer.toString(settings.blockSize()))
+                .param("threshold", Double.toString(settings.threshold()))
+                .param("maxSearchNodes", Integer.toString(settings.maxSearchNodes()));
+        tiles.forEach(tile -> post.param("tiles", tile.toString()));
+        images.forEach(post::file);
+        var response = mvc.perform(post).andExpect(status().isOk()).andReturn().getResponse();
+        return FocusPilot.JSON.readValue(response.getContentAsByteArray(), Report.class);
     }
 
     static Map<String, List<Integer>> selections(int count, Integer advice, Report full) {
