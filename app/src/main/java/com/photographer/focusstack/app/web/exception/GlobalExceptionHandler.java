@@ -19,6 +19,8 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
 import java.io.IOException;
 import java.util.stream.Collectors;
@@ -178,7 +180,12 @@ public class GlobalExceptionHandler {
         return problem;
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public ProblemDetail handleUploadLimit(MaxUploadSizeExceededException ex) {
+        return ProblemDetail.forStatusAndDetail(ex.getStatusCode(), "Upload exceeds the size or part count limit");
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class, MethodArgumentTypeMismatchException.class})
     public ProblemDetail handleIllegalArgument(RuntimeException ex) {
         log.debug("Bad request: {}", ex.getMessage());
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(

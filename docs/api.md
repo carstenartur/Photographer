@@ -232,7 +232,7 @@ to `MEAN`.
 | `POST` | `/api/v1/analysis/merge-stored-stack/{jobId}` | Develop and merge the original files from a stored capture job |
 | `GET` | `/api/v1/analysis/merge-result/{jobId}` | Download a cached merged result |
 
-Both merge endpoints accept 2–100 frames and an optional `fusion` query parameter. Use the same parameter with `merge-result`. The cache keeps each method separate. The PNG response identifies the method in `X-Photographer-Stack-Fusion`. Cross-origin deployments must expose this header to the gallery.
+Both merge endpoints accept 2–100 frames and an optional `fusion` query parameter. The default 50 MB multipart request limit still applies. The embedded server accepts up to 102 parts so the 100 images can be accompanied by `jobId` and `fusion` form fields. Unknown methods return HTTP 400. Exceeding the multipart size or part count limit returns HTTP 413. Use the same parameter with `merge-result`. The cache keeps each method separate. The PNG response identifies the method in `X-Photographer-Stack-Fusion`. Cross-origin deployments must expose this header to the gallery.
 
 | Method | Behaviour |
 |---|---|
