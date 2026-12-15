@@ -109,3 +109,7 @@ Choose **Create Session** to review the session and its status. Choose **Start**
 The screenshots were captured in Chromium from the packaged application, using an in-memory database and the project's Java mock camera.
 
 The bird-observer screenshots come from the [successful packaged browser test on `24a6dc3`](https://github.com/carstenartur/Photographer/actions/runs/44620623339). See the [browser test instructions](../frontend-web/e2e/README.md) to reproduce them.
+
+## Suppress doubled edges in the Gallery
+
+Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with a sharp first exposure. After normal adaptive alignment, the processor looks horizontally and vertically for two steps of the same polarity separated by 2–5 pixels. It restores the intervening pixels only where the first frame shows a single strong step with matching endpoints. The server log reports the number replaced. Compare with **Adaptive** on fine repeated texture. A blurred first frame, larger displacements and motion without a matching reference edge can leave artifacts.
