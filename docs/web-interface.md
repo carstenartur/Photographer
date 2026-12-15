@@ -113,3 +113,9 @@ The bird-observer screenshots come from the [successful packaged browser test on
 ## Suppress doubled edges in the Gallery
 
 Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with a sharp first exposure. After normal adaptive alignment, the processor looks horizontally and vertically for two steps of the same polarity separated by 2–5 pixels. It restores the intervening pixels only where the first frame shows a single strong step with matching endpoints. The server log reports the number replaced. Compare with **Adaptive** on fine repeated texture. A blurred first frame, larger displacements and motion without a matching reference edge can leave artifacts.
+
+## Reduce burst noise
+
+Choose **Series → Reduce burst noise**. Upload 2–48 equal-size CR3 files or 16-bit sRGB PNGs without alpha, or choose a completed job. Keep illumination, exposure, framing and focus fixed. The first frame defines the canvas. The estimator searches green-channel translations up to four pixels per axis. It ignores observations differing from the first by more than 3072/65535 on any channel. The PNG stores the rounded sRGB mean at 16 bits per channel. This operates after development, so small movement may still soften detail. Rotation and zoom are unsupported.
+
+Send a multipart POST to `/api/v1/analysis/burst` with repeated `frames` or one `jobId`. The usual upload and decode limits apply. Use a stored job for large bursts.
