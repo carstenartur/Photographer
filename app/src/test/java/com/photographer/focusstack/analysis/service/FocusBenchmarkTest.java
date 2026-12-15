@@ -4,6 +4,7 @@ import com.photographer.focusstack.analysis.service.FocusBenchmarkPlan.Label;
 import com.photographer.focusstack.analysis.service.FocusDecisions.Sampling;
 import com.photographer.focusstack.analysis.service.FocusResults.Stop;
 import com.photographer.focusstack.analysis.service.FocusStudy.Box;
+import com.photographer.focusstack.cr3.testutil.Cr3TestData;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -18,6 +19,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class FocusBenchmarkTest {
     @TempDir Path dir;
+
+    @Test
+    void fullRawReplayChecksOriginalsAndKeepsTheWarmupOutOfTheMedian() throws Exception {
+        Path raw = Path.of("../canon-cr3-imageio/src/test/resources/com/photographer/focusstack/cr3/imageio/four-sites.cr3");
+        Path first = Files.copy(raw, dir.resolve("first.cr3"));
+        Path second = Files.write(dir.resolve("second.cr3"), Cr3TestData.concat(
+                Files.readAllBytes(first), Cr3TestData.buildBox("free", new byte[8])));
+        var inputs = List.of(new FocusBenchmarkPlan.Input("first.cr3", FocusStudy.hash(first), 1, 0, 0),
+                new FocusBenchmarkPlan.Input("second.cr3", FocusStudy.hash(second), 1, 0, 0));
+        var box = new Box(0, 0, 8, 8);
+        Path plan = dir.resolve("plan.json");
+        FocusPilot.write(plan, new FocusBenchmarkPlan("raw", inputs, box, List.of(box), 3, null, null));
+        var output = FocusBenchmark.fullRaw(plan);
+        var report = FocusPilot.read(output.resolve("report.json"), FocusBenchmark.RawReport.class);
+        assertEquals(2, report.frames());
+        assertEquals(3, report.trialsNs().size());
+        assertEquals(report.trialsNs().stream().sorted().toList().get(1), report.medianNs());
+        assertEquals(FocusStudy.hash(plan), report.planSha256());
+        assertTrue(report.pngSha256().matches("[0-9a-f]{64}"));
+        Files.write(second, Files.readAllBytes(first));
+        assertThrows(IllegalArgumentException.class, () -> FocusBenchmark.fullRaw(plan));
+    }
 
     @Test
     void longStackSeparatesStopFromSubsetAndCountsNoFalseSavings() throws Exception {

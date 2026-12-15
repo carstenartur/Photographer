@@ -84,7 +84,8 @@ public final class StackFileProcessor {
                     }
                     Dimension size = cr3 ? withPreviewReader(frame, StackFileProcessor::imageDimensions)
                             : imageDimensions(reader);
-                    return new Input(frame, size, cr3, false, 8L * size.width * size.height + 4 * MIB);
+                    Source source = cr3 ? Source.EMBEDDED_PREVIEW : Source.RASTER;
+                    return new Input(frame, size, source, false, 8L * size.width * size.height + 4 * MIB);
                 }));
             } catch (RawDecodeException | InterruptedIOException failure) {
                 throw failure;
@@ -108,7 +109,7 @@ public final class StackFileProcessor {
         // One released slot covers that output (each input reservation includes at least 4 B/pixel).
         int cpuBudget = budget.capacityWorkers();
         long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height, cpuBudget) + 8 * MIB;
-        boolean hasRaw = inputs.stream().anyMatch(Input::raw);
+        boolean hasRaw = inputs.stream().anyMatch(input -> input.source() == Source.RAW);
         long frameBytes = inputs.stream().mapToLong(Input::estimatedBytes).max().orElseThrow();
         int maxBands = fusion == FocusFusion.ADAPTIVE ? AdaptiveFocusFusion.bandCount(dimensions.height, cpuBudget) : 1;
         int maxParallel = Math.min(cpuBudget - maxBands + 1, inputs.size());
@@ -142,7 +143,7 @@ public final class StackFileProcessor {
         try (var tasks = Executors.newFixedThreadPool(parallel + bands - 1)) {
             try {
                 for (int i = 0; i < parallel; i++) {
-                    pending.addLast(submit(tasks, inputs.get(i), workersForSlot(i, parallel, workerBudget)));
+                    pending.addLast(submit(tasks, inputs.get(i), workersForSlot(i, parallel, workerBudget), null));
                 }
                 int next = parallel;
                 int current = 0;
@@ -158,15 +159,17 @@ public final class StackFileProcessor {
                         }
                         accumulator.add(image);
                         accepted++;
-                        if (input.cr3()) {
-                            source = input.raw() ? Source.RAW : Source.EMBEDDED_PREVIEW;
+                        if (input.source() != Source.RASTER) {
+                            source = input.source();
                         }
                     }
-                    image = null;
-                    // Combining a finished frame uses a worker slot freed by its decoder.
+                    // add() has joined every band. Only this slot may now overwrite its RGB buffer.
+                    // A rotated RAW or another reader may allocate a separate destination.
                     if (next < inputs.size()) {
                         int workers = workersForSlot(next % parallel, parallel, workerBudget);
-                        pending.addLast(submit(tasks, inputs.get(next++), workers));
+                        Input nextInput = inputs.get(next++);
+                        BufferedImage destination = input.reusable() && nextInput.reusable() ? image : null;
+                        pending.addLast(submit(tasks, nextInput, workers, destination));
                     }
                 }
                 if (accumulator == null) {
@@ -197,15 +200,16 @@ public final class StackFileProcessor {
         }
     }
 
-    private static Future<BufferedImage> submit(ExecutorService tasks, Input input, int workers) {
+    private static Future<BufferedImage> submit(ExecutorService tasks, Input input, int workers,
+                                                  BufferedImage destination) {
         return tasks.submit(() -> {
             OriginalFrame frame = input.frame();
-            if (input.raw()) {
+            if (input.source() == Source.RAW) {
                 try (var decoder = new Cr3Decoder()) {
                     decoder.setInput(frame.path());
                     var options = Cr3DecodeOptions.rawProcessed().maxWorkers(workers);
                     assertDimensions(input, decoder.getRawProcessedBounds(options).getSize());
-                    return decoder.decode(options);
+                    return decoder.decodeRawProcessedRegion(options, null, destination);
                 } catch (Cr3Exception | EOFException unavailable) {
                     throw new RawDecodeException(frame, unavailable);
                 }
@@ -214,7 +218,7 @@ public final class StackFileProcessor {
                 assertDimensions(input, imageDimensions(reader));
                 return reader.read(0);
             };
-            return input.cr3() ? withPreviewReader(frame, read) : withReader(frame, read);
+            return input.source() == Source.EMBEDDED_PREVIEW ? withPreviewReader(frame, read) : withReader(frame, read);
         });
     }
 
@@ -246,7 +250,7 @@ public final class StackFileProcessor {
             Dimension size = decoder.getRawProcessedBounds(Cr3DecodeOptions.rawProcessed()).getSize();
             var metadata = decoder.getMetadata();
             boolean orientationCopy = metadata != null && metadata.orientation() >= 2 && metadata.orientation() <= 8;
-            return new Input(frame, size, true, true,
+            return new Input(frame, size, Source.RAW, !orientationCopy,
                     RawDecodeBudget.estimateRawBytes(size.width, size.height, orientationCopy, budget.capacityWorkers()));
         } catch (Cr3Exception | EOFException unavailable) {
             throw new RawDecodeException(frame, unavailable);
@@ -290,7 +294,8 @@ public final class StackFileProcessor {
         }
     }
 
-    private record Input(OriginalFrame frame, Dimension size, boolean cr3, boolean raw, long estimatedBytes) {}
+    private record Input(OriginalFrame frame, Dimension size, Source source,
+                         boolean reusable, long estimatedBytes) {}
 
     private record Merged(BufferedImage image, Source source, int frameCount, int adjustedFrames, int locallyAdjustedFrames) {}
 

@@ -96,6 +96,10 @@ For each pixel the fusion combines two measurements of supported gradients, norm
 
 Full-resolution processing shares the decoder worker budget. Parallel bands read overlapping source rows and write separate result rows. The crop replay runs the accumulator on one thread. A crop can have different alignment or noise evidence from the whole image. Do not compare its timing directly with full RAW development.
 
+Each decoder slot can reuse its previous unrotated CR3 image once all bands finish reading it. This applies to all three CPU methods. There is no frame cache. Adaptive reads a dense sRGB integer raster directly and allocates a conversion buffer only for other layouts. The admission budget still reserves room for this conversion. It limits work admitted across requests, while the Java heap and the resident memory of the process also include other allocations.
+
+On Java 25 the optional `jdk.incubator.vector` module accelerates the one- and three-pixel colour gradients. Maven Spring Boot and Docker already enable the module. The scalar implementation handles clipped edges and any partial vector, and runs the full calculation when the module is absent. Both paths use the same integer contrast and floating-point blend. See the [full RAW replay](focus-benchmark.md#replay-a-full-raw-stack) to check timing, memory and the output digest on your machine.
+
 ### Reproduce the registration check
 
 Place only the input JPEGs of **one** sequence in an external directory in lexicographic capture order. Exclude any expected output. Run once per directory.
