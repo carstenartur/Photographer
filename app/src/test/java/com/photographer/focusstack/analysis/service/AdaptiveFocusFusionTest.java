@@ -67,6 +67,7 @@ class AdaptiveFocusFusionTest {
             fusion.add(frame);
             var result = fusion.image();
             assertEquals(1, fusion.adjustedFrames());
+            assertEquals(0, fusion.locallyAdjustedFrames());
             assertTrue(error(first, result) < error(first, frame) / 3);
             if (map.scale() > 1) {
                 for (int y = 0; y < h; y++) assertEquals(first.getRGB(0, y), result.getRGB(0, y));
@@ -131,6 +132,30 @@ class AdaptiveFocusFusionTest {
             noisy.add(image(65, 63, (x, y) -> grey(128 + random.nextInt(-8, 9))));
         }
         assertTrue(error(flat, noisy.image()) < 2);
+    }
+
+    @Test
+    void suppressesNoisePeaksButKeepsARealLinePatternOnOnePlane() {
+        int width = 95, height = 75;
+        var random = new Random(493);
+        var flat = image(width, height, (x, y) -> grey(128));
+        var fusion = FocusFusion.ADAPTIVE.accumulator(flat);
+        for (int i = 0; i < 32; i++) {
+            boolean sharp = i == 16;
+            fusion.add(image(width, height, (x, y) -> grey(128 + random.nextInt(-12, 13)
+                    + (sharp && x >= 60 ? 32 * sign(x) : 0))));
+        }
+        var result = fusion.image();
+        double squared = 0, contrast = 0;
+        for (int y = 0; y < height; y++) {
+            for (int x = 0; x < 48; x++) {
+                int delta = (result.getRGB(x, y) & 255) - 128;
+                squared += delta * delta;
+            }
+            for (int x = 68; x < 92; x++) contrast += sign(x) * (result.getRGB(x, y) & 255);
+        }
+        assertTrue(Math.sqrt(squared / (48 * height)) < 1.8);
+        assertTrue(contrast / (24 * height) > 28);
     }
 
     @Test

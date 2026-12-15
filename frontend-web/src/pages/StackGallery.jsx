@@ -56,6 +56,7 @@ export default function StackGallery() {
       source: response.headers.get('X-Photographer-Stack-Source'),
       frames: Number(response.headers.get('X-Photographer-Stack-Frame-Count')),
       adjusted: response.headers.get('X-Photographer-Stack-Adjusted'),
+      local: response.headers.get('X-Photographer-Stack-Local'),
     });
     setMergedImageUrl(blob);
   }
@@ -201,8 +202,9 @@ export default function StackGallery() {
           </label>
           {fusion === 'ADAPTIVE' && (
             <p className="card-label">
-              For a stationary subject. Corrects shifts and focus breathing relative to the first frame
-              when there is enough detail. Moving subjects can still produce double edges.
+              For a stationary subject. Corrects shifts and focus breathing against the first frame.
+              When only small areas match, it aligns those areas to their first clear appearance.
+              Moving subjects can still produce double edges.
             </p>
           )}
           {fusion === 'REGIONAL' && (
@@ -295,6 +297,7 @@ export default function StackGallery() {
           {fusion === 'ADAPTIVE' && mergeDetails?.adjusted != null && mergeDetails.frames > 1 && (
             <p className="card-label">
               Alignment changed {mergeDetails.adjusted} of {mergeDetails.frames - 1} frames after the reference.
+              {Number(mergeDetails.local) > 0 && ` Local corrections only in ${mergeDetails.local} of those frames.`}
             </p>
           )}
           {mergeDetails?.frames > 0 && mergeDetails.frames < (selectedJob.frames?.length ?? 0) && (

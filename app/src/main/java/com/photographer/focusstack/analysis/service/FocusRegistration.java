@@ -46,10 +46,13 @@ final class FocusRegistration {
 
     private final List<Level> reference = new ArrayList<>();
     private final List<Level> current = new ArrayList<>();
+    private final LocalFocusRegistration local;
+    private boolean locallyAdjusted;
     private boolean started;
     private boolean lowTexture;
 
     FocusRegistration(int width, int height) {
+        local = Math.min(width, height) >= 128 ? new LocalFocusRegistration(width, height) : null;
         while (Math.min(width, height) >= 32) {
             reference.add(new Level(width, height));
             current.add(new Level(width, height));
@@ -62,7 +65,8 @@ final class FocusRegistration {
     }
 
     Mapping estimate(int[] rgb) {
-        if (reference.isEmpty() || lowTexture) {
+        locallyAdjusted = false;
+        if (reference.isEmpty() || (lowTexture && local == null)) {
             return Mapping.IDENTITY;
         }
         var pyramid = started ? current : reference;
@@ -71,9 +75,38 @@ final class FocusRegistration {
             int v = rgb[i];
             base[i] = (byte) ((54 * (v >> 16 & 255) + 183 * (v >> 8 & 255) + 19 * (v & 255) + 128) >> 8);
         }
-        for (int i = 1; i < pyramid.size(); i++) {
+        for (int i = 1; i < (lowTexture ? 2 : pyramid.size()); i++) {
             pyramid.get(i).reduce(pyramid.get(i - 1));
         }
+        Mapping map = globalMapping();
+        if (local != null && map.equals(Mapping.IDENTITY)) {
+            locallyAdjusted = local.estimate(pyramid.get(1).grey);
+        }
+        return map;
+    }
+
+    boolean locallyAdjusted() {
+        return locallyAdjusted;
+    }
+
+    void correctRow(int[] input, int[] row, int y) {
+        if (locallyAdjusted) local.correct(input, row, y);
+    }
+
+    static int sample(int[] input, int width, int p, int fx, int fy) {
+        int a = interpolate(input[p], input[p + 1], fx);
+        int b = interpolate(input[p + width], input[p + width + 1], fx);
+        return interpolate(a, b, fy);
+    }
+
+    private static int interpolate(int a, int b, int fraction) {
+        int rb = (a & 0xff00ff) * (256 - fraction) + (b & 0xff00ff) * fraction + 0x800080;
+        int g = (a & 0xff00) * (256 - fraction) + (b & 0xff00) * fraction + 0x8000;
+        return (rb >>> 8 & 0xff00ff) | (g >>> 8 & 0xff00);
+    }
+
+    private Mapping globalMapping() {
+        if (lowTexture) return Mapping.IDENTITY;
         if (!started) {
             started = true;
             var ref = reference.getFirst();

@@ -75,10 +75,12 @@ class StackMergeControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(header().string("X-Photographer-Stack-Fusion", "ADAPTIVE"))
                 .andExpect(header().string("X-Photographer-Stack-Adjusted", "0"))
+                .andExpect(header().string("X-Photographer-Stack-Local", "0"))
                 .andExpect(content().bytes(regional));
         mvc.perform(get(cached).param("fusion", "ADAPTIVE"))
                 .andExpect(header().string("X-Photographer-Stack-Fusion", "ADAPTIVE"))
                 .andExpect(header().string("X-Photographer-Stack-Adjusted", "0"))
+                .andExpect(header().string("X-Photographer-Stack-Local", "0"))
                 .andExpect(content().bytes(regional));
         mvc.perform(get(cached).param("fusion", "UNKNOWN")).andExpect(status().isBadRequest());
     }
@@ -103,6 +105,33 @@ class StackMergeControllerTest {
         mvc.perform(get(cached).param("fusion", method)).andExpect(content().bytes(output));
     }
 
+    @Test
+    void uploadAndCacheReportLocalCorrectionsWithinTheAdjustedCount() throws Exception {
+        var files = new StackFileProcessor(new RawDecodeBudget(1, 64L << 20));
+        var mvc = MockMvcBuilders.standaloneSetup(new StackMergeController(new ImageJStackMerger(), files,
+                mock(StackingJobService.class), new FrameDataStore(directory.toString(), 4096))).build();
+        var request = multipart(ApiPaths.V1 + "/analysis/merge-stack");
+        for (int offset : new int[]{-1, 0, 6}) {
+            var image = new BufferedImage(128, 128, BufferedImage.TYPE_INT_RGB);
+            if (offset >= 0) {
+                var random = new java.util.Random(493);
+                for (int y = 42; y < 86; y++) {
+                    for (int x = 42; x < 86; x++) image.setRGB(x + offset, y, random.nextInt());
+                }
+            }
+            request.file(new MockMultipartFile("frames", png(image)));
+        }
+        var result = mvc.perform(request.param("fusion", "ADAPTIVE").param("jobId", "macro"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Photographer-Stack-Adjusted", "1"))
+                .andExpect(header().string("X-Photographer-Stack-Local", "1"))
+                .andReturn().getResponse().getContentAsByteArray();
+        mvc.perform(get(ApiPaths.V1 + "/analysis/merge-result/macro").param("fusion", "ADAPTIVE"))
+                .andExpect(header().string("X-Photographer-Stack-Adjusted", "1"))
+                .andExpect(header().string("X-Photographer-Stack-Local", "1"))
+                .andExpect(content().bytes(result));
+    }
+
     private static byte[] solid(int rgb) throws Exception {
         var image = new BufferedImage(13, 11, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < image.getHeight(); y++) {
@@ -110,6 +139,10 @@ class StackMergeControllerTest {
                 image.setRGB(x, y, rgb);
             }
         }
+        return png(image);
+    }
+
+    private static byte[] png(BufferedImage image) throws Exception {
         var bytes = new ByteArrayOutputStream();
         ImageIO.write(image, "png", bytes);
         return bytes.toByteArray();

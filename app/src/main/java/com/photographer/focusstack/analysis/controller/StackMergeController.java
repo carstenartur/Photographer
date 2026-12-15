@@ -112,7 +112,7 @@ public class StackMergeController {
             frameData.add(frame.getBytes());
         }
 
-        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0);
+        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0, 0);
     }
 
     // Use the same admission budget and RAW fallback as stored jobs. Never trust uploaded file names.
@@ -127,7 +127,8 @@ public class StackMergeController {
                 originals.add(new OriginalFrame(name, path));
             }
             var result = stackFiles.merge(originals, fusion);
-            return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount(), result.adjustedFrames());
+            return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount(),
+                    result.adjustedFrames(), result.locallyAdjustedFrames());
         } finally {
             FileSystemUtils.deleteRecursively(directory);
         }
@@ -160,7 +161,8 @@ public class StackMergeController {
                     .body(Map.of("error", "No stored stack originals were found"));
         }
         StackFileProcessor.Result result = stackFiles.merge(originals, fusion);
-        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount(), result.adjustedFrames());
+        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount(),
+                result.adjustedFrames(), result.locallyAdjustedFrames());
         mergeResultCache.put(cacheKey, merged);
         return pngResponse(merged, fusion);
     }
@@ -191,9 +193,10 @@ public class StackMergeController {
                 .header("X-Photographer-Stack-Fusion", fusion.name())
                 .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, "X-Photographer-Stack-Fusion",
                         "X-Photographer-Stack-Source", "X-Photographer-Stack-Frame-Count",
-                        "X-Photographer-Stack-Adjusted");
+                        "X-Photographer-Stack-Adjusted", "X-Photographer-Stack-Local");
         if (fusion == FocusFusion.ADAPTIVE) {
             response.header("X-Photographer-Stack-Adjusted", Integer.toString(merged.adjustedFrames()));
+            response.header("X-Photographer-Stack-Local", Integer.toString(merged.locallyAdjustedFrames()));
         }
         if (merged.source() != null) {
             response.header("X-Photographer-Stack-Source", merged.source().name())
@@ -205,5 +208,5 @@ public class StackMergeController {
     private record CacheKey(String jobId, boolean storedOriginals, FocusFusion fusion) {}
 
     private record CachedMerge(List<String> frameIds, byte[] png, StackFileProcessor.Source source,
-                               int frameCount, int adjustedFrames) {}
+                               int frameCount, int adjustedFrames, int locallyAdjustedFrames) {}
 }

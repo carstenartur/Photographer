@@ -13,6 +13,11 @@ import java.util.concurrent.Executor;
 final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private static final int RADIUS = 5;
     private static final int WINDOW = RADIUS * 2;
+    // For independent Gaussian noise, the smaller of two squared parallel differences
+    // has mean 2 * (1 - 2/pi) variances. Four supported gradients give about 2.91.
+    // Add this much baseline evidence to avoid choosing a single noisy exposure.
+    private static final float NOISE_RESPONSE = (float) (8 * (1 - 2 / Math.PI));
+    private static final float BASE_WEIGHT = responseWeight(NOISE_RESPONSE) - responseWeight(0);
     private static final float STRONG_RESPONSE = 64;
     private static final int PEAK_NEIGHBOURS = 2;
     private final int width, height;
@@ -22,7 +27,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private final byte[] peakAge;
     private final Band[] bands;
     private final Executor executor;
-    private int adjusted;
+    private int globallyAdjusted, locallyAdjusted;
 
     AdaptiveFocusFusion(BufferedImage first, Executor executor, int bandCount) {
         this.executor = executor;
@@ -47,7 +52,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     }
 
     static long workingBytes(int width, int height, int workers) {
-        // Five floats, packed RGB, a one-byte age and two byte pyramids (< 8/3 bytes per pixel together).
+        // Five floats, packed RGB, a one-byte age, two byte pyramids (< 8/3 bytes per pixel)
+        // and sparse registration (512 bytes of patches + 12 bytes of state per 64x64 tile).
         return 28L * width * height + (long) (2 * WINDOW + RADIUS + 3) * Integer.BYTES * width * bandCount(height, workers);
     }
 
@@ -63,7 +69,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             image.getRGB(0, 0, width, height, input, 0, width);
         }
         var map = registration.estimate(input);
-        if (!map.equals(FocusRegistration.Mapping.IDENTITY)) adjusted++;
+        if (registration.locallyAdjusted()) locallyAdjusted++;
+        else if (!map.equals(FocusRegistration.Mapping.IDENTITY)) globallyAdjusted++;
         float noise = noisePower();
         if (bands.length == 1) {
             bands[0].process(0, map, noise);
@@ -80,7 +87,12 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
 
     @Override
     public int adjustedFrames() {
-        return adjusted;
+        return globallyAdjusted + locallyAdjusted;
+    }
+
+    @Override
+    public int locallyAdjustedFrames() {
+        return locallyAdjusted;
     }
 
     // Median absolute diagonal difference. A 2x2 mixed derivative has twice the
@@ -128,16 +140,21 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             peakAge[p] = 0;
             peak[p] = strength;
         }
-        // At most 4 * 255^2 before scaling. The eighth power leaves room for
-        // thousands of weighted 8-bit values in a float, including a flat frame.
-        float v = (2.25f + strength) / 256;
-        float squared = v * v;
-        float fourth = squared * squared;
-        float weight = fourth * fourth;
+        float weight = BASE_WEIGHT + responseWeight(strength);
         weights[p] += weight;
         red[p] += weight * (rgb >> 16 & 255);
         green[p] += weight * (rgb >> 8 & 255);
         blue[p] += weight * (rgb & 255);
+    }
+
+    private static float responseWeight(float strength) {
+        // At most 4 * 255^2 before scaling. The eighth power leaves room for
+        // thousands of weighted 8-bit values in a float. Scaling the noise response
+        // to a power of two also makes equal-weight sums exact on flat frames.
+        float v = (2.25f + strength) / (64 * (2.25f + NOISE_RESPONSE));
+        float squared = v * v;
+        float fourth = squared * squared;
+        return fourth * fourth;
     }
 
     @Override
@@ -198,6 +215,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             int[] row = colors[y % colors.length];
             if (map.equals(FocusRegistration.Mapping.IDENTITY)) {
                 System.arraycopy(input, y * width, row, 0, width);
+                registration.correctRow(input, row, y);
                 return;
             }
             double v = map.sourceY(y, height);
@@ -208,16 +226,8 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
                 int start = Math.min((int) u, width - 2);
                 int fx = (int) Math.round((u - start) * 256);
                 int p = first * width + start;
-                int a = interpolate(input[p], input[p + 1], fx);
-                int b = interpolate(input[p + width], input[p + width + 1], fx);
-                row[x] = interpolate(a, b, fy);
+                row[x] = FocusRegistration.sample(input, width, p, fx, fy);
             }
-        }
-
-        private static int interpolate(int a, int b, int fraction) {
-            int rb = (a & 0xff00ff) * (256 - fraction) + (b & 0xff00ff) * fraction + 0x800080;
-            int g = (a & 0xff00) * (256 - fraction) + (b & 0xff00) * fraction + 0x8000;
-            return (rb >>> 8 & 0xff00ff) | (g >>> 8 & 0xff00);
         }
 
         private void score(int y, int[] row, int left, int right, int top, int bottom) {
@@ -248,6 +258,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
             int[] above = cells[Math.max(top, y - 1) % WINDOW];
             int[] below = cells[Math.max(top, Math.min(y, bottom - 1)) % WINDOW];
             int rows = Math.min(y + RADIUS, bottom) - Math.max(y - RADIUS, top);
+            // Keep the gentle attenuation near the quantisation floor. At higher
+            // noise levels measure gradient energy in units of the estimated variance.
+            float variance = Math.max(1 + 0.25f * noise, noise);
             int sum = 0;
             for (int i = left; i < Math.min(left + RADIUS, right); i++) sum += columns[i];
             for (int x = left, p = y * width + left; x <= right; x++, p++) {
@@ -264,7 +277,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
                     // Limit bleed from the stronger side but retain a proportional
                     // response between the transitions of a broad stripe.
                     float limited = Math.min(wide, 4 * local + Math.max(64, wide / 128));
-                    strength = (limited + activity * (local - limited)) / (1 + 0.25f * noise);
+                    strength = (limited + activity * (local - limited)) / variance;
                 }
                 accumulate(p, rgb[x], strength);
                 if (x >= left + RADIUS) sum -= columns[x - RADIUS];

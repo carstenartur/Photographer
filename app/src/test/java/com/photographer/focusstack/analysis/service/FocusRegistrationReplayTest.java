@@ -33,10 +33,15 @@ class FocusRegistrationReplayTest {
                 assertEquals(h, image.getHeight());
                 int[] rgb = image.getRGB(0, 0, w, h, null, 0, w);
                 var map = registration.estimate(rgb);
-                if (!map.equals(FocusRegistration.Mapping.IDENTITY)) adjusted++;
+                int[] local = registration.locallyAdjusted() ? new int[w] : null;
+                if (local != null || !map.equals(FocusRegistration.Mapping.IDENTITY)) adjusted++;
                 double before = 0, after = 0;
                 long count = 0;
                 for (int y = 0; y < h; y += 3) {
+                    if (local != null) {
+                        System.arraycopy(rgb, y * w, local, 0, w);
+                        registration.correctRow(rgb, local, y);
+                    }
                     double v = map.sourceY(y, h);
                     if (v < 0 || v > h - 1) continue;
                     for (int x = 0; x < w; x += 3) {
@@ -45,14 +50,14 @@ class FocusRegistrationReplayTest {
                         int p = y * w + x;
                         double expected = grey(reference[p]);
                         before += Math.abs(expected - grey(rgb[p]));
-                        after += Math.abs(expected - sample(rgb, u, v, w, h));
+                        after += Math.abs(expected - (local == null ? sample(rgb, u, v, w, h) : grey(local[x])));
                         count++;
                     }
                 }
                 assertTrue(count > 0);
                 sumBefore += before / count;
                 sumAfter += after / count;
-                System.out.printf(Locale.ROOT, "%s %s %.4f -> %.4f%n", file.getFileName(), map,
+                System.out.printf(Locale.ROOT, "%s %s %.4f -> %.4f%n", file.getFileName(), local == null ? map : "local",
                         before / count, after / count);
             }
             int pairs = files.size() - 1;
