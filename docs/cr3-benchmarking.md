@@ -80,6 +80,8 @@ Regional fusion measures luminance differences one and three pixels apart, horiz
 
 ### Adaptive fusion and registration
 
+See the [Gallery walkthrough](web-interface.md#merge-a-focus-stack) for the mode selector and comparison view. The [Canon sweep results](focus-benchmark.md#adaptive-fusion-on-the-canon-sweep) separate full-resolution alignment, crop noise and contrast, and end-to-end processing time.
+
 `ADAPTIVE` uses the first readable exposure as its coordinate system. It searches for translation and uniform scale on box-filtered luminance levels, refines both a wide and a near-centre estimate down to 1/32 pixel steps and checks the fit on a denser grid. A match needs better intensity and edge agreement. The search is limited to ±7.5% translation per axis and ±20% scale. An ambiguous fit, a textureless reference or an image smaller than 32 pixels on either axis can prevent global alignment. Outside the overlap only valid exposures contribute.
 
 When there is no global transform and both dimensions reach 128 pixels, the local fallback uses a grid spaced 64 pixels apart. Each interior point stores the first sufficiently textured 16 × 16 high-pass patch in the original coordinates. This lets a feature first seen halfway through a sweep become its own reference. Frames with a global transform bypass this step.

@@ -52,6 +52,48 @@ On a Java 25.0.5 Linux run with nine available processors and a 3 GiB heap limit
 
 The median absolute diagonal response in the three regions was approximately 1.00, 1.00 and 0.93 across source frames. It rose to 5.01, 4.71 and 12.49 after the pixel-wise merge. The pyramid produced 2.79, 2.65 and 3.00. Inspect flat areas for amplified noise and textured areas for lost detail before preferring either merge.
 
+### Adaptive fusion on the Canon sweep
+
+The [Gallery example](web-interface.md#merge-a-focus-stack) uses the 65-frame subset of the 999-frame EOS R5 Mark II sweep above. Both runs use the same subject. The results describe this development sequence. They do not establish optical resolution, performance on other cameras or a safe time to stop capturing.
+
+#### Local alignment at full resolution
+
+With [local alignment enabled](https://github.com/carstenartur/Photographer/pull/496), neither run accepted a whole-frame transformation. Small areas could still be matched to the first exposure in which each showed enough structure.
+
+| RAW frames | Later frames adjusted locally | Matched patches with lower error | Mean absolute error before → after | Reduction |
+|---:|---:|---:|---:|---:|
+| 65 | 10 of 64 | 13 of 14 | 2.976 → 2.182 | 26.7% |
+| 999 | 835 of 998 | 2,083 of 2,115 | 1.753 → 1.525 | 13.0% |
+
+A frame counts once even if several patches moved. The diagnostic compared each accepted grid point's 64 × 64 native pixels with its own local reference before and after registration, prior to fusion. It used integer luma `(54R + 183G + 19B + 128) >> 8` on a 0–255 scale and weighted patches equally. In the 65-frame run one patch worsened. In the longer run 31 worsened and one was unchanged. Blur, exposure and interpolation also affect the error.
+
+The correction can affect very little of the final image. In a separate control, disabling local alignment while keeping the new weighting changed at least one colour channel in 57,960 of 16,017,792 output pixels (0.36%) for the 65-frame stack.
+
+#### Noise and contrast on identical crops
+
+Adaptive produced the lowest brightness variation in the flat area. It also produced the smallest contrast range in the detailed area. Noise can increase both measures, so a larger contrast range alone does not demonstrate better detail.
+
+| Fusion method | Flat area SD, 65 | Flat area SD, 999 | Detail range, 65 | Detail range, 999 |
+|---|---:|---:|---:|---:|
+| Pixel | 4.133 | 4.976 | 39.35 | 41.55 |
+| Regional | 0.969 | 1.290 | 37.72 | 38.14 |
+| Adaptive, [#495](https://github.com/carstenartur/Photographer/pull/495) | 1.054 | 1.254 | 37.36 | 37.42 |
+| Adaptive, [#496](https://github.com/carstenartur/Photographer/pull/496) | 0.847 | 1.159 | 36.93 | 37.24 |
+
+The columns refer to the number of input frames. Compared with #495, the new Adaptive weighting and alignment reduced the flat area's standard deviation (SD) by **19.6%** for 65 frames and **7.6%** for 999. Detail range is the 95th percentile minus the 5th percentile.
+
+These inputs were cropped **before** fusion. To repeat the measurement, run the [Canon preparation](#reproduce-the-canon-experiment) for each count, then pass the resulting `comparison-*` directory to the [fusion replay](cr3-benchmarking.md#compare-fusion-on-identical-crops). Use the same input directory on both revisions. Measure `ADAPTIVE.png` with luma `0.2126R + 0.7152G + 0.0722B` on 8-bit channels. From the top-left of the 512 × 512 crop, use an 88 × 88 area at (10, 10) for the population standard deviation and a 96 × 96 area at (352, 48) for the percentile range. Percentages use unrounded values.
+
+The crop replay has different alignment evidence from the full frames. Adaptive adjusted zero frames on the short crop series and 12 on the long one. The replay verifies the input hashes and checks that repeated runs produce byte-identical PNGs. The full-resolution patch diagnostic above requires separate measurements during registration.
+
+As a detail check, the [synthetic sweep](#start-with-known-answers) gave Adaptive line contrasts of 0.9285, 0.9222 and 0.9232 at widths of one, two and three pixels. In the incomplete control the missing third group stayed at zero contrast.
+
+#### Full RAW processing time
+
+For 65 originals at 4,956 × 3,232 pixels, the median rose from **15.89 s in #495 to 16.63 s in #496** (+4.7%). The timed runs ranged from 15.28 to 16.79 s and 16.04 to 16.72 s respectively. The ranges overlap.
+
+Each revision ran separately with OpenJDK 25, nine workers, a 3 GiB heap and a 1 GiB processing budget. After one warmup, three calls to [StackFileProcessor](../app/src/main/java/com/photographer/focusstack/analysis/service/StackFileProcessor.java) included RAW development, adaptive fusion and PNG encoding. Repeated outputs were byte-identical within each revision. The 999-frame run also used this Java path. The [HTTP merge endpoints](api.md#analysis) accept 2–100 frames.
+
 ### Input contract
 
 Pass an absolute plan filename via `focus.dir` in benchmark mode. The helper uses a fixed 512 × 512 crop at (2420, 1100) and three 96 × 96 regions within that crop. These are exploratory sensor-coordinate measurements. The plan uses identity transforms and supplies no independent labels. Lens breathing, subject drift and camera motion can move the detail relative to a region. Verify registration before interpreting a peak as the location of a particular feature.

@@ -16,6 +16,7 @@ Photographer controls compatible Canon cameras via CCAPI and USB/PTP. Its React 
 | What would you like to do? | Start here |
 |---|---|
 | Control a camera or try a focus stack without hardware | [Start the web application](docs/quickstart.md) · [Illustrated walkthrough](docs/web-interface.md) |
+| Merge a focus stack and inspect the result | [Choose a fusion method](#focus-fusion) · [Gallery walkthrough](docs/web-interface.md#merge-a-focus-stack) |
 | Find sufficient focus frames or compare registered astronomical dithers | [Measurement planning API and examples](docs/measurement-plans.md) |
 | Photograph a bird arriving at a feeder or perch | [Set up local bird detection](docs/web-interface.md#photograph-birds-at-a-fixed-location) · [Settings and operating limits](docs/developer/operations.md#local-bird-observer) |
 | Pair Fresnel and capture a measurement with a mock camera | [Pairing, capture and recovery](docs/fresnel-capture.md) |
@@ -56,6 +57,16 @@ The application builds with JDK 25 and Maven 3.9+. The standalone CR3 libraries 
 - Hibernate Search / Lucene full-text search
 - REST API with OpenAPI documentation
 - Docker-first deployment with `docker compose`
+
+## Focus fusion
+
+Open **Gallery**, choose a **Focus fusion** method and select **Merge Stack** on a completed job. Drag the divider to compare the first capture with the merged image before downloading the PNG.
+
+- **Pixel** (default) takes each pixel from the frame with the strongest local detail.
+- **Regional** blends frames using nearby edges to reduce grain when the images already line up.
+- **Adaptive** (experimental) corrects small shifts and changes in magnification on stationary subjects. If only parts of the scene match, it can align those areas individually.
+
+See the [illustrated comparison](docs/web-interface.md#merge-a-focus-stack), [REST API](docs/api.md#analysis), [alignment and weighting algorithm](docs/cr3-benchmarking.md#adaptive-fusion-and-registration) and [results for 65 and 999 Canon RAWs](docs/focus-benchmark.md#adaptive-fusion-on-the-canon-sweep).
 
 ## Architecture
 
