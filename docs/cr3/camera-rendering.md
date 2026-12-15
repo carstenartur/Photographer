@@ -27,7 +27,7 @@ Keep one flag enabled to use that stage independently. `Cr3DecodeOptions.cameraR
 | PowerShot G5 X Mark II | Built-in 8.8–44 mm zoom | Faithful and Neutral |
 | EOS R | Canon RF 24–105mm F4 L IS USM and RF 85mm F2 Macro IS STM | Auto, Landscape and Standard |
 
-The two stages select their profiles independently. On the EOS R the metadata must identify the lens. A different lens on the same camera, an unidentified adapted lens, or a camera crop recording bypasses the optical stage. Lens correction uses the full, supported active field and retains its output dimensions. An ImageIO source region or subsampling selects pixels on that corrected image. Even a small region can therefore require a full-field optical render.
+The two stages select their profiles independently. On the EOS R the metadata must identify the lens. A different lens on the same camera, an unidentified adapted lens, or a camera crop recording bypasses the optical stage. Lens correction uses the full, supported active field and retains its output dimensions. An ImageIO source region or subsampling selects pixels on that corrected image. The sRGB16 path corrects only the requested output grid. It bounds the source support of small windows before developing the Bayer sites. A broad region can still require the whole source image.
 
 The lens profiles describe distortion, red/blue displacement relative to green, and light falloff. The Java renderer combines the geometric corrections in one resampling operation per channel and averages neighboring samples in linear light. It chooses a centered rectangle with valid source samples and limits the scale to preserve spatial detail at the optical center. Its framing can differ from Canon’s JPEG. The underlying calibration data and attribution ship in the processing JAR. [Data sources, modifications and license](../../canon-cr3-processing/src/main/resources/META-INF/lensfun/NOTICE.txt)
 
@@ -56,6 +56,10 @@ The near-dark EOS R frame shows why shading has a separate strength. With geomet
 Geometric alignment was checked separately on 512-pixel-wide images using the same landmarks before and after correction. On the G5 wall, the median displacement from the JPEG fell from 2.24 to 1.41 pixels (27 shared landmarks). It fell from 2.24 to 1.00 on the lake (63), and from 1.41 to 0.00 on the EOS R at 24 mm (25). It stayed at 1.00 on the RF 85 mm plant (75). For the G5 wall, the four outer patches were a median 1.97 stops darker than the camera JPEG before lens correction and 1.24 stops darker after it, with the tone curve disabled in both reads.
 
 ## Import cost
+
+### Optical windows and sampling, 15 December 2026
+
+The [memory and timing comparison](../cr3-results/2026-12-15-windowed-import/README.md) covers [PR #507](https://github.com/carstenartur/Photographer/pull/507). Mirrored strips reduced peak process RSS by 36–54 MiB on the three profiled RGB16 examples. On the G5 X II and EOS R RAWs, selecting every fourth pixel along each axis reduced elapsed time by 49–62%. Under constrained heaps, full-resolution imports retained parallel execution. With a 768 MiB heap limit the Java control was faster for full-frame reads.
 
 ### Sharing optical calculations, 15 December 2026
 

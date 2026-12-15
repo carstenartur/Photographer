@@ -492,6 +492,106 @@
       "productionDecision": "Keep smaller read windows. Reject shared lifting rows because sparse synthesis exposed stale samples.",
       "missingRunMetadataReason": "Local paired measurements. The digest covers imports.tsv.",
       "status": "complete"
+    },
+    {
+      "id": "PERF7",
+      "title": "Bounded storage for mirrored sRGB16 optics",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008",
+        "SRC-021",
+        "SRC-023"
+      ],
+      "oneChangedVariable": "Delay writes through a pair of opposed row windows.",
+      "fixedInputs": "G5 X Mark II RAW and C-RAW, EOS R RAW and EOS R5 Mark II frame 499, identified in fingerprints.tsv.",
+      "implementationScope": "Compare the strip screen and the final allocation per import. Verify 13 native mosaics and 13 full RGB16 images byte for byte.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:60609b322b0f387bf0c26db75e0c74934e5091852c201c10b3ccfdf64b23b4a5",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for memory. The three profiled captures allocate 35.6 to 54.0 MiB less each. Full-frame elapsed time increased in the main panel.",
+      "productionDecision": "Keep the bounded strips for dense even sRGB16 and retain the general sampler for other layouts.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers imports.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF8",
+      "title": "Sampled optical outputs and region support",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008"
+      ],
+      "oneChangedVariable": "Select the requested grid during optical remapping.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3, identified in fingerprints.tsv.",
+      "implementationScope": "Hold strip storage fixed and compare both process orders at stride four. Cross-check windows against full renders.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:1f7fc18b8d6b325a3a13ac6d48635c7ba70e11acc97706667eb4a81bc57f2349",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED. The grid change reduced time in both orders on both captures. The packaged endpoints agree on every sampled fingerprint.",
+      "productionDecision": "Use support rectangles for narrow windows and retain full source development for broad requests.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers windows.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF9",
+      "title": "Full-frame optical workspace reservation",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-007",
+        "SRC-008"
+      ],
+      "oneChangedVariable": "Plan full RGB16 against actual optical strip storage.",
+      "fixedInputs": "G5 X Mark II sample.cr3 and EOS R eosr-iso-low.cr3, identified in fingerprints.tsv.",
+      "implementationScope": "Compare the preceding grid implementation and the planner with equal initial and maximum G1 heaps of 172 or 256 MiB.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:1f7fc18b8d6b325a3a13ac6d48635c7ba70e11acc97706667eb4a81bc57f2349",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for limited heaps. Parallel development was retained on every measured call. The candidate saved 37 to 43 percent against the original control.",
+      "productionDecision": "Use the measured window size with the existing low-memory policy. Reject inconsistent transfer and patch alternatives.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers windows.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF10",
+      "title": "Precomputed adaptive detail factors",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Look up each validated gain and quantization combination.",
+      "fixedInputs": "EOS R5 Mark II frames 000, 499 and 998 for expansion, all 999 for the native comparison.",
+      "implementationScope": "Replay the same decoded rows in both process orders. Check every expanded coefficient hash and all 999 complete R5 II mosaics.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:9f52822e812de5fe804d1f11eadee560bea892f044c1ade4ee70d54961121b9e",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for expansion only. Six paired medians improved. Complete R5 II sensor import took longer in this panel.",
+      "productionDecision": "Retain the factor lookup. Keep the entropy reader, zero runs and validation unchanged.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers expansion.tsv.",
+      "status": "complete"
+    },
+    {
+      "id": "PERF11",
+      "title": "Adaptive focus stack storage",
+      "issue": 506,
+      "sourceIds": [
+        "SRC-021"
+      ],
+      "oneChangedVariable": "Compact the persistent per-pixel state used during registration and fusion.",
+      "fixedInputs": "The evenly spaced 65-frame R5 Mark II subset. The plan and PNG SHA-256 values are in stack.tsv.",
+      "implementationScope": "Borrow moving RGB only during registration and pack peak ages. Compare 1 GiB merges in both JVM orders and test the 660 MiB limit.",
+      "commit": "947c0fe35177c437f2ead36407f1375cd9f3b256",
+      "workflowRun": null,
+      "artifactDigest": "sha256:0bfc53efa94b3043522027383ff8d5495b4ece72a063e966ce1b67561f6ff90f",
+      "durableReport": "docs/cr3-results/2026-12-15-windowed-import/README.md",
+      "verdict": "SUPPORTED for allocation and RAW capacity. Allocation fell about 26.7 MiB per merge and the smaller heap retained the full RAW path. Both 1 GiB pairs took longer and peak RSS was mixed.",
+      "productionDecision": "Keep compact storage with the original float precision, adjustment count and PNG digest.",
+      "missingRunMetadataReason": "Local process measurements. The digest covers stack.tsv.",
+      "status": "complete"
     }
   ]
 }

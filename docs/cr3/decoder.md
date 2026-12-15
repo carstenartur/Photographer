@@ -99,10 +99,20 @@ default. Each stage remains independently selectable through
 display tone curve. Profile matching and the evaluated body/Picture Style set
 still determine whether a stage applies.
 
-Optical correction and camera tone remain sequential operations. Region and
-subsampled reads correct the full optical field, select the requested samples,
-and then tone only that result. A combined final-channel transfer was evaluated
-but rejected after complete-import regressions; it is not an active runtime path.
+Optical correction uses the coordinates of the full oriented active field.
+For sRGB16, the decoder maps each requested grid point through the lens model.
+For regions spanning at most half the width or height, it bounds the source
+rectangle using both interpolation taps of all three channels. Broader requests
+retain full source development and skip unrequested optical calculations.
+RGB8 and linear RGB retain full-field correction before selection.
+Camera tone runs after selection.
+
+For full, dense sRGB16 images with even dimensions of at least 32 × 32, the
+decoder processes mirrored strips from the edges inward. It delays overwriting
+rows until subsequent patches cannot read them. The heap estimate includes
+the displacement margin and the actual strip storage. With large displacements
+the scratch space can reach a full plane.
+[Workspace and sampling measurements](../cr3-results/2026-12-15-windowed-import/README.md)
 [Optical processing](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java)
 
 The heap planner reserves the shared tone tables (1,835,008 array-payload bytes)
@@ -131,7 +141,7 @@ For dense, independently owned unsigned-short banks, the transform groups adjace
 
 ImageIO specifies a source region, spacing and offsets in oriented image coordinates. The decoder maps the first and last selected sites back to the sensor crop and interchanges the spacing axes for EXIF orientations 5–8. Each selected site needs its full-resolution neighbors for bilinear interpolation, including sites immediately outside the requested rectangle when they exist. [ImageIO regions and destinations](imageio.md#standard-imageio-regions-and-destinations)
 
-When an axis contains at least two selected sites spaced five or more sensor positions apart, the RGB16 decoder can discard gaps between their neighborhoods while collecting Bayer rows. Along each axis with gaps it keeps three positions per interval for odd spacing and four for even spacing. Thus a step of eight becomes four in the stored mosaic, while a step of five becomes three. Removing an even number of coordinates preserves the Bayer color at every retained site. Crop margins and real sensor edges still determine which neighbors contribute. The heap estimate accounts for the stored mosaic dimensions and any projected row-calibration table. [Sample grid and memory planning](../../canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java)
+Without an active optical profile, when an axis contains at least two selected sites spaced five or more sensor positions apart, the RGB16 decoder can discard gaps between their neighborhoods while collecting Bayer rows. Along each axis with gaps it keeps three positions per interval for odd spacing and four for even spacing. Thus a step of eight becomes four in the stored mosaic, while a step of five becomes three. Removing an even number of coordinates preserves the Bayer color at every retained site. Crop margins and real sensor edges still determine which neighbors contribute. The heap estimate accounts for the stored mosaic dimensions and any projected row-calibration table. [Sample grid and memory planning](../../canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java)
 
 CRX plane readers still reconstruct the row prefixes their predictors or wavelet filters need. The decoder feeds the masked sensor columns to the optical-black estimator before dropping gaps. White normalization uses the complete optical-black calibration. When retained rows have gaps, the decoder builds a pedestal table for those rows using their original sensor coordinates and Bayer phase. This preserves row-to-row differences in black level. The ImageIO regression compares every returned channel against the corresponding pixel of a full read across EXIF orientations, source offsets, crops, and linear and sRGB transfers. [Per-row calibration](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/BlackLevel.java) · [ImageIO comparison test](../../canon-cr3-imageio/src/test/java/com/photographer/focusstack/cr3/imageio/Cr3RgbSubsamplingTest.java) · [Reproduce the import benchmarks](rgb16-import-2026-11-24.md#reproduce-the-rgb16-measurements)
 
