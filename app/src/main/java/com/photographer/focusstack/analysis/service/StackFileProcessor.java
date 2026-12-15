@@ -49,19 +49,23 @@ public final class StackFileProcessor {
     public record Result(byte[] png, Source source, int frameCount) {}
 
     public Result merge(List<OriginalFrame> originals) throws IOException {
+        return merge(originals, FocusFusion.PIXEL);
+    }
+
+    public Result merge(List<OriginalFrame> originals, FocusFusion fusion) throws IOException {
         if (originals.isEmpty()) {
             throw new IllegalArgumentException("At least one original is required");
         }
         try {
-            return merge(originals, true);
+            return merge(originals, fusion, true);
         } catch (RawDecodeException unavailable) {
             // Use one consistent development mode for the entire stack.
             log.info("Using embedded previews for stack development: {}", unavailable.getMessage());
-            return merge(originals, false);
+            return merge(originals, fusion, false);
         }
     }
 
-    private Result merge(List<OriginalFrame> originals, boolean preferRaw) throws IOException {
+    private Result merge(List<OriginalFrame> originals, FocusFusion fusion, boolean preferRaw) throws IOException {
         List<Input> inputs = new ArrayList<>(originals.size());
         for (OriginalFrame frame : originals) {
             try {
@@ -92,8 +96,9 @@ public final class StackFileProcessor {
             throw new IOException("All stack originals must have the same developed dimensions");
         }
 
-        // The accumulator holds one packed output and one float score per pixel.
-        long stackBytes = 8 * pixels + 8 * MIB;
+        // Regional fusion creates the packed output only after draining all decoder slots.
+        // One released slot covers that output (each input reservation includes at least 4 B/pixel).
+        long stackBytes = fusion.workingBytes(dimensions.width, dimensions.height) + 8 * MIB;
         boolean hasRaw = inputs.stream().anyMatch(Input::raw);
         long frameBytes = inputs.stream().mapToLong(Input::estimatedBytes).max().orElseThrow();
         int cpuBudget = budget.capacityWorkers();
@@ -103,7 +108,7 @@ public final class StackFileProcessor {
         try (var lease = budget.acquire(stackBytes + frameBytes, preferredBytes, hasRaw ? cpuBudget : maxParallel)) {
             int slotsByMemory = (int) ((lease.bytes() - stackBytes) / frameBytes);
             int parallel = Math.min(maxParallel, Math.min(lease.workers(), slotsByMemory));
-            Merged merged = mergeInOrder(inputs, parallel, lease.workers());
+            Merged merged = mergeInOrder(inputs, fusion, parallel, lease.workers());
             var output = new ByteArrayOutputStream();
             if (!ImageIO.write(merged.image(), "png", output)) {
                 throw new IOException("No PNG writer available for the merged stack");
@@ -117,7 +122,8 @@ public final class StackFileProcessor {
         }
     }
 
-    private static Merged mergeInOrder(List<Input> inputs, int parallel, int workerBudget) throws IOException {
+    private static Merged mergeInOrder(List<Input> inputs, FocusFusion fusion, int parallel, int workerBudget)
+            throws IOException {
         var pending = new ArrayDeque<Future<BufferedImage>>(parallel);
         try (var tasks = Executors.newFixedThreadPool(parallel)) {
             try {
@@ -128,13 +134,13 @@ public final class StackFileProcessor {
                 int current = 0;
                 int accepted = 0;
                 Source source = Source.RASTER;
-                ImageJStackMerger.ColorAccumulator accumulator = null;
+                FocusFusion.Accumulator accumulator = null;
                 while (!pending.isEmpty()) {
                     Input input = inputs.get(current++);
                     BufferedImage image = readIfAvailable(pending.removeFirst(), input);
                     if (image != null) {
                         if (accumulator == null) {
-                            accumulator = new ImageJStackMerger.ColorAccumulator(image);
+                            accumulator = fusion.accumulator(image);
                         }
                         accumulator.add(image);
                         accepted++;

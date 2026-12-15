@@ -21,6 +21,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class StackFileProcessorTest {
 
@@ -55,6 +56,19 @@ class StackFileProcessorTest {
     }
 
     @Test
+    void regionalBuffersCountTowardsTheSharedDecodeBudget() throws Exception {
+        var image = new BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB);
+        Path path = directory.resolve("large.png");
+        ImageIO.write(image, "png", path.toFile());
+        var originals = List.of(new OriginalFrame("large.png", path));
+        var processor = new StackFileProcessor(new RawDecodeBudget(1, 17L << 20));
+        // With the input slot and overhead, pixel selection needs 16 MiB and regional fusion over 18 MiB.
+        assertThrows(RawDecodeBudget.LimitExceededException.class,
+                () -> processor.merge(originals, FocusFusion.REGIONAL));
+        assertEquals(StackFileProcessor.Source.RASTER, processor.merge(originals).source());
+    }
+
+    @Test
     void usesTheCameraPreviewWhenTheRawTrackIsUnavailable() throws Exception {
         byte[] jpeg = Cr3TestData.createMinimalJpeg();
         Path original = Files.write(directory.resolve("preview-only.cr3"),
@@ -73,9 +87,9 @@ class StackFileProcessorTest {
         // One tiny RAW frame plus the accumulator needs at least 16 MiB; its JPEG needs 12 MiB.
         var processor = new StackFileProcessor(new RawDecodeBudget(1, 14L << 20));
 
-        var result = processor.merge(List.of(new OriginalFrame("raw-with-preview.cr3", original)));
-
-        assertPreview(result, jpeg, 1);
+        var originals = List.of(new OriginalFrame("raw-with-preview.cr3", original));
+        assertPreview(processor.merge(originals), jpeg, 1);
+        assertPreview(processor.merge(originals, FocusFusion.REGIONAL), jpeg, 1);
     }
 
     @Test

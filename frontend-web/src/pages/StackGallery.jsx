@@ -13,6 +13,7 @@ export default function StackGallery() {
   const [selectedJob, setSelectedJob]     = useState(null);
   const [mergedImage, setMergedImage]     = useState(null); // object URL of merged PNG
   const [mergeDetails, setMergeDetails]   = useState(null);
+  const [fusion, setFusion] = useState('PIXEL');
   const [merging, setMerging]             = useState(false);
   const [zipLibLoading, setZipLibLoading] = useState(false);
   const [sliderPos, setSliderPos]         = useState(50); // percent 0–100
@@ -45,6 +46,18 @@ export default function StackGallery() {
     setMergedImage(url);
   }
 
+  async function showResult(response) {
+    if (fusion === 'REGIONAL' && response.headers.get('X-Photographer-Stack-Fusion') !== fusion) {
+      throw new Error('The analysis service did not confirm regional fusion. Check the service version and response headers.');
+    }
+    const blob = await response.blob();
+    setMergeDetails({
+      source: response.headers.get('X-Photographer-Stack-Source'),
+      frames: Number(response.headers.get('X-Photographer-Stack-Frame-Count')),
+    });
+    setMergedImageUrl(blob);
+  }
+
   // ── Merge stack via analysis-service ────────────────────────────────────────
   async function handleMergeStack(job) {
     setError(null);
@@ -52,36 +65,32 @@ export default function StackGallery() {
     setMergeDetails(null);
     setSelectedJob(job);
     setMerging(true);
+    const id = encodeURIComponent(job.id);
+    const query = fusion === 'REGIONAL' ? '?fusion=REGIONAL' : '';
     try {
       if (!import.meta.env.VITE_ANALYSIS_URL) {
         const result = await authenticatedFetch(
-          `/analysis/merge-stored-stack/${encodeURIComponent(job.id)}`, { method: 'POST' },
+          `/analysis/merge-stored-stack/${id}${query}`, { method: 'POST' },
         );
         if (!result.ok) {
           const body = await result.text().catch(() => '');
           throw new Error(`Merge failed: ${result.status} ${body}`);
         }
-        setMergeDetails({
-          source: result.headers.get('X-Photographer-Stack-Source'),
-          frames: Number(result.headers.get('X-Photographer-Stack-Frame-Count')),
-        });
-        setMergedImageUrl(await result.blob());
+        await showResult(result);
         return;
       }
 
       // Try to retrieve a cached merge result first
-      const cachedRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-result/${job.id}`, {
+      const cachedRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-result/${id}${query}`, {
         credentials: 'include',
       });
       if (cachedRes.ok) {
-        const blob = await cachedRes.blob();
-        setMergedImageUrl(blob);
-        setMerging(false);
+        await showResult(cachedRes);
         return;
       }
 
       // No cache — fetch the export ZIP and unpack it with JSZip
-      const exportRes = await authenticatedFetch(`/jobs/${job.id}/export`);
+      const exportRes = await authenticatedFetch(`/jobs/${id}/export`);
       if (!exportRes.ok) {
         throw new Error(`Export failed: ${exportRes.statusText}`);
       }
@@ -111,7 +120,9 @@ export default function StackGallery() {
         formData.append('frames', bytes, entry.name);
       }
 
-      const mergeRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-stack?jobId=${job.id}`, {
+      const params = new URLSearchParams(query);
+      params.set('jobId', job.id);
+      const mergeRes = await fetch(`${ANALYSIS_BASE}/analysis/merge-stack?${params}`, {
         method: 'POST',
         credentials: 'include',
         body: formData,
@@ -120,8 +131,7 @@ export default function StackGallery() {
         const body = await mergeRes.text().catch(() => '');
         throw new Error(`Merge failed: ${mergeRes.status} ${body}`);
       }
-      const mergedBlob = await mergeRes.blob();
-      setMergedImageUrl(mergedBlob);
+      await showResult(mergeRes);
     } catch (err) {
       setError(`Merge error: ${err.message}`);
     } finally {
@@ -137,7 +147,7 @@ export default function StackGallery() {
     if (!mergedImage || !selectedJob) return;
     const a     = document.createElement('a');
     a.href      = mergedImage;
-    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}.png`;
+    a.download  = `merged-stack-${selectedJob.id.substring(0, 8)}${fusion === 'REGIONAL' ? '-regional' : ''}.png`;
     a.click();
   }
 
@@ -182,6 +192,27 @@ export default function StackGallery() {
       </div>
 
       {error && <p className="error">{error}</p>}
+
+      {completedJobs.length > 0 && (
+        <div className="form-card">
+          <label>Focus fusion
+            <select value={fusion} disabled={merging} onChange={(event) => {
+              setFusion(event.target.value);
+              setMergedImageUrl(null);
+              setMergeDetails(null);
+              setError(null);
+            }}>
+              <option value="PIXEL">Pixel · classic</option>
+              <option value="REGIONAL">Regional · reduce noise</option>
+            </select>
+          </label>
+          {fusion === 'REGIONAL' && (
+            <p className="card-label">
+              Best for aligned frames with consistent exposure. Movement can cause double edges.
+            </p>
+          )}
+        </div>
+      )}
 
       {completedJobs.length === 0 ? (
         <p className="empty">No completed jobs yet.</p>

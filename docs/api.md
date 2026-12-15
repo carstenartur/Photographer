@@ -232,9 +232,18 @@ to `MEAN`.
 | `POST` | `/api/v1/analysis/merge-stored-stack/{jobId}` | Develop and merge the original files from a stored capture job |
 | `GET` | `/api/v1/analysis/merge-result/{jobId}` | Download a cached merged result |
 
+Both merge endpoints accept 2–100 frames and an optional `fusion` query parameter. Use the same parameter with `merge-result`. The cache keeps each method separate. The PNG response identifies the method in `X-Photographer-Stack-Fusion`. Cross-origin deployments must expose this header to the gallery.
+
+| Method | Behaviour |
+|---|---|
+| `PIXEL` (default) | Select the largest absolute Laplacian per pixel. Stored originals retain colour. The legacy multipart path returns grayscale. |
+| `REGIONAL` | Weight RGB samples by local contrast at two scales. Return an 8-bit RGB PNG. Multipart requests use temporary files and the same processing budget as stored originals. |
+
+For example, send `POST /api/v1/analysis/merge-stored-stack/{jobId}?fusion=REGIONAL` and retrieve the result with `GET /api/v1/analysis/merge-result/{jobId}?fusion=REGIONAL`. This setting applies only to the requested merge. The capture preview and stop advice are unchanged.
+
 The stored-stack endpoint returns a PNG from the original files on the server. The response headers `X-Photographer-Stack-Source` and `X-Photographer-Stack-Frame-Count` report the development path (`RAW`, `RASTER` or `EMBEDDED_PREVIEW`) and the number of files used. Embedded previews let a CR3 stack remain usable when native development is unavailable or exceeds the configured budget.
 
-RAW analysis and stored-stack processing share the `focusstack.processing.decode.max-workers` and `focusstack.processing.decode.max-bytes` settings. By default they use the JVM's available processors and three quarters of its maximum heap up to 1 GiB. The limits apply to admitted processing work and its estimated working buffers.
+RAW analysis and stored-stack processing share the `focusstack.processing.decode.max-workers` and `focusstack.processing.decode.max-bytes` settings. By default they use the JVM's available processors and three quarters of its maximum heap up to 1 GiB. The limits apply to admitted processing work and its estimated working buffers. Regional fusion keeps four floats per pixel (16 bytes) plus rolling rows and reuses the space of a released decode slot for the final RGB output. Pixel selection needs about 8 bytes per pixel. The extra memory can reduce parallel decoding or trigger the preview fallback sooner.
 
 ## WebSocket and event schema v1
 

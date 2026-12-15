@@ -65,6 +65,19 @@ mvn -pl app -am -Pfocus-stack-benchmark,focus-stack-gpu -DskipTests \
 
 Results are saved in `app/target/focus-stack-jmh.json`. The optional `focus.stack.device` property selects a TornadoVM backend and device by index, for example `0:1`. Tune the fork heap with `focus.stack.heap` and the shared decode budget in bytes with `focus.stack.maxBytes`. The GPU keeps the developed frame, focus scores and winning pixels in device memory. Its native buffers need about 18 bytes per pixel on the host and device, plus the Java decode and PNG buffers on the host. CPU prefetch overlaps GPU work when the decode budget allows a second frame. During benchmark setup the GPU run verifies every pixel of the resulting stack against the CPU result.
 
+### Compare fusion on identical crops
+
+To isolate colour fusion from RAW development, point the optional replay at a local comparison directory. It expects `frames/000000.png`, `frames/000001.png`, … in capture order and a `report.json` with a `cropSha256` array of their lowercase SHA-256 digests in that order. Use equally sized, aligned crops and keep the original files outside the checkout.
+
+```bash
+mvn -B -pl app -am -Dtest=FocusFusionReplayTest -Dsurefire.failIfNoSpecifiedTests=false \
+  -Dfocus.fusion.replay=/absolute/path/to/comparison-directory test
+```
+
+The test verifies the input hashes, warms up each method once and alternates their order for three measured trials. It checks repeatability within each method. Find `PIXEL.png`, `REGIONAL.png` and `timings.csv` in the printed `app/target/fusion-*` directory. Times include reading the cached PNGs, fusion and writing the result. Compare medians on the same host. Compare the images with independently sharp source crops as reduced noise can coincide with lost detail.
+
+Regional fusion measures luminance differences one and three pixels apart, horizontally and vertically. Each pair of parallel differences contributes the square of the smaller absolute difference. In a clipped 10 × 10 neighbourhood of edge positions, the sum plus 256 raised to the eighth power weights all three colour channels of the centre pixel. The offset gives flat frames positive weights. These are experimental settings for aligned 8-bit RGB inputs.
+
 ## Local two-ref comparison
 
 The same orchestration used by the pull-request workflow is available from any full Git checkout:
