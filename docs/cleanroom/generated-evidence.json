@@ -858,6 +858,44 @@
       "ledgerExperiment": "PERF11",
       "timestampPolicy": "not-applicable",
       "rationale": "Local RAW stack trials with per-merge costs, memory limits, plan and output digests."
+    },
+    {
+      "id": "PERF12-balanced-import",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-processing",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/libraw_bench.c",
+        "canon-cr3-benchmark/src/main/java/com/photographer/focusstack/cr3/benchmark/Cr3ImportProbe.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-balanced-import/README.md",
+        "docs/cr3-results/2026-12-15-balanced-import/final-imports.tsv",
+        "docs/cr3-results/2026-12-15-balanced-import/imports.tsv",
+        "docs/cr3-results/2026-12-15-balanced-import/repeats.tsv",
+        "docs/cr3-results/2026-12-15-balanced-import/isolated-changes.tsv",
+        "docs/cr3-results/2026-12-15-balanced-import/serial.tsv"
+      ],
+      "ledgerExperiment": "PERF12",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Local paired imports and single-change screens with complete output checks. Process timings and peak RSS are machine dependent."
+    },
+    {
+      "id": "PERF13-aligned-details",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-codec",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/detail-rows/DetailRows.java",
+        "scripts/benchmarks/paired-stages/PairedStages.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-balanced-import/paired-stages.tsv",
+        "docs/cr3-results/2026-12-15-balanced-import/replays.tsv"
+      ],
+      "ledgerExperiment": "PERF13",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Paired optical and CRX stage timings, including detail coefficient and bit-position hashes. Elapsed and CPU times depend on the host."
     }
   ]
 }

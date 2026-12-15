@@ -108,16 +108,18 @@ The high-ISO example reaches 1.99 with lens shading set to zero and the other co
 
 ### RGB16 import performance
 
-On the G5 X Mark II and EOS R test files, [PR #507](https://github.com/carstenartur/Photographer/pull/507) reduced peak process memory by **36–54 MiB** during full-resolution `ImageIO.read(File)` imports. Full RGB16 reads took 1–11% longer than the previous Java version at a 768 MiB heap limit. Reading every fourth row and column took **49–62% less time** on the two tested RAWs. A 512 × 512 region took **81–88% less time**. The [full comparison](docs/cr3-results/2026-12-15-windowed-import/README.md) also covers limited heaps, native mosaics, CPU time and 65-frame merges.
+On three captures with lens profiles, full RGB16 imports took **3–15% less time** with [PR #510](https://github.com/carstenartur/Photographer/pull/510) than with [PR #507](https://github.com/carstenartur/Photographer/pull/507). Both RAWs improved in all three rounds. The C-RAW result varied by round. Peak memory stayed close to the previous Java reader. Java used more aggregate CPU time than LibRaw on these three inputs. The [complete comparison](docs/cr3-results/2026-12-15-balanced-import/README.md) includes CPU time, native Bayer reads, individual timings and a second run in reverse order.
 
-| Original | Before (`fc16df7`), ms | PR #507, ms | LibRaw 0.22.3, ms | Java peak RSS, MiB | LibRaw peak RSS, MiB |
+| Original | PR #507, ms | PR #510, ms | LibRaw 0.22.3, ms | PR #510 peak RSS, MiB | LibRaw peak RSS, MiB |
 |---|---:|---:|---:|---:|---:|
-| G5 X II RAW | 514.4 | 572.6 | 709.9 | 269.3 → 232.4 | 317.2 |
-| G5 X II C-RAW | 544.2 | 549.5 | 712.5 | 264.8 → 228.9 | 317.0 |
-| EOS R RAW | 897.2 | 927.8 | 1118.8 | 368.2 → 314.3 | 469.1 |
-| R5 II C-RAW | 203.3 | 211.0 | 683.9 | 202.3 → 193.2 | 279.5 |
+| G5 X II RAW | 569.1 | 481.8 | 690.0 | 235.6 | 317.2 |
+| G5 X II C-RAW | 585.4 | 566.4 | 747.0 | 230.2 | 317.0 |
+| EOS R RAW | 1044.1 | 924.3 | 1211.8 | 307.2 | 469.1 |
+| R5 II C-RAW | 257.8 | 216.3 | 599.9 | 202.4 | 279.6 |
 
-These are warm imports on four AMD EPYC logical CPUs with Java 25 and the Vector API. Java returned RGB16 sooner and used less peak memory on all four captures. It spent more total CPU time on the three profiled captures. Crops and colour processing differ. The R5 II macro lens had no matching profile. Native Bayer data agreed byte for byte with LibRaw on 13 originals. The [earlier profiled comparison](docs/cr3-results/2026-12-15-profiled-import/README.md) covers PR #504.
+These are warm `ImageIO.read(File)` imports with Java 25 and the Vector API on four AMD EPYC logical CPUs. Crops and colour processing differ. The R5 II lens had no matching profile. Native Bayer data agreed byte for byte with LibRaw on 13 originals.
+
+The [windowed reader study](docs/cr3-results/2026-12-15-windowed-import/README.md) measured a 49–62% time reduction when reading every fourth row and column on two RAWs, and 81–88% for a 512 × 512 region. It also covers restricted heaps and 65-frame merges. The [earlier profiled comparison](docs/cr3-results/2026-12-15-profiled-import/README.md) covers PR #504.
 
 [Camera rendering](docs/cr3/camera-rendering.md#import-cost) · [Comparison with Canon JPEGs](docs/cr3/camera-jpeg-comparison.md) · [Earlier neutral RGB16 comparison](docs/cr3/import-comparison-2026-11-24/README.md)
 
