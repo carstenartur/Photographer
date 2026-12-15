@@ -1,12 +1,12 @@
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { authenticatedFetch } from '../api/auth';
+import { authenticatedFetch, requestBlob } from '../api/auth';
 import StackGallery from './StackGallery';
 
 vi.mock('../api/jobApi', () => ({ getAllJobs: vi.fn().mockResolvedValue([
   { id: 'one/two', status: 'COMPLETED', frames: ['first', 'second'] },
 ]) }));
-vi.mock('../api/auth', () => ({ authenticatedFetch: vi.fn(), apiUrl: (path) => path }));
+vi.mock('../api/auth', () => ({ authenticatedFetch: vi.fn(), requestBlob: vi.fn() }));
 vi.mock('../components/RawFrameBrowser', () => ({ default: () => null }));
 
 afterEach(() => {
@@ -17,7 +17,10 @@ afterEach(() => {
 
 it('keeps classic as the default and discards stale images when changing fusion', async () => {
   const revoke = vi.fn();
-  vi.stubGlobal('URL', { createObjectURL: () => 'blob:stack', revokeObjectURL: revoke });
+  vi.stubGlobal('URL', { createObjectURL: (blob) => blob.type === 'image/jpeg' ? 'blob:first' : 'blob:stack',
+    revokeObjectURL: revoke });
+  requestBlob.mockResolvedValueOnce(new Blob(['first'], { type: 'image/jpeg' }))
+    .mockRejectedValueOnce(new Error('Missing frame'));
   authenticatedFetch.mockResolvedValueOnce(new Response('classic'))
     .mockResolvedValueOnce(new Response('regional', {
       headers: { 'X-Photographer-Stack-Fusion': 'REGIONAL', 'X-Photographer-Stack-Source': 'RAW' },
@@ -28,13 +31,18 @@ it('keeps classic as the default and discards stale images when changing fusion'
   expect(mode).toHaveValue('PIXEL');
   fireEvent.click(merge);
   expect(mode).toBeDisabled();
-  await screen.findByText('Download Merged PNG');
+  expect(await screen.findByAltText('First captured frame')).toHaveAttribute('src', 'blob:first');
+  expect(requestBlob).toHaveBeenCalledWith('/jobs/one%2Ftwo/frames/first/image',
+    { signal: expect.any(AbortSignal) });
   expect(authenticatedFetch).toHaveBeenCalledWith('/analysis/merge-stored-stack/one%2Ftwo', { method: 'POST' });
   fireEvent.change(mode, { target: { value: 'REGIONAL' } });
   expect(revoke).toHaveBeenCalledWith('blob:stack');
+  expect(revoke).toHaveBeenCalledWith('blob:first');
   expect(screen.queryByText('Download Merged PNG')).not.toBeInTheDocument();
   fireEvent.click(merge);
   await screen.findByText('Developed from camera RAW.');
+  expect(await screen.findByText('No image data')).toBeInTheDocument();
+  expect(screen.getByText('Download Merged PNG')).toBeInTheDocument();
   expect(authenticatedFetch).toHaveBeenCalledWith('/analysis/merge-stored-stack/one%2Ftwo?fusion=REGIONAL',
     { method: 'POST' });
 });

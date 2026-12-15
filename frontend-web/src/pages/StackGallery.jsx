@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getAllJobs } from '../api/jobApi';
-import { apiUrl, authenticatedFetch, requestBlob } from '../api/auth';
+import { authenticatedFetch, requestBlob } from '../api/auth';
+import FramePreview from '../components/FramePreview';
 import RawFrameBrowser from '../components/RawFrameBrowser';
 
 const ANALYSIS_BASE = (import.meta.env.VITE_ANALYSIS_URL || '').replace(/\/$/, '');
@@ -175,16 +176,6 @@ export default function StackGallery() {
     setSliderPos((x / rect.width) * 100);
   }
 
-  // First frame image is served by the new /frames/{frameId}/image endpoint
-  const firstFrameId = selectedJob?.frames?.[0];
-  const beforeStyle  = firstFrameId
-    ? {
-        backgroundImage: `url(${apiUrl(`/jobs/${selectedJob.id}/frames/${firstFrameId}/image`)})`,
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
-      }
-    : { background: 'linear-gradient(135deg, #1e3a5f, #0f172a)' };
-
   return (
     <div className="page">
       <div className="page-header">
@@ -311,8 +302,8 @@ export default function StackGallery() {
               setSliderPos((x / rect.width) * 100);
             }}
           >
-            {/* "Before" — first captured frame served by /frames/{frameId}/image */}
-            <div className="ba-before" style={beforeStyle} />
+            <FramePreview className="ba-before" jobId={selectedJob.id}
+              frameId={selectedJob.frames[0]} alt="First captured frame" />
 
             {/* "After" — merged result, clipped to the right of the slider */}
             <div
