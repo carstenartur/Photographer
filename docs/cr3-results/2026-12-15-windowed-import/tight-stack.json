@@ -1,0 +1,36 @@
+{
+  "planSha256": "395b030da023d5f58e12e60c26075f4e623ce78572a772d03a81d6c18d802c80",
+  "java": "25.0.5+8-LTS",
+  "workers": 4,
+  "maxHeapBytes": 692060160,
+  "budgetBytes": 519045120,
+  "frames": 65,
+  "adjustedFrames": 10,
+  "trialsNs": [
+    25626988927,
+    27463742452,
+    25538741501
+  ],
+  "medianNs": 25626988927,
+  "processPeakRssBytes": 826998784,
+  "pngSha256": "97b155b14d386cfead34f87c345ed3f627935abcb00cca4cc5b7526e2f457caf",
+  "vectorBlend": true,
+  "warmupCost": {
+    "cpuNs": 54340000000,
+    "allocatedBytes": 2373268880
+  },
+  "trialCosts": [
+    {
+      "cpuNs": 45510000000,
+      "allocatedBytes": 589020656
+    },
+    {
+      "cpuNs": 49100000000,
+      "allocatedBytes": 588677904
+    },
+    {
+      "cpuNs": 45340000000,
+      "allocatedBytes": 588630296
+    }
+  ]
+}

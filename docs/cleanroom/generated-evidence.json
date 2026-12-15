@@ -792,6 +792,72 @@
       "ledgerExperiment": "PERF5",
       "timestampPolicy": "not-applicable",
       "rationale": "Isolated replay of decoded rows with fixed coefficient hashes and host-dependent timings."
+    },
+    {
+      "id": "PERF7-windowed-import",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-processing",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/libraw_bench.c",
+        "canon-cr3-benchmark/src/main/java/com/photographer/focusstack/cr3/benchmark/Cr3ImportProbe.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-windowed-import/README.md",
+        "docs/cr3-results/2026-12-15-windowed-import/imports.tsv",
+        "docs/cr3-results/2026-12-15-windowed-import/fingerprints.tsv",
+        "docs/cr3-results/2026-12-15-windowed-import/repeats.tsv"
+      ],
+      "ledgerExperiment": "PERF7",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Paired import results, repeated RGB16 timings and exact byte comparisons against fixed controls. Process timing and RSS depend on the host."
+    },
+    {
+      "id": "PERF8-sampled-grid",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-core",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "canon-cr3-benchmark/src/main/java/com/photographer/focusstack/cr3/benchmark/Cr3ImportProbe.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-windowed-import/windows.tsv"
+      ],
+      "ledgerExperiment": "PERF8",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Strip selection, grid and constrained heap measurements for PERF7 through PERF9. Includes the intermediate and packaged comparisons."
+    },
+    {
+      "id": "PERF10-adaptive-factors",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-codec",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "scripts/benchmarks/adaptive-groups/AdaptiveGroups.java"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-windowed-import/expansion.tsv"
+      ],
+      "ledgerExperiment": "PERF10",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Paired expansion replays with SHA-256 of all expanded coefficients."
+    },
+    {
+      "id": "PERF11-raw-stack",
+      "classification": "historical-manual",
+      "ownerModule": "app",
+      "inputs": [
+        "docs/cleanroom/source-register.json",
+        "app/src/test/java/com/photographer/focusstack/analysis/service/FocusBenchmark.java",
+        "scripts/fetch_focus_stack.py"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-15-windowed-import/stack.tsv",
+        "docs/cr3-results/2026-12-15-windowed-import/tight-stack.json"
+      ],
+      "ledgerExperiment": "PERF11",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Local RAW stack trials with per-merge costs, memory limits, plan and output digests."
     }
   ]
 }

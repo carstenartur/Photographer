@@ -126,6 +126,10 @@ Median wall time fell by 19.1% and 20.9% respectively. All 16 merges used all 65
 
 Extra concurrent decodes cost memory. At 3 GiB the warm merge allocated 24 MiB more despite the lower peak RSS. The first merge in each fork allocated more with the vector blend, from 1,673 to 2,395 MiB at 3 GiB and from 1,824 to 2,008 MiB at 1 GiB. Allocation totals include transient objects that the collector can reclaim during a merge. This is a single scene on one host. The timings do not establish that reducing the heap speeds up other workloads.
 
+#### Registration and packed peak ages
+
+[PR #507](https://github.com/carstenartur/Photographer/pull/507) borrows the moving full-resolution frame during registration and stores eight saturating exposure ages in each short. On the same 65 originals it allocated about **26.7 MiB less per merge**. With four CPUs and a 1 GiB heap it was slower in both paired comparisons. Peak RSS varied in both directions. With a 660 MiB heap the previous version fell back to embedded previews. The new version completed all 65 RAW frames in a median of 25.63 s with the same ten adjustments and PNG digest as the 1 GiB run. [Measurements and individual runs](cr3-results/2026-12-15-windowed-import/README.md#5-adaptive-focus-stack-perf11)
+
 #### Replay a full RAW stack
 
 Use the verified `r5-65.json` plan from the [Canon experiment](#reproduce-the-canon-experiment) with the cache path from the download step. Run each configuration in a fresh JVM. This phase processes complete CR3 files in plan order and ignores the crop, region labels and manual registration parameters.

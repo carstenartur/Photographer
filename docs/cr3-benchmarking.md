@@ -2,6 +2,10 @@
 
 CR3 pull-request performance checks compare the base and head revisions on the same host. Longitudinal `main` history remains useful for trends and component localisation, but it is not used as the causal pull-request baseline.
 
+## Optical windows, adaptive expansion and focus stacks on 2026-12-15
+
+The [windowed import measurements](cr3-results/2026-12-15-windowed-import/README.md) compare the packaged Java reader with `fc16df7` and LibRaw 0.22.3. They include individual process results, native mosaic and RGB16 byte comparisons, sampled output, full development with limited heap, isolated adaptive quantization and a 65-RAW merge.
+
 ## Profiled RGB16 and Bayer imports compared with LibRaw on 2026-12-15
 
 The [four-file comparison with LibRaw 0.22.3](cr3-results/2026-12-15-profiled-import/README.md) measures the standard Java 25 ImageIO path and caller-owned native mosaics. It reports wall time, process CPU, peak RSS and Java allocation separately. The report includes a follow-up on the R5 Mark II, Java 21 checks, isolated adaptive quantization and fingerprints for 13 originals.
