@@ -155,18 +155,32 @@ def verify_app(assets, name, digest):
             and matches[0].get('digest') == 'sha256:' + digest, 'Existing application asset differs from the verified build')
 
 
+def wait_for_release_record(repo, tag, *, release_id=None, asset_name=None):
+    # The paginated list can lag a successful draft creation or asset upload.
+    # Retry only reads. A conflicting ID or digest must still stop publication.
+    for delay in (0, 1, 2, 4, 8, 16):
+        if delay:
+            sleep(delay)
+        record = release_record(repo, tag)
+        if record is None:
+            continue
+        if release_id is not None:
+            require(record['id'] == release_id, 'GitHub release changed during application upload')
+        if asset_name is None or any(asset['name'] == asset_name for asset in record['assets']):
+            return record
+    raise ValueError(f'GitHub release {tag} did not expose {asset_name or "the new draft"} within the retry window')
+
+
 def publish_app(repo, tag, jar, digest):
     release = release_record(repo, tag)
     if release is None:
         gh('release', 'create', tag, '--draft', '--verify-tag', '--title', f'Release {tag[1:]}',
            '--generate-notes', '--repo', repo)
-        release = release_record(repo, tag)
-        require(release is not None, 'Created GitHub draft could not be found')
+        release = wait_for_release_record(repo, tag)
     if not any(asset['name'] == jar.name for asset in release['assets']):
         require(release['draft'], 'Cannot add a missing application asset to a published release')
         gh('release', 'upload', tag, str(jar), '--repo', repo)
-        release = release_record(repo, tag)
-        require(release is not None, 'GitHub release disappeared during application upload')
+        release = wait_for_release_record(repo, tag, release_id=release['id'], asset_name=jar.name)
     verify_app(release['assets'], jar.name, digest)
     return release
 
