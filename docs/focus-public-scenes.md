@@ -31,6 +31,22 @@ The last log line from the program names a fresh `suite-*` directory. Each row o
 - `SML_BRACKET` uses the full range of each SML curve. If any range is less than the larger of 0.25 and 20% of the minimum, it declines the selection. Otherwise it keeps every position tied for the regional maximum plus its immediate neighbours within the sweep, deduplicated and sorted. This includes endpoint peaks. The method gives no stop advice or minimum-size guarantee.
 - `timings.csv` pairs each selection with the full stack **in the same fusion mode**. It compares the median full merge against the median of the three trial-wise sums of selection and reduced merge times, after warmup. A positive saving means faster. Measurements include reading cached PNGs and encoding the result. Initial JPEG preparation, HTTP checks and review are separate. PNG hashes must repeat within each mode and input list.
 
+### Regional scores and failure cases
+
+Each scene writes `regions.json` for Pixel, Regional and Adaptive with the full set, SML and SML_BRACKET. Look up the zero-based source indices against `inputSha256`. Each render records the PNG hash. If a selector abstains, the score refers to the same mode's full output and `fallback` is true.
+
+The mean gradient averages absolute horizontal and vertical differences of integer luma over all adjacent pairs in the box. Divide by the largest source gradient for that box across all frames. A flat source set gives a null ratio and increments `unevaluableComparisons`. A ratio above one can reflect artifacts or noise. The double-contour check runs on a separate copy at the same coordinates as the first selected frame. It counts pixels the Gallery guard would replace within the crop. It never rewrites the PNG. Residual shifts and edges crossing a crop boundary can affect both measures.
+
+On 16 December 2026 the pinned 90 JPEGs yielded 180 evaluable comparisons (20 regions × 3 modes × 3 selections), zero missing ratios and zero full-stack fallbacks. Median ratios over the 20 regions follow.
+
+| Fusion | Full | SML | SML_BRACKET |
+|---|---:|---:|---:|
+| Pixel | 1.2200 | 1.0877 | 1.1504 |
+| Regional | 0.9331 | 0.9970 | 0.9458 |
+| Adaptive | 0.8799 | 0.9708 | 0.8975 |
+
+The guard flagged two pixels in `scene5` at (448, 64) with Adaptive SML_BRACKET. It flagged none in the other 179 comparisons. In particular, it missed the previously observed edge artifacts on the white lettering in `scene9` at (448, 0). That Adaptive SML_BRACKET output used frames 1, 2, 3, 5, 6 and 7 and scored 0.9592. Neither a near-unit ratio nor zero flagged pixels certifies a clean result. The [generated controls](focus-pilot.md#edge-and-line-controls) measure signed line contrast separately.
+
 ## Run an independent review
 
 The optional `--screen` plan contains an exploratory visual screen by a single AI reviewer. Two 64 × 64 details per scene were chosen using the first position. Native crops were compared in shuffled order before inspecting algorithm scores. S denotes relatively clear detail, B visibly less distinct and ? uncertain. These are relative judgments, with no calibrated resolution target. They never enter the selector.
