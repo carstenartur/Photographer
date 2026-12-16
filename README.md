@@ -66,7 +66,7 @@ The application builds with JDK 25 and Maven 3.9+. The standalone CR3 libraries 
 
 For line targets, the [coverage API](docs/measurement-plans.md#focus-coverage) can check the requested line direction before suggesting a stop. A sharp background can still mislead the measurement. Select the subject area and inspect the result.
 
-The [Series page](docs/web-interface.md#depth-and-refocusing) estimates relative depth and renders a selected focus plane. For fixed-focus bursts use [RGB16 noise reduction](docs/web-interface.md#reduce-burst-noise).
+The [Series page](docs/web-interface.md#depth-and-refocusing) estimates relative depth and renders a selected focus plane as RGB16, using multiscale focus evidence and the existing conservative registration. See the [depth/refocus comparison and memory requirements](docs/focus-depth-refocus.md). For fixed-focus bursts use [RGB16 noise reduction](docs/web-interface.md#reduce-burst-noise).
 
 Open **Gallery**, choose a **Focus fusion** method and select **Merge Stack** on a completed job. Drag the divider to compare the first capture with the merged image before downloading the PNG.
 

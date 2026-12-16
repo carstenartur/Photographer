@@ -7,6 +7,31 @@ import java.awt.image.BufferedImage;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FocusPlanesTest {
+    @Test
+    void smoothingDoesNotBorrowArbitraryWinnersFromUnknownNeighbours() {
+        int side = 49;
+        var first = new BufferedImage(side, side, BufferedImage.TYPE_INT_RGB);
+        var second = new BufferedImage(side, side, BufferedImage.TYPE_INT_RGB);
+        for (int y = 0; y < side; y++) {
+            for (int x = 0; x < side; x++) {
+                first.setRGB(x, y, 0x808080);
+                second.setRGB(x, y, 0x808080);
+            }
+        }
+        second.setRGB(24, 24, 0xffffff);
+        var planes = new FocusPlanes(side, side, true, true, false);
+        planes.add(first);
+        planes.add(second);
+        float[] depth = planes.depthValues(), confidence = planes.confidenceValues();
+        int known = 0;
+        for (int p = 0; p < depth.length; p++) {
+            if (confidence[p] < 0.1f) continue;
+            assertEquals(2, depth[p], 1e-6, "A tied first-frame winner supplies no depth evidence");
+            known++;
+        }
+        assertTrue(known > 0);
+    }
+
     private static BufferedImage target(int left) {
         var image = new BufferedImage(59, 37, BufferedImage.TYPE_INT_RGB);
         for (int y = 0; y < 37; y++) {
@@ -30,8 +55,9 @@ class FocusPlanesTest {
         var near = planes.render(Mode.REFOCUS, 1);
         var far = planes.render(Mode.REFOCUS, 2);
         assertEquals(255, near.getRGB(6, 6) & 255);
-        assertTrue((near.getRGB(30, 6) & 255) < 180);
-        assertTrue((far.getRGB(6, 6) & 255) < 180);
+        // Defocus averages light rather than encoded sRGB: equal black/white is about 188, not 128.
+        assertTrue((near.getRGB(30, 6) & 255) < 220);
+        assertTrue((far.getRGB(6, 6) & 255) < 220);
         assertEquals(255, far.getRGB(30, 6) & 255);
         assertThrows(IllegalArgumentException.class, () -> planes.render(Mode.REFOCUS, 3));
         planes.add(target(0));

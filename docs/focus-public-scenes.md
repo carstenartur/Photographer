@@ -140,6 +140,11 @@ On 15 December 2026 the full stacks used all 90 JPEGs. The 8 × 8 comparison kep
 
 ## Test by depth and imposed motion
 
+For the separate per-pixel depth/refocus comparison, including the frozen 12-pixel baseline,
+multiscale responses, edge-aware smoothing, RGB16 rendering and memory measurements, use
+[the depth/refocus replay](focus-depth-refocus.md). The tests below assess selection and
+fusion stability; their gradient-retention scores are not depth-estimation accuracy.
+
 The optional [mDFF test split](https://github.com/MaximilianStaab/mDFF) by Caner Hazirbas, Sebastian Georg Soyer, Maximilian Christian Staab, Laura Leal-Taixé and Daniel Cremers accompanies [Deep Depth From Focus](https://arxiv.org/abs/1704.01085), ACCV 2018. The data are licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The downloader reads only the contiguous test arrays of the published HDF5 revision, about 444 MB. It checks the byte ranges and the [42 SHA-256 values](../examples/focus-pilot/mdff.sha256). Training and validation data remain on the server. No photographs are included in Git.
 
 ```bash
