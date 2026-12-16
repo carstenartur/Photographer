@@ -29,7 +29,7 @@ For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) r
 | Open a Bayer mosaic or a color image in Fiji | [Install the Fiji update site](docs/cr3/fiji-update-site.md) · [Import sensor data](cr3-imagej/README.md) · [Open a color image](docs/cr3/fiji-update-site.md#open-a-color-image) |
 | Inspect a CR3 or export a preview from the command line | [CLI commands](docs/cr3/cli.md) |
 | Review the CR3 reader and writer provenance | [Reviewer guide](docs/cleanroom/reviewer-guide.md) |
-| Find the stable release and check its downloads | [0.1.9 release notes](docs/releases/0.1.9.md) · [Latest release and downloads](https://github.com/carstenartur/Photographer/releases/latest) |
+| Find the stable release and check its downloads | [0.1.10 upgrade notes](docs/releases/0.1.10.md) · [Latest release and downloads](https://github.com/carstenartur/Photographer/releases/latest) |
 | Build or extend Photographer | [Developer manual](docs/developer/index.md) · [Project verification](docs/developer/testing.md) |
 
 ![Mock camera profile showing the generated live view, battery level and camera settings](docs/screenshots/mock-camera.webp)
@@ -168,7 +168,7 @@ The `ai-vision` module provides a `VisionProvider` interface that decouples the 
 
 - **`MockVisionProvider`** — returns pre-configured results; suitable for development and CI.
 - **`GeminiVisionProvider`** — calls the Google Gemini API; requires `GEMINI_API_KEY`.
-- **`LocalBirdVisionProvider`** — runs the bundled YOLOX-Nano model on the application host. The **Observer → Live bird detection** panel uses it to detect generic birds before capture, without a cloud account or API key. An optional [example-based species filter](docs/web-interface.md#local-species-examples) runs on detected crops. See [settings and operating limits](docs/developer/operations.md#local-bird-observer).
+- **`LocalBirdVisionProvider`** — runs a [separately configured YOLOX-Nano model](docs/developer/operations.md#local-bird-observer) on the application host. The **Observer → Live bird detection** panel uses it to detect generic birds before capture, without a cloud account or API key. An optional [example-based species filter](docs/web-interface.md#local-species-examples) runs on detected crops. See [settings and operating limits](docs/developer/operations.md#local-bird-observer).
 
 Configure `OBSERVER_AI_PROVIDER=gemini` and `GEMINI_API_KEY` for the existing Observer classification pipeline. Pass these variables into the application container when using Compose. The local live trigger uses `LocalBirdVisionProvider` and records its bird result directly; it does not invoke Gemini after capture.
 

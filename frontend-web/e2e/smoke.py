@@ -29,6 +29,8 @@ def isolated_app(image, artifacts):
     env = dict(os.environ, FOCUSSTACK_SECURITY_ADMIN_PASSWORD=password)
     container = subprocess.check_output([
         'docker', 'run', '-d', '-p', '127.0.0.1::8080',
+        '--mount', f'type=bind,src={os.environ["PHOTOGRAPHER_BIRD_MODEL"]},dst=/models/bird.onnx,readonly',
+        '-e', 'PHOTOGRAPHER_BIRD_MODEL=/models/bird.onnx',
         '-e', 'FOCUSSTACK_SECURITY_ADMIN_PASSWORD',
         '-e', 'CAMERA_MOCK_ENABLED=true', '-e', 'FOCUSSTACK_CAMERA_MOCK_ENABLED=true',
         '-e', 'FOCUSSTACK_FRESNEL_ENABLED=true', '-e', 'FOCUSSTACK_FRESNEL_TRUST_PRIVATE_NETWORK=true',
@@ -68,6 +70,10 @@ def check_packaged_cr3_guide(container):
 
 def check_jar_contents(app_jar):
     with zipfile.ZipFile(app_jar) as application:
+        (vision_jar,) = (name for name in application.namelist()
+                         if re.fullmatch(r'BOOT-INF/lib/ai-vision-.+\.jar', name))
+        with zipfile.ZipFile(BytesIO(application.read(vision_jar))) as vision:
+            assert not any(name.endswith('/yolox_nano.onnx') for name in vision.namelist())
         (imageio_jar,) = (name for name in application.namelist()
                           if re.fullmatch(r'BOOT-INF/lib/cr3-imageio-.+\.jar', name))
         with zipfile.ZipFile(BytesIO(application.read(imageio_jar))) as imageio:
@@ -354,6 +360,9 @@ def exercise(browser, page, url, password, captures, keep_camera=False):
 
 
 def run(image, captures, artifacts, *, jar=None, java='java', chromium=None):
+    if not os.environ.get('PHOTOGRAPHER_BIRD_MODEL'):
+        raise RuntimeError('Set PHOTOGRAPHER_BIRD_MODEL to the external test model')
+    os.environ['PHOTOGRAPHER_BIRD_MODEL'] = str(Path(os.environ['PHOTOGRAPHER_BIRD_MODEL']).resolve(strict=True))
     if jar:
         check_jar_contents(jar)
     runtime = local_app(jar, java, artifacts) if jar else isolated_app(image, artifacts)

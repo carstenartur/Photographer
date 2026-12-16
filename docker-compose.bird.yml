@@ -1,0 +1,11 @@
+services:
+  focusstack:
+    environment:
+      PHOTOGRAPHER_BIRD_MODEL: /models/yolox_nano.onnx
+    volumes:
+      - type: bind
+        source: ${PHOTOGRAPHER_BIRD_MODEL:?Set PHOTOGRAPHER_BIRD_MODEL to the absolute host file path}
+        target: /models/yolox_nano.onnx
+        read_only: true
+        bind:
+          create_host_path: false

@@ -35,7 +35,6 @@ public final class LocalBirdVisionProvider implements VisionProvider, AutoClosea
     public static final String MODEL_NAME = "yolox-nano-0.1.1rc0";
 
     private static final String CLOSED_MESSAGE = "The local bird provider is closed";
-    private static final String MODEL_RESOURCE = "yolox_nano.onnx";
     private static final String INPUT_NAME = "images";
     private static final String OUTPUT_NAME = "output";
     private static final int MAX_MODEL_BYTES = 64 * 1024 * 1024;
@@ -55,7 +54,7 @@ public final class LocalBirdVisionProvider implements VisionProvider, AutoClosea
         this(null);
     }
 
-    /** Uses the supplied compatible model file, or the bundled model if the path is null. */
+    /** A null path leaves the detector unconfigured. */
     public LocalBirdVisionProvider(Path modelPath) {
         this.modelPath = modelPath;
     }
@@ -168,19 +167,12 @@ public final class LocalBirdVisionProvider implements VisionProvider, AutoClosea
         if (session != null || initializationFailure != null) {
             return;
         }
-        if (modelPath != null && !Files.isRegularFile(modelPath)) {
+        if (modelPath == null || !Files.isRegularFile(modelPath)) {
             initializationFailure = new InitializationFailure(VisionFailureKind.NOT_CONFIGURED,
-                    "The configured local bird model file is unavailable");
+                    "Set observer.local-bird.model-path to a local YOLOX-Nano ONNX file and restart Photographer");
             return;
         }
-        try (InputStream model = modelPath == null
-                ? LocalBirdVisionProvider.class.getResourceAsStream(MODEL_RESOURCE)
-                : Files.newInputStream(modelPath)) {
-            if (model == null) {
-                initializationFailure = new InitializationFailure(VisionFailureKind.PERMANENT_PROVIDER_ERROR,
-                        "The bundled local bird model is missing");
-                return;
-            }
+        try (InputStream model = Files.newInputStream(modelPath)) {
             byte[] bytes = model.readNBytes(MAX_MODEL_BYTES + 1);
             if (bytes.length == 0 || bytes.length > MAX_MODEL_BYTES) {
                 initializationFailure = new InitializationFailure(VisionFailureKind.PERMANENT_PROVIDER_ERROR,

@@ -82,6 +82,8 @@ logging:
 
 # Wildlife Observer configuration
 observer:
+  local-bird:
+    model-path: ${PHOTOGRAPHER_BIRD_MODEL:}
   enabled: ${OBSERVER_ENABLED:false}
   default-profile: ${OBSERVER_DEFAULT_PROFILE:birdhouse}
   preferred-ai-provider: ${OBSERVER_AI_PROVIDER:mock}
