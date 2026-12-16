@@ -210,6 +210,7 @@ export default function StackGallery() {
               <option value="PIXEL">Pixel · classic</option>
               <option value="REGIONAL">Regional · reduce noise</option>
               <option value="ADAPTIVE">Adaptive · align and blend</option>
+              <option value="ADAPTIVE_GUARDED">Adaptive · suppress double edges</option>
               <option value="ADAPTIVE_AUTO">Adaptive · correct clear movement only</option>
               <option value="ADAPTIVE_FIXED">Adaptive · already aligned</option>
             </select>
@@ -220,6 +221,9 @@ export default function StackGallery() {
               When only small areas match, it aligns those areas to their first clear appearance.
               Moving subjects can still produce double edges.
             </p>
+          )}
+          {fusion === 'ADAPTIVE_GUARDED' && (
+            <p className="card-label">Use a sharp first frame. Restore its edges where the blend shows a second contour.</p>
           )}
           {fusion === 'ADAPTIVE_AUTO' && (
             <p className="card-label">Corrects clear whole-frame shifts and scale changes.
@@ -328,7 +332,7 @@ export default function StackGallery() {
               {mergeDetails.selection === 'ALL' && 'All frames were needed for the marked areas.'}
             </p>
           )}
-          {['ADAPTIVE', 'ADAPTIVE_AUTO'].includes(fusion) && mergeDetails?.adjusted != null && mergeDetails.frames > 1 && (
+          {['ADAPTIVE', 'ADAPTIVE_AUTO', 'ADAPTIVE_GUARDED'].includes(fusion) && mergeDetails?.adjusted != null && mergeDetails.frames > 1 && (
             <p className="card-label">
               Alignment changed {mergeDetails.adjusted} of {mergeDetails.frames - 1} frames after the reference.
               {Number(mergeDetails.local) > 0 && ` Local corrections only in ${mergeDetails.local} of those frames.`}

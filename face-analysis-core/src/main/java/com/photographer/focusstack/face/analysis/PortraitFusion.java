@@ -40,6 +40,7 @@ public final class PortraitFusion {
     private final Settings settings;
     private final int width, height, scale, outWidth, outHeight;
     private final int[] reference;
+    private final java.awt.image.Raster deep;
     private final float[] red, green, blue, weights;
     private int phases;
     private long rejectedSamples;
@@ -55,6 +56,7 @@ public final class PortraitFusion {
         scale = settings.doubleSize ? 2 : 1;
         outWidth = Math.multiplyExact(width, scale);
         outHeight = Math.multiplyExact(height, scale);
+        deep = PortraitSamples.deep(anchor) ? anchor.getRaster() : null;
         reference = anchor.getRGB(0, 0, width, height, null, 0, width);
         int n = Math.multiplyExact(outWidth, outHeight);
         red = new float[n];
@@ -69,6 +71,7 @@ public final class PortraitFusion {
         }
         if (settings.blend == 0) return Use.DISABLED;
         if (landmarks == null || !landmarks.usable(width, height)) return Use.NO_FACE;
+        var donor = PortraitSamples.deep(image) ? image.getRaster() : null;
         int[] source = image.getRGB(0, 0, width, height, null, 0, width);
         var motion = new PortraitMotion(face, landmarks, width, height, reference, source);
         if (!motion.consistent(face, landmarks)) return Use.POSE;
@@ -100,9 +103,15 @@ public final class PortraitFusion {
                         * m.detail() * m.detail();
                 if (scale == 2) w *= precision(sx, sy);
                 int k = j * outWidth + i;
-                red[k] += (float) (w * ((rgb >> 16 & 255) - (ref >> 16 & 255)));
-                green[k] += (float) (w * ((rgb >> 8 & 255) - (ref >> 8 & 255)));
-                blue[k] += (float) (w * ((rgb & 255) - (ref & 255)));
+                if (deep != null && donor != null) {
+                    red[k] += (float) (w * (PortraitSamples.sample(donor, sx, sy, 0) - PortraitSamples.sample(deep, x, y, 0)));
+                    green[k] += (float) (w * (PortraitSamples.sample(donor, sx, sy, 1) - PortraitSamples.sample(deep, x, y, 1)));
+                    blue[k] += (float) (w * (PortraitSamples.sample(donor, sx, sy, 2) - PortraitSamples.sample(deep, x, y, 2)));
+                } else {
+                    red[k] += (float) (w * ((rgb >> 16 & 255) - (ref >> 16 & 255)));
+                    green[k] += (float) (w * ((rgb >> 8 & 255) - (ref >> 8 & 255)));
+                    blue[k] += (float) (w * ((rgb & 255) - (ref & 255)));
+                }
                 weights[k] += (float) w;
                 used = true;
             }
@@ -164,8 +173,8 @@ public final class PortraitFusion {
         if (scale == 2 && Integer.bitCount(phases & 14) < 2) {
             throw new InvalidPortrait("Too little subpixel diversity for 2×. Try native size.");
         }
-        var result = new BufferedImage(outWidth, outHeight, BufferedImage.TYPE_INT_RGB);
-        int[] out = ((DataBufferInt) result.getRaster().getDataBuffer()).getData();
+        var result = deep != null ? PortraitSamples.create(outWidth, outHeight) : new BufferedImage(outWidth, outHeight, BufferedImage.TYPE_INT_RGB);
+        int[] out = deep != null ? null : ((DataBufferInt) result.getRaster().getDataBuffer()).getData();
         long blended = 0, rejected = 0, clipped = 0;
         int radius = Math.clamp((int) Math.round(face.span() / 70), 1, 8);
         for (int j = 0; j < outHeight; j++) {
@@ -176,7 +185,8 @@ public final class PortraitFusion {
                 int ref = sample(reference, x, y);
                 double alpha = mask.weight(x, y);
                 if (alpha == 0) {
-                    out[k] = ref;
+                    if (deep != null) PortraitSamples.render(result, deep, i, j, x, y, 0, 0, 0);
+                    else out[k] = ref;
                     continue;
                 }
                 double divisor = weights[k] + (scale == 1 ? 1 : precision(x, y));
@@ -198,7 +208,9 @@ public final class PortraitFusion {
                 int gg = (int) Math.round((ref >> 8 & 255) + alpha * (g + adjustment));
                 int bb = (int) Math.round((ref & 255) + alpha * (b + adjustment));
                 if (rr < 0 || rr > 255 || gg < 0 || gg > 255 || bb < 0 || bb > 255) clipped++;
-                out[k] = Math.clamp(rr, 0, 255) << 16 | Math.clamp(gg, 0, 255) << 8 | Math.clamp(bb, 0, 255);
+                if (deep != null) PortraitSamples.render(result, deep, i, j, x, y,
+                        alpha * (r + adjustment), alpha * (g + adjustment), alpha * (b + adjustment));
+                else out[k] = Math.clamp(rr, 0, 255) << 16 | Math.clamp(gg, 0, 255) << 8 | Math.clamp(bb, 0, 255);
             }
         }
         return new Result(result, blended, rejectedSamples, rejected, clipped);

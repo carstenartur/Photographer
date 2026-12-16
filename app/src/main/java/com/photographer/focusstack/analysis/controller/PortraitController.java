@@ -106,6 +106,7 @@ public final class PortraitController {
                 processor.process(originals, reference, settings, (original, result, report) -> {
                     image(zip, "reference.png", original);
                     image(zip, "portrait.png", result);
+                    if (result.getColorModel().getComponentSize(0) == 16) image(zip, "portrait.tiff", result);
                     zip.putNextEntry(new ZipEntry("report.json"));
                     zip.write(json.writeValueAsBytes(report));
                     zip.closeEntry();
@@ -146,7 +147,7 @@ public final class PortraitController {
 
     private static void image(ZipOutputStream zip, String name, BufferedImage image) throws IOException {
         zip.putNextEntry(new ZipEntry(name));
-        if (!ImageIO.write(image, "png", zip)) throw new IOException("Missing PNG writer");
+        if (!ImageIO.write(image, name.endsWith(".tiff") ? "TIFF" : "png", zip)) throw new IOException("Missing image writer");
         zip.closeEntry();
     }
 }

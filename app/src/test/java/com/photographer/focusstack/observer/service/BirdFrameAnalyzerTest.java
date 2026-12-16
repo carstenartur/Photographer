@@ -95,4 +95,34 @@ class BirdFrameAnalyzerTest {
         ImageIO.write(image, "png", bytes);
         return bytes.toByteArray();
     }
+
+    @Test
+    void filterDetectionsBeforeTriggering(@org.junit.jupiter.api.io.TempDir java.nio.file.Path root) throws Exception {
+        var blue = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        var black = new BufferedImage(64, 64, BufferedImage.TYPE_INT_RGB);
+        var g = blue.createGraphics();
+        g.setColor(Color.BLUE);
+        g.fillRect(0, 0, 64, 64);
+        g.dispose();
+        for (String name : List.of("blue", "black")) {
+            var dir = java.nio.file.Files.createDirectory(root.resolve(name));
+            for (int i = 0; i < 2; i++) {
+                ImageIO.write(name.equals("blue") ? blue : black, "PNG", dir.resolve(i + ".png").toFile());
+            }
+        }
+        var gallery = new SpeciesGallery(root);
+        assertThrows(IllegalArgumentException.class, () -> gallery.validate("missing"));
+        var provider = mock(VisionProvider.class);
+        when(provider.detectObjects(any(), any())).thenReturn(detected(new BoundingBox(0, 0, 1, 1, "bird", .95)));
+        var analyzer = new BirdFrameAnalyzer(provider, gallery);
+        var settings = new BirdTriggerSettings(BirdTriggerSettings.defaults().roi(), .5, .01, 500, 5, 3, "blue");
+        assertEquals("blue", analyzer.analyze(png(blue), settings).boxes().getFirst().label());
+        assertTrue(analyzer.analyze(png(black), settings).boxes().isEmpty());
+        assertFalse(analyzer.analyze(png(black), BirdTriggerSettings.defaults()).boxes().isEmpty());
+        var paint = blue.createGraphics();
+        paint.setColor(Color.BLACK);
+        paint.fillRect(0, 0, 32, 64);
+        paint.dispose();
+        assertTrue(analyzer.analyze(png(blue), settings).boxes().isEmpty());
+    }
 }

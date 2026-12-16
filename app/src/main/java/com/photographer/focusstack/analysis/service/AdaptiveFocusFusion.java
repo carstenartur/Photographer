@@ -37,6 +37,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     final short[] peakAge;
     private final int ageStride;
     private final FocusGradients gradients;
+    private final int[] guardReference;
     private final FocusGradients.Blend vector;
     private final Band[] bands;
     private final Executor executor;
@@ -57,6 +58,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         this.executor = executor;
         width = first.getWidth();
         height = first.getHeight();
+        guardReference = mode == FocusFusion.ADAPTIVE_GUARDED ? first.getRGB(0, 0, width, height, null, 0, width) : null;
         registration = mode == FocusFusion.ADAPTIVE_FIXED ? null
                 : new FocusRegistration(width, height, mode == FocusFusion.ADAPTIVE_AUTO);
         int size = Math.multiplyExact(width, height);
@@ -217,6 +219,11 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         for (int i = 0; i < result.length; i++) {
             result[i] = Math.round(red[i] / weights[i]) << 16 | Math.round(green[i] / weights[i]) << 8
                     | Math.round(blue[i] / weights[i]);
+        }
+        if (guardReference != null) {
+            int count = DoubleContours.correct(guardReference, result, width, height);
+            System.getLogger(AdaptiveFocusFusion.class.getName()).log(System.Logger.Level.INFO,
+                    "Replaced {0} double-contour pixels from the reference", count);
         }
         return image;
     }

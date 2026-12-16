@@ -27,6 +27,7 @@ public final class PortraitFocusStack {
     private final PortraitFace face;
     private final int width, height, step;
     private final int[] reference;
+    private final java.awt.image.Raster deep;
     private final Settings settings;
     private final List<Tile> tiles = new ArrayList<>();
     private final Map<Area, Tile> targets = new EnumMap<>(Area.class);
@@ -39,6 +40,7 @@ public final class PortraitFocusStack {
         width = anchor.getWidth();
         height = anchor.getHeight();
         if (!face.usable(width, height) || !settings.focusStack()) throw new InvalidPortrait("Invalid stack reference");
+        deep = PortraitSamples.deep(anchor) ? anchor.getRaster() : null;
         reference = anchor.getRGB(0, 0, width, height, null, 0, width);
         double d = face.span();
         extent = .28 * d;
@@ -121,7 +123,7 @@ public final class PortraitFocusStack {
         boolean usable = false;
         for (Tile target : targets.values()) {
             if (target.inside && !target.lockedBy(locked) && target.align(source, grid, false)) {
-                target.observe(source, position, false);
+                target.observe(source, position, false, null);
                 usable = true;
             }
         }
@@ -132,7 +134,7 @@ public final class PortraitFocusStack {
                 continue;
             }
             usable = true;
-            selected |= tile.observe(source, position, true);
+            selected |= tile.observe(source, position, true, PortraitSamples.deep(frame) ? frame.getRaster() : null);
         }
         return selected ? Use.CONTRIBUTED : usable ? Use.NOT_SHARPER : Use.MOTION;
     }
@@ -143,7 +145,7 @@ public final class PortraitFocusStack {
         final double initial;
         double min, peak;
         int winner, samples, dx, dy;
-        byte[] residual;
+        short[] residual;
         boolean defocus;
 
         Tile(int x, int y, int r, int position) {
@@ -265,7 +267,7 @@ public final class PortraitFocusStack {
             return Math.sqrt(Math.max(0, (energy - 1.2 * noise) / n));
         }
 
-        boolean observe(int[] src, int position, boolean keep) {
+        boolean observe(int[] src, int position, boolean keep, java.awt.image.Raster donor) {
             double value = detail(src, x + dx, y + dy);
             samples++;
             min = Math.min(min, value);
@@ -273,13 +275,13 @@ public final class PortraitFocusStack {
             peak = value;
             winner = position;
             if (!keep || peak < Math.max(3, initial * 1.035 + .15)) return false;
-            if (residual == null) residual = new byte[4 * r * r];
+            if (residual == null) residual = new short[4 * r * r];
             double mean = 0;
             int offset = dy * width + dx;
             for (int j = y - r; j < y + r; j++) {
                 for (int i = x - r; i < x + r; i++) {
                     int k = j * width + i;
-                    mean += grey(src[k + offset]) - grey(reference[k]);
+                    mean += (deep != null && donor != null ? PortraitSamples.luma(donor, k + offset) - PortraitSamples.luma(deep, k) : grey(src[k + offset]) - grey(reference[k]));
                 }
             }
             mean /= residual.length;
@@ -287,8 +289,8 @@ public final class PortraitFocusStack {
             for (int j = y - r, index = 0; j < y + r; j++) {
                 for (int i = x - r; i < x + r; i++) {
                     int k = j * width + i;
-                    double change = grey(src[k + offset]) - grey(reference[k]) - mean;
-                    residual[index++] = (byte) Math.clamp(Math.round(change), -limit, limit);
+                    double change = (deep != null && donor != null ? PortraitSamples.luma(donor, k + offset) - PortraitSamples.luma(deep, k) : grey(src[k + offset]) - grey(reference[k])) - mean;
+                    residual[index++] = (short) Math.round(Math.clamp(change, -limit, limit) * (deep == null ? 1 : 257));
                 }
             }
             return true;
@@ -322,7 +324,7 @@ public final class PortraitFocusStack {
             for (int j = -step, index = 0; j < step; j++) {
                 for (int i = -step; i < step; i++) {
                     double w = (1 - Math.abs(i) / (double) step) * (1 - Math.abs(j) / (double) step);
-                    float value = (float) (w * strength * tile.residual[index++]);
+                    float value = (float) (w * strength * tile.residual[index++] / (deep == null ? 1 : 257));
                     delta[(tile.y + j) * width + tile.x + i] += value;
                     if (!used && Math.abs(value) * settings.blend() >= 50) {
                         used = Math.abs(value) * settings.blend() * mask(tile.x + i, tile.y + j) >= 50;
@@ -341,24 +343,32 @@ public final class PortraitFocusStack {
         }
         // Measure the fused result before any finishing. A contrast slider cannot turn a gap green.
         var areas = targets.entrySet().stream().map(e -> e.getValue().assess(e.getKey(), out)).toList();
+        var precise = deep == null ? null : PortraitSamples.create(width, height);
         int scale = Math.clamp((int) (face.span() / 60), 1, 8);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int k = y * width + x;
                 double weight = mask(x, y);
-                if (weight == 0) continue;
+                if (weight == 0) {
+                    if (deep != null) PortraitSamples.render(precise, deep, x, y, x, y, 0, 0, 0);
+                    continue;
+                }
                 int r = Math.min(Math.min(x, width - x - 1), Math.min(y, height - y - 1));
                 int luma = grey(reference[k]);
                 double fine = luma - blur(reference, k, Math.min(r, scale));
                 double broad = luma - blur(reference, k, Math.min(r, 8 * scale));
                 double finish = weight * (settings.texture() * .01 * Math.clamp(fine + .32 * broad, -14, 14)
                         + settings.light() * .5 * (1 - square((luma - 127.5) / 127.5)));
+                if (deep != null) {
+                    double correction = weight * delta[k] * settings.blend() / 100. + finish;
+                    PortraitSamples.render(precise, deep, x, y, x, y, correction, correction, correction);
+                }
                 int adjusted = adjust(out[k], finish);
                 if (clamps(reference[k], weight * delta[k] * settings.blend() / 100.) || clamps(out[k], finish)) clipped++;
                 out[k] = adjusted;
             }
         }
-        return new Output(new PortraitFusion.Result(image, blended, 0, blocked, clipped), areas, blended == 0 ? Set.of() : Set.copyOf(contributors));
+        return new Output(new PortraitFusion.Result(deep == null ? image : precise, blended, 0, blocked, clipped), areas, blended == 0 ? Set.of() : Set.copyOf(contributors));
     }
 
     private static boolean clamps(int rgb, double delta) {

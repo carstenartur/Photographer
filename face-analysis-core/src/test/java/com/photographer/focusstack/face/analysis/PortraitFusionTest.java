@@ -96,4 +96,37 @@ class PortraitFusionTest {
         assertTrue(FACE.score(image) > 0);
         assertEquals(Use.DISABLED, new PortraitFusion(image, FACE, new Settings(0, 0, 0, false)).add(image, FACE));
     }
+
+    @Test
+    void renderBothModesWithSubByteDetail() throws java.io.IOException {
+        var anchor = PortraitSamples.create(256, 256);
+        var donor = PortraitSamples.create(256, 256);
+        var pattern = testPattern(0, 0);
+        for (int y = 0; y < 256; y++) {
+            for (int x = 0; x < 256; x++) {
+                int level = (pattern.getRGB(x, y) & 255) * 257;
+                for (int c = 0; c < 3; c++) {
+                    anchor.getRaster().setSample(x, y, c, level + c + 1);
+                    donor.getRaster().setSample(x, y, c, level + c + 90);
+                }
+            }
+        }
+        var fusion = new PortraitFusion(anchor, FACE, NEUTRAL);
+        assertEquals(Use.CONTRIBUTED, fusion.add(donor, FACE));
+        var result = fusion.finish().image();
+        assertTrue(result.getRaster().getSample(128, 128, 0) > anchor.getRaster().getSample(128, 128, 0));
+        var settings = new Settings(0, 0, 100, false, true, java.util.Map.of());
+        var stack = new PortraitFocusStack(anchor, FACE, settings, 1);
+        stack.add(donor, FACE, 2);
+        for (var image : java.util.List.of(result, stack.finish().result().image())) {
+            for (String format : new String[]{"PNG", "TIFF"}) {
+                var bytes = new java.io.ByteArrayOutputStream();
+                assertTrue(javax.imageio.ImageIO.write(image, format, bytes));
+                var decoded = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(bytes.toByteArray()));
+                assertEquals(16, decoded.getColorModel().getComponentSize(0));
+                assertArrayEquals(anchor.getRaster().getPixel(0, 0, (int[]) null),
+                        decoded.getRaster().getPixel(0, 0, (int[]) null));
+            }
+        }
+    }
 }

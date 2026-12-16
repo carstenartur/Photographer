@@ -2,10 +2,17 @@ package com.photographer.focusstack.observer.bird;
 
 import com.photographer.focusstack.observer.events.RegionOfInterest;
 
-/** Configuration for local, generic bird detection. Areas are relative to the selected region. */
+/** Configuration for local bird detection. Areas are relative to the selected region. */
 public record BirdTriggerSettings(RegionOfInterest roi, double minConfidence, double minArea,
-                                  int intervalMs, int repeatSeconds, int absenceSeconds) {
+                                  int intervalMs, int repeatSeconds, int absenceSeconds, String species) {
+    public BirdTriggerSettings(RegionOfInterest roi, double minConfidence, double minArea,
+                               int intervalMs, int repeatSeconds, int absenceSeconds) {
+        this(roi, minConfidence, minArea, intervalMs, repeatSeconds, absenceSeconds, "");
+    }
+
     public BirdTriggerSettings {
+        species = species == null ? "" : species.strip();
+        if (species.length() > 80) throw new IllegalArgumentException("Species name is too long");
         if (roi == null || !Double.isFinite(roi.x()) || !Double.isFinite(roi.y())
                 || !Double.isFinite(roi.width()) || !Double.isFinite(roi.height())
                 || roi.x() < 0 || roi.y() < 0 || roi.width() <= 0 || roi.height() <= 0

@@ -5,10 +5,10 @@ import java.util.concurrent.Executor;
 
 /** Focus measure, optional registration and colour combination for equally sized frames. */
 public enum FocusFusion {
-    PIXEL, REGIONAL, ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED;
+    PIXEL, REGIONAL, ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED;
 
     public boolean adaptive() {
-        return this == ADAPTIVE || this == ADAPTIVE_AUTO || this == ADAPTIVE_FIXED;
+        return this == ADAPTIVE || this == ADAPTIVE_AUTO || this == ADAPTIVE_FIXED || this == ADAPTIVE_GUARDED;
     }
 
     interface Accumulator {
@@ -38,7 +38,7 @@ public enum FocusFusion {
         return switch (this) {
             case PIXEL -> new ImageJStackMerger.ColorAccumulator(first);
             case REGIONAL -> new RegionalFocusFusion(first);
-            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED ->
+            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED ->
                     new AdaptiveFocusFusion(first, executor, bands, FocusGradients.INSTANCE, this);
         };
     }
@@ -48,7 +48,8 @@ public enum FocusFusion {
         return switch (this) {
             case PIXEL -> 8 * pixels; // output and winning response
             case REGIONAL -> 4 * Float.BYTES * pixels + RegionalFocusFusion.rowBytes(width);
-            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED -> AdaptiveFocusFusion.workingBytes(width, height, workers);
+            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED -> AdaptiveFocusFusion.workingBytes(width, height, workers)
+                    + (this == ADAPTIVE_GUARDED ? 5 * pixels : 0);
         };
     }
 }
