@@ -75,6 +75,19 @@ public final class CanonCcapiNativeFocusBracketingBackend
         return readCapabilitySnapshot().capabilities();
     }
 
+    /** A single shutter command must not launch a second, camera-owned focus sequence. */
+    void requireNativeBracketingOff() {
+        var setting = FocusBracketingSettingsTransaction.Setting.ENABLED;
+        String path = suffix(setting);
+        var catalog = endpointCatalog();
+        if (catalog.findOperation(path, Set.of(), true).isEmpty()) return;
+        var endpoint = catalog.findOperation(path, Set.of(HttpMethod.GET), true).orElseThrow(
+                () -> new CameraException("Camera focus bracketing state cannot be checked"));
+        if (readBooleanValue(new SettingEndpoint(setting, path, endpoint.url(), endpoint.versionNumber()))) {
+            throw new CameraException("Disable on-camera focus bracketing before the prepared portrait sequence");
+        }
+    }
+
     @Override
     public NativeFocusBracketingSession prepareNativeFocusBracketing(
             NativeFocusBracketingRequest request) {

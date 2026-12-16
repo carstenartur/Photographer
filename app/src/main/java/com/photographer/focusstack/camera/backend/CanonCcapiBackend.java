@@ -1101,6 +1101,11 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
     /** Holds downloaded image bytes together with the original filename from the camera. */
     record DownloadResult(String fileName, byte[] data) {}
 
+    /** Relative command counter for capture metadata. Does not read the camera during a burst. */
+    final int commandedFocusPosition() {
+        return focusPosition.get();
+    }
+
     @Override
     public void setFocus(FocusCommand command) {
         String direction = command.direction() == FocusCommand.Direction.NEAR ? "near" : "far";

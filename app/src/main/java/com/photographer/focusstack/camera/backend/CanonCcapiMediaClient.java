@@ -5,6 +5,7 @@ import com.photographer.focusstack.common.camera.CameraMediaProvider;
 import com.photographer.focusstack.common.camera.OriginalMediaProvider;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.photographer.focusstack.common.camera.CameraMediaReference;
+import com.photographer.focusstack.common.camera.CapturePayload;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpRange;
@@ -77,6 +78,10 @@ final class CanonCcapiMediaClient {
     }
 
     CameraMediaProvider.MediaPage listMedia(CameraMediaProvider.MediaQuery query) {
+        return listMedia(query, false);
+    }
+
+    CameraMediaProvider.MediaPage listMedia(CameraMediaProvider.MediaQuery query, boolean requireCard) {
         Objects.requireNonNull(query, "query");
         checkCancelled();
         String contents = CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId);
@@ -85,7 +90,7 @@ final class CanonCcapiMediaClient {
         List<DirectoryQuery> directories = new ArrayList<>();
         boolean directoryLimitReached = false;
 
-        if (storages.size() > 32) throw rejected(null);
+        if (storages.size() > 32 || (requireCard && storages.isEmpty())) throw rejected(null);
         storageLoop:
         for (String storage : storages) {
             requireDescendant(contents, storage);
@@ -252,6 +257,27 @@ final class CanonCcapiMediaClient {
                         List.of(HttpRange.createByteRange(offset, end))),
                 response -> extractChunk(reference, offset, maxBytes, response));
         return Objects.requireNonNull(result, "camera media response");
+    }
+
+    /** One bounded poll, preserving all additions so a multi-shot event cannot look unambiguous. */
+    List<CameraMediaReference> pollAddedMedia() {
+        checkCancelled();
+        String endpoint = CcapiMediaOperation.POLLING.requireUrl(catalog.get(), profileId);
+        return extractAddedMediaValues(metadata(endpoint)).stream().map(this::reference).toList();
+    }
+
+    /** Read a verified same-origin card object in one bounded original transfer. */
+    byte[] readCaptureOriginal(CameraMediaReference reference) {
+        checkCancelled();
+        URI uri = resolveCameraValue(reference.relativePath());
+        requireDescendant(CcapiMediaOperation.CONTENTS.requireUrl(catalog.get(), profileId), reference.relativePath());
+        if (!MEDIA_PATH_PATTERN.matcher(uri.getPath()).matches()) throw rejected(null);
+        return restTemplate.execute(uri, HttpMethod.GET, null, response -> {
+            if (response.getStatusCode().value() != 200) throw rejected(response.getStatusCode().value());
+            byte[] data = CapturePayload.read(response.getBody(), response.getHeaders().getContentLength());
+            if (data.length == 0) throw rejected(null);
+            return data;
+        });
     }
 
     Optional<CameraMediaReference> awaitAddedMedia(
