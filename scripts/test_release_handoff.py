@@ -135,6 +135,31 @@ class PublicationTests(unittest.TestCase):
             self.assertEqual(gh.call_count, 1)
             self.assertEqual(gh.call_args.args[:2], ('release', 'upload'))
 
+    def test_delayed_visibility_only_retries_reads(self):
+        draft = {'id': 42, 'draft': True, 'assets': []}
+        uploaded = {**self.asset(self.digest), 'draft': True}
+        records = [None, None, draft, draft, uploaded]
+        with patch.object(release, 'release_record', side_effect=records), patch.object(release, 'gh') as gh, \
+                patch.object(release, 'sleep') as sleep:
+            self.assertEqual(release.publish_app('owner/repo', self.tag, self.jar, self.digest), uploaded)
+            self.assertEqual([call.args[1] for call in gh.call_args_list], ['create', 'upload'])
+            self.assertEqual(sleep.call_count, 2)
+
+    def test_invisible_draft_times_out_without_upload(self):
+        with patch.object(release, 'release_record', return_value=None), patch.object(release, 'gh') as gh, \
+                patch.object(release, 'sleep') as sleep:
+            with self.assertRaisesRegex(ValueError, 'draft'):
+                release.publish_app('owner/repo', self.tag, self.jar, self.digest)
+            self.assertEqual(gh.call_count, 1)
+            self.assertEqual(sleep.call_count, 5)
+
+    def test_changed_release_after_upload_fails_closed(self):
+        records = [{'id': 42, 'draft': True, 'assets': []}, {**self.asset(self.digest), 'id': 43}]
+        with patch.object(release, 'release_record', side_effect=records), patch.object(release, 'gh') as gh:
+            with self.assertRaisesRegex(ValueError, 'changed'):
+                release.publish_app('owner/repo', self.tag, self.jar, self.digest)
+            self.assertEqual(gh.call_count, 1)
+
     def test_first_upload_stays_in_draft(self):
         records = [None, {'id': 42, 'draft': True, 'assets': []}, {**self.asset(self.digest), 'draft': True}]
         with patch.object(release, 'release_record', side_effect=records), patch.object(release, 'gh') as gh:
