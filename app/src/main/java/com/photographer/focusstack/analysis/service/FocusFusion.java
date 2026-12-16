@@ -49,7 +49,7 @@ public enum FocusFusion {
             case PIXEL -> 8 * pixels; // output and winning response
             case REGIONAL -> 4 * Float.BYTES * pixels + RegionalFocusFusion.rowBytes(width);
             case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED -> AdaptiveFocusFusion.workingBytes(width, height, workers)
-                    + (this == ADAPTIVE_GUARDED ? 5 * pixels : 0);
+                    + (this == ADAPTIVE_GUARDED ? 6 * pixels : 0);
         };
     }
 }

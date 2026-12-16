@@ -10,7 +10,7 @@ import javax.imageio.ImageIO;
 /** Descriptive image statistics for the registered crops. No reader labels are used. */
 final class FocusRegionScores {
     record Region(int region, Box box, double meanGradient, double bestSourceGradient,
-                  Double gradientRatio, int suspectedDoublePixels) {}
+                  Double gradientRatio, int suspectedDoublePixels, Integer guardedChanges) {}
     record Render(String mode, String selection, boolean fallback, List<Integer> indices,
                   String outputSha256, List<Region> regions) {}
     record Report(List<String> inputSha256, List<Render> renders, int unevaluableComparisons) {}
@@ -45,6 +45,10 @@ final class FocusRegionScores {
                 }
                 var fusion = benchmark.fusions().get(key);
                 var fused = ImageIO.read(dir.resolve(key + ".png").toFile());
+                var guarded = mode == FocusFusion.ADAPTIVE ? guarded(dir, fusion.frames()) : null;
+                if (guarded != null) {
+                    ImageIO.write(guarded, "png", dir.resolve("GUARDED-" + selection + ".png").toFile());
+                }
                 var reference = anchors.get(fusion.frames().getFirst());
                 var scores = new ArrayList<Region>();
                 for (int j = 0; j < boxes.size(); j++) {
@@ -53,15 +57,34 @@ final class FocusRegionScores {
                     double score = gradient(rgb, box.width());
                     Double ratio = best[j] == 0 ? null : score / best[j];
                     if (ratio == null) missing++;
+                    Integer changes = guarded == null ? null : changed(rgb, extract(guarded, box));
                     // The detector mutates only the temporary crop, never the evaluated PNG.
                     int suspects = DoubleContours.correct(reference.get(j), rgb, box.width(), box.height());
-                    scores.add(new Region(j, box, score, best[j], ratio, suspects));
+                    scores.add(new Region(j, box, score, best[j], ratio, suspects, changes));
                 }
                 renders.add(new Render(mode.name(), selection, fallback, fusion.frames(), fusion.pngSha256(), scores));
             }
         }
         var hashes = plan.frames().stream().map(FocusBenchmarkPlan.Input::sha256).toList();
         FocusPilot.write(dir.resolve("regions.json"), new Report(hashes, renders, missing));
+    }
+
+    // Replay the full canvas outside the timed trials so registration and the
+    // guard see the same surrounding pixels as in the Gallery.
+    private static BufferedImage guarded(Path dir, List<Integer> indices) throws Exception {
+        FocusFusion.Accumulator accumulator = null;
+        for (int i : indices) {
+            var frame = ImageIO.read(FocusBenchmarkPlan.image(dir.resolve("frames"), i).toFile());
+            if (accumulator == null) accumulator = FocusFusion.ADAPTIVE_GUARDED.accumulator(frame);
+            accumulator.add(frame);
+        }
+        return accumulator.image();
+    }
+
+    private static int changed(int[] original, int[] guarded) {
+        int count = 0;
+        for (int i = 0; i < original.length; i++) if (original[i] != guarded[i]) count++;
+        return count;
     }
 
     private static int[] extract(BufferedImage image, Box box) {
