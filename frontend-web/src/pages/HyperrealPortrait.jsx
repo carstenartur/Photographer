@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { requestBlob } from '../api/auth';
 import { getAllJobs } from '../api/jobApi';
 import FramePreview from '../components/FramePreview';
+import { unpackPortrait } from '../api/portraitCaptureApi';
+import PortraitCapture from './PortraitCapture';
 import './HyperrealPortrait.css';
 
 function useBlob(blob) {
@@ -31,10 +33,9 @@ const reason = { REFERENCE: 'Reference', CONTRIBUTED: 'Blended', NO_FACE: 'No us
   POSE: 'Pose changed', MOTION: 'Poor local match', DISABLED: 'Blend disabled', NOT_SHARPER: 'No selected detail' };
 
 const areaNames = { NOSE: 'Nose', LEFT_EYE: 'Left eye', RIGHT_EYE: 'Right eye', MOUTH: 'Mouth',
-  LEFT_EAR: 'Left ear', RIGHT_EAR: 'Right ear', HAIR: 'Hair', CHIN: 'Chin' };
+  LEFT_EAR: 'Left ear', RIGHT_EAR: 'Right ear', HAIR: 'Hair', CHIN: 'Chin', NECK: 'Neck' };
 const decision = { OUTSIDE: 'Outside frame', LOW_DETAIL: 'Little texture', MOTION: 'No reliable match',
   NO_PEAK: 'No distinct focus peak', SOFT: 'Below best detail', RETAINED: 'Detail retained', IMPROVED: 'Detail improved' };
-const supported = a => a.state === 'RETAINED' || a.state === 'IMPROVED';
 
 function Comparison({ result, onRestack }) {
   const [selected, setSelected] = useState('');
@@ -46,6 +47,8 @@ function Comparison({ result, onRestack }) {
   const after = useBlob(result.portrait);
   const { report } = result;
   const areas = report.focusAreas || [];
+  const supported = a => (a.state === 'RETAINED' || a.state === 'IMPROVED')
+    && !report.unresolvedAreas?.includes(a.area);
   const checked = areas.filter(supported).length;
   const changed = Object.keys(markers).length > 0;
   const current = markers[selected] || areas.find(a => a.area === selected);
@@ -94,10 +97,11 @@ function Comparison({ result, onRestack }) {
     <input type="range" min="0" max="100" aria-label="Compare reference and portrait"
       value={split} onChange={event => setSplit(event.target.value)} />
     {areas.length > 0 && <section aria-label="Head focus checks" className="hp-checks">
-      <p>These are relative measurements before finishing. Check that the numbered points fall on the intended
-        features. Left and right refer to the picture. Select a feature to move its marker.</p>
+      <p>{report.unresolvedAreas ? 'Checks compare final detail and exposure with the calibration.'
+        : 'These are relative measurements before finishing.'} Check that the numbered points fall on the intended
+        features. Left and right refer to the picture.{onRestack && ' Select a feature to move its marker.'}</p>
       <div className="hp-list">
-        {areas.map((a, i) => <button key={a.area} type="button" aria-pressed={selected === a.area}
+        {areas.map((a, i) => <button key={a.area} type="button" disabled={!onRestack} aria-pressed={selected === a.area}
           data-good={supported(a)} onClick={() => { setVisible(true); setSelected(selected === a.area ? '' : a.area); }}>
           <strong>{i + 1} · {areaNames[a.area]}</strong>
           <span>{decision[a.state]}</span>
@@ -115,28 +119,35 @@ function Comparison({ result, onRestack }) {
       {checked < areas.length && <p>Inspect the flagged areas. If needed, capture additional focus positions with
         the same expression. Flat or obscured areas can remain inconclusive.</p>}
     </section>}
+    {report.unresolvedAreas?.length > 0 && <p role="alert">Inspect unconfirmed final detail in
+      {' '}{report.unresolvedAreas.map(area => areaNames[area] || area.toLowerCase().replaceAll('_', ' ')).join(', ')}.</p>}
+    {report.liftedPixels != null && <p>{report.liftedPixels.toLocaleString()} of {report.shadowPixels.toLocaleString()}
+      {' '}dark reference pixels brightened. Check for noise in dark hair and skin.</p>}
     <p role="status">{report.width} × {report.height} · {report.source} · {donors
       ? donors + ' additional frame(s) blended' : 'Reference only. No multi-frame gain.'}</p>
     <p>Inspect eyelids, lips and hair at actual size. Check for double edges and lost texture.
       {report.settings.doubleSize && ' The left side shows an enlarged reference.'}</p>
     <details>
       <summary>Frame decisions and quality checks</summary>
-      <ol>{report.frames.map(f => <li key={f.position}>{reason[f.use]}</li>)}</ol>
+      <ol>{report.frames.map(f => <li key={f.position}>{reason[f.use] || f.use}
+        {f.focus != null && f.ev != null && <> · position {f.focus + 1} · {Number(f.ev.toFixed(3))} EV</>}</li>)}</ol>
       {areas.length > 0 ? <p>{report.blendedPixels.toLocaleString()} pixels changed during fusion.
         {' '}{report.rejectedChanges.toLocaleString()} patch matches were rejected.</p>
         : <p>{report.blendedPixels.toLocaleString()} pixels received samples.
           {' '}{report.rejectedEdges.toLocaleString()} conflicting edge samples and
           {' '}{report.rejectedChanges.toLocaleString()} large changes were blocked.</p>}
-      <p>{report.clippedPixels.toLocaleString()} pixels clipped during adjustment.</p>
+      {report.unresolvedAreas == null && <p>{report.clippedPixels.toLocaleString()} pixels clipped during adjustment.</p>}
     </details>
     <div className="card-actions">
       <button type="button" className="btn btn-primary" onClick={() => save(result.portrait, 'hyperreal-portrait.png')}>Download PNG</button>
-      <button type="button" className="btn" onClick={() => save(result.bundle, 'hyperreal-portrait.zip')}>Both images + report</button>
+      <button type="button" className="btn" onClick={() => save(result.bundle, 'hyperreal-portrait.zip')}>
+        {onRestack ? 'Both images + report' : 'Download ZIP with TIFF and report'}</button>
     </div>
   </section>;
 }
 
 export default function HyperrealPortrait() {
+  const [capture, setCapture] = useState(false);
   const [jobs, setJobs] = useState([]);
   const [jobId, setJobId] = useState('');
   const [files, setFiles] = useState([]);
@@ -197,14 +208,8 @@ export default function HyperrealPortrait() {
       const settings = { reference: pin, focusStack, texture, light, blend, doubleSize: canDouble && doubleSize };
       Object.entries(settings).forEach(([key, value]) => body.append(key, String(value)));
       const bundle = await requestBlob('/analysis/hyperreal-portrait', { method: 'POST', body, signal: task.signal });
-      const { default: JSZip } = await import('jszip');
-      const zip = await JSZip.loadAsync(await bundle.arrayBuffer());
-      const [original, portrait, report] = await Promise.all([
-        zip.file('reference.png').async('blob'), zip.file('portrait.png').async('blob'),
-        zip.file('report.json').async('string'),
-      ]);
-      if (!task.signal.aborted) setResult({ bundle, report: JSON.parse(report),
-        original: original.slice(0, original.size, 'image/png'), portrait: portrait.slice(0, portrait.size, 'image/png') });
+      const portrait = await unpackPortrait(bundle);
+      if (!task.signal.aborted) setResult(portrait);
     } catch (failure) {
       if (!task.signal.aborted) setError(failure.message);
     } finally {
@@ -212,8 +217,21 @@ export default function HyperrealPortrait() {
     }
   }
 
-  return <div className="page hp">
+  if (capture) return <div className="page hp">
     <h1>Hyperreal Portrait</h1>
+    <PortraitCapture onBack={() => { setResult(null); setCapture(false); }} onResult={setResult}>
+      {result && <Comparison result={result} />}
+    </PortraitCapture>
+  </div>;
+
+  return <div className="page hp">
+    <div className="hp-between">
+      <h1>Hyperreal Portrait</h1>
+      <button type="button" className="btn" disabled={busy} onClick={() => {
+        changeSource('');
+        setCapture(true);
+      }}>Use camera · Focus + HDR</button>
+    </div>
     <p>{focusStack ? 'Use 2–12 focus positions with a steady pose and expression.'
       : 'Use 1–12 photos. The reference protects the eyes and mouth.'}
       {' '}Choose upright photos of the same person with matching framing. Photographer processes them on this server.</p>

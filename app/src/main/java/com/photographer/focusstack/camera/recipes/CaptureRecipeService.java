@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BooleanSupplier;
 
 /** Durable recipe definitions/history; each execution retains one camera lease. */
 @Service
@@ -65,11 +66,24 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
     public record Definition(String id, String owner, CaptureRecipe recipe) { }
     public record SavedRecipe(String id, CaptureRecipe recipe) { }
     public record FrameView(String id, String fileName, long bytes, String sha256,
-                            int index, int repeat, int step, double evOffset, Double acknowledgedEv) { }
+                            int index, int repeat, int step, double evOffset, Double acknowledgedEv,
+                            PortraitSequence.Timing timing) {
+        public FrameView(String id, String fileName, long bytes, String sha256,
+                         int index, int repeat, int step, double evOffset, Double acknowledgedEv) {
+            this(id, fileName, bytes, sha256, index, repeat, step, evOffset, acknowledgedEv, null);
+        }
+    }
     public record RunRecord(String id, String owner, String cameraId, CaptureRecipe recipe,
-                            String startedAt, String status, String failureCode, List<FrameView> frames) { }
+                            String startedAt, String status, String failureCode, List<FrameView> frames,
+                            PortraitSequence.Spec portrait) {
+        public RunRecord(String id, String owner, String cameraId, CaptureRecipe recipe, String startedAt,
+                         String status, String failureCode, List<FrameView> frames) {
+            this(id, owner, cameraId, recipe, startedAt, status, failureCode, frames, null);
+        }
+    }
     public record RunView(String id, String cameraId, CaptureRecipe recipe, String startedAt,
-                          String status, String failureCode, int completedFrames, List<FrameView> frames) { }
+                          String status, String failureCode, int completedFrames, List<FrameView> frames,
+                          String portraitPhase, String calibrationId, Long windowMillis) { }
     public record PendingFrame(String id, String runId) { }
     private record Active(AtomicBoolean cancelled, CameraBackend backend, CameraSessionLease lease) { }
 
@@ -100,7 +114,7 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
             for (RunRecord run : load("runs", RunRecord.class)) {
                 RunRecord restored = run.status().equals("RUNNING")
                         ? new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),
-                                "INTERRUPTED", "APPLICATION_RESTARTED", List.copyOf(run.frames())) : run;
+                                "INTERRUPTED", "APPLICATION_RESTARTED", List.copyOf(run.frames()), run.portrait()) : run;
                 runs.put(restored.id(), restored);
                 if (restored != run) write("runs", restored.id(), restored);
             }
@@ -148,7 +162,15 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
     }
 
     public RunView start(String owner, String recipeId, String cameraId) {
-        Definition definition = definition(owner, recipeId);
+        return start(owner, cameraId, definition(owner, recipeId).recipe(), null);
+    }
+
+    RunView startPortrait(String owner, String cameraId, PortraitSequence.Spec spec) {
+        return start(owner, cameraId, spec.recipe(), spec);
+    }
+
+    private RunView start(String owner, String cameraId, CaptureRecipe recipe, PortraitSequence.Spec portrait) {
+        requireOwner(owner);
         if (cameraId == null || cameraId.isBlank() || cameraId.length() > 200) {
             throw new IllegalArgumentException("Camera profile is required");
         }
@@ -163,13 +185,21 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
             if (identity.isEmpty() && !"folder".equals(CameraBackendTypes.canonical(profile.backendType()))) {
                 throw new UnsupportedOperationException("This camera backend has no physical ownership identity");
             }
+            if (portrait != null) {
+                String key = identity.orElseThrow(() -> new UnsupportedOperationException("Camera identity required")).redactedId();
+                if (portrait.testing()) {
+                    portrait = new PortraitSequence.Spec(portrait.grid(), null, portrait.indices(), 0, null, key, null, null, Map.of(), null);
+                } else if (!key.equals(portrait.cameraKey())) {
+                    throw new IllegalArgumentException("The camera profile changed. Calibrate again");
+                }
+            }
             lease = identity.map(key -> leases.acquire(new CameraLeaseRequest(
                     key, CameraWorkflowType.CAPTURE_RECIPE, id, "recipe:" + id, Duration.ofHours(6))))
                     .orElseGet(CameraSessionLease::noop);
             var backend = backends.getBackend(profile);
             var execution = new Active(new AtomicBoolean(), backend, lease);
-            var run = new RunRecord(id, owner, cameraId, definition.recipe(), Instant.now().toString(),
-                    "RUNNING", null, List.of());
+            var run = new RunRecord(id, owner, cameraId, recipe, Instant.now().toString(),
+                    "RUNNING", null, List.of(), portrait);
             synchronized (this) {
                 if (stopping.get()) throw busy("Recipe service is stopping");
                 if (runs.size() >= MAX_RECORDS) throw busy("Recipe history limit reached");
@@ -193,10 +223,15 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         String failureCode = null;
         try {
             long started = System.nanoTime();
-            new RecipeCaptureService().execute(execution.backend(), run.recipe(),
-                    () -> stopping.get() || execution.cancelled().get()
-                            || System.nanoTime() - started >= Duration.ofHours(6).toNanos(),
-                    frame -> persistFrame(run.id(), frame));
+            BooleanSupplier cancelled = () -> stopping.get() || execution.cancelled().get()
+                    || System.nanoTime() - started >= Duration.ofHours(6).toNanos();
+            if (run.portrait() == null) {
+                new RecipeCaptureService().execute(execution.backend(), run.recipe(), cancelled,
+                        frame -> persistFrame(run.id(), frame, null));
+            } else {
+                new PortraitSequence(run.portrait(), cancelled, (frame, timing) -> persistFrame(run.id(), frame, timing))
+                        .execute(execution.backend());
+            }
             if (execution.cancelled().get()) status = "CANCELLED";
         } catch (CancellationException cancelled) {
             status = ExposureRestoreException.occurred(cancelled) ? "FAILED" : "CANCELLED";
@@ -205,6 +240,7 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
             status = "FAILED";
             failureCode = ExposureRestoreException.occurred(failure)
                     ? "EXPOSURE_RESTORE_FAILED"
+                    : failure instanceof PortraitSequence.Stopped ? failure.getMessage()
                     : failure instanceof UnsupportedOperationException ? "CAPABILITY_UNAVAILABLE"
                     : failure instanceof IllegalArgumentException ? "RECIPE_UNSUPPORTED" : "CAPTURE_OR_STORAGE_FAILED";
         } finally {
@@ -221,7 +257,7 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         }
     }
 
-    private synchronized void persistFrame(String runId, RecipeCaptureService.Frame frame) {
+    private synchronized void persistFrame(String runId, RecipeCaptureService.Frame frame, PortraitSequence.Timing timing) {
         byte[] data = frame.capture().imageData();
         RunRecord run = runs.get(runId);
         if (data == null || data.length == 0 || data.length > MAX_FRAME_BYTES
@@ -246,9 +282,9 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
             if (stored == null || Files.size(stored.path()) != data.length) throw new IOException("Original was not retained");
             var frames = new ArrayList<>(run.frames());
             frames.add(new FrameView(id, stored.fileName(), data.length, digest, frame.index(), frame.repeat(),
-                    frame.step(), frame.evOffset(), frame.acknowledgedEv()));
+                    frame.step(), frame.evOffset(), frame.acknowledgedEv(), timing));
             var updated = new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),
-                    run.status(), run.failureCode(), List.copyOf(frames));
+                    run.status(), run.failureCode(), List.copyOf(frames), run.portrait());
             write("runs", runId, updated);
             runs.put(runId, updated);
             try { Files.deleteIfExists(root.resolve("pending").resolve(id + ".json")); }
@@ -263,19 +299,18 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
     private synchronized void terminal(String id, String status, String failureCode) {
         var run = runs.get(id);
         var updated = new RunRecord(run.id(), run.owner(), run.cameraId(), run.recipe(), run.startedAt(),
-                status, failureCode, List.copyOf(run.frames()));
+                status, failureCode, List.copyOf(run.frames()), run.portrait());
         write("runs", id, updated);
         runs.put(id, updated);
     }
 
-    public RunView get(String owner, String id) { return view(ownedRun(owner, id)); }
+    public RunView get(String owner, String id) { return view(ownedRun(owner, id), true); }
 
     public List<RunView> listRuns(String owner) {
         requireOwner(owner);
         return runs.values().stream().filter(run -> run.owner().equals(owner))
                 .sorted(Comparator.comparing(RunRecord::startedAt).reversed()).limit(100)
-                .map(run -> new RunView(run.id(), run.cameraId(), run.recipe(), run.startedAt(), run.status(),
-                        run.failureCode(), run.frames().size(), List.of())).toList();
+                .map(run -> view(run, false)).toList();
     }
 
     public void cancel(String owner, String id) {
@@ -330,9 +365,23 @@ public final class CaptureRecipeService implements AutoCloseable, CameraShutdown
         return run;
     }
 
-    private static RunView view(RunRecord run) {
+    RunRecord completedPortrait(String owner, String id, boolean calibration) {
+        RunRecord run = ownedRun(owner, id);
+        if (run.portrait() == null || run.portrait().testing() != calibration) throw missing();
+        if (!"COMPLETED".equals(run.status()) || run.frames().size() != run.portrait().indices().size()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "The portrait run did not complete");
+        }
+        return run;
+    }
+
+    private static RunView view(RunRecord run, boolean includeFrames) {
+        var spec = run.portrait();
         return new RunView(run.id(), run.cameraId(), run.recipe(), run.startedAt(),
-                run.status(), run.failureCode(), run.frames().size(), List.copyOf(run.frames()));
+                run.status(), run.failureCode(), run.frames().size(), includeFrames ? run.frames() : List.of(),
+                spec == null ? null : spec.testing() ? "CALIBRATION" : "FINAL",
+                spec == null ? null : spec.calibrationId(),
+                spec == null || spec.testing() || run.frames().isEmpty() ? null
+                        : run.frames().getLast().timing().triggerOffsetMillis());
     }
 
     private <T> List<T> load(String folder, Class<T> type) throws IOException {

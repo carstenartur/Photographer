@@ -19,6 +19,7 @@ For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) r
 |---|---|
 | Control a camera or try a focus stack without hardware | [Start the web application](docs/quickstart.md) · [Illustrated walkthrough](docs/web-interface.md) |
 | Merge a focus stack and inspect the result | [Choose a fusion method](#focus-fusion) · [Gallery walkthrough](docs/web-interface.md#merge-a-focus-stack) |
+| Plan a short focus and exposure series from test photographs | [Calibrated portrait capture](docs/calibrated-portrait.md) |
 | Keep one expression or combine focus across a face | [Hyperreal Portrait](docs/hyperreal-portrait.md) · [Portrait focus stacking](docs/portrait-focus-stack.md) |
 | Estimate relative depth, refocus or reduce noise | [Series and confidence maps](docs/web-interface.md#depth-and-refocusing) · [Fixed-focus bursts](docs/web-interface.md#reduce-burst-noise) |
 | Check focus coverage or plan astronomical dithers | [Measurement planning API](docs/measurement-plans.md) · [Test a stop recommendation](docs/focus-pilot.md) |

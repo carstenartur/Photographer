@@ -10,6 +10,7 @@ import com.photographer.focusstack.common.camera.CameraMediaReference;
 import com.photographer.focusstack.common.camera.CameraState;
 import com.photographer.focusstack.common.camera.CameraStatusProvider;
 import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.DeferredCaptureProvider;
 import com.photographer.focusstack.common.camera.ExposureInfo;
 import com.photographer.focusstack.common.camera.ExposureCompensationProvider;
 import com.photographer.focusstack.common.camera.ExposureCompensationState;
@@ -47,6 +48,7 @@ import static com.photographer.focusstack.camera.exception.CameraOperationExcept
 final class CanonCcapiProductionBackend implements
         CameraBackend,
         ProcessingCaptureProvider,
+        DeferredCaptureProvider,
         CameraStatusProvider,
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
@@ -137,6 +139,25 @@ final class CanonCcapiProductionBackend implements
         } finally {
             liveViewClient.stop();
         }
+    }
+
+    @Override
+    public DeferredSequence prepareDeferredCapture(int expectedFrames, boolean preferRaw) {
+        if (expectedFrames < 1 || expectedFrames > 48) {
+            throw new IllegalArgumentException("Expected 1–48 prepared exposures");
+        }
+        CcapiEndpointCatalog catalog = delegate.endpointCatalog();
+        String shutter = catalog.findOperation("/shooting/control/shutterbutton", Set.of(HttpMethod.POST), false)
+                .orElseThrow(() -> new UnsupportedOperationException("Single shutter POST is unavailable")).url();
+        if (CcapiMediaOperation.CONTENTS.select(catalog).isEmpty()
+                || CcapiMediaOperation.POLLING.select(catalog).isEmpty()) {
+            throw new UnsupportedOperationException("Deferred capture requires card listing and added-media polling");
+        }
+        delegate.requireNativeBracketingOff();
+        stopLiveView();
+        return new CanonCcapiDeferredSequence(mediaClient,
+                () -> delegate.ccapiPostOnce(shutter, Map.of("af", false)),
+                delegate::commandedFocusPosition, expectedFrames, preferRaw);
     }
 
     @Override
