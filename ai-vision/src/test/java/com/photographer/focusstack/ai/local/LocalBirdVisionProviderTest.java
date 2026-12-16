@@ -4,6 +4,7 @@ import com.photographer.focusstack.ai.VisionContext;
 import com.photographer.focusstack.ai.VisionFailureKind;
 import com.photographer.focusstack.observer.events.BoundingBox;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
@@ -33,8 +34,9 @@ class LocalBirdVisionProviderTest {
     Path temporaryDirectory;
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "PHOTOGRAPHER_BIRD_MODEL", matches = ".+")
     void detectsBirdAndMapsBoxToOriginalNonSquarePhoto() throws Exception {
-        try (var provider = new LocalBirdVisionProvider()) {
+        try (var provider = new LocalBirdVisionProvider(Path.of(System.getenv("PHOTOGRAPHER_BIRD_MODEL")))) {
             var result = provider.detectObjects(photo(), CONTEXT);
 
             assertTrue(result.successful(), result.errorMessage());
@@ -53,8 +55,9 @@ class LocalBirdVisionProviderTest {
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "PHOTOGRAPHER_BIRD_MODEL", matches = ".+")
     void returnsSuccessfulEmptyDetectionForUniformImage() throws Exception {
-        try (var provider = new LocalBirdVisionProvider()) {
+        try (var provider = new LocalBirdVisionProvider(Path.of(System.getenv("PHOTOGRAPHER_BIRD_MODEL")))) {
             var result = provider.detectObjects(blankPng(), CONTEXT);
 
             assertTrue(result.successful(), result.errorMessage());
@@ -102,17 +105,18 @@ class LocalBirdVisionProviderTest {
         Path wrongShape = Files.write(temporaryDirectory.resolve("wrong-shape.onnx"), Base64.getDecoder().decode(
                 "CAY6cQoaCgZpbWFnZXMSBm91dHB1dCIISWRlbnRpdHkSC3dyb25nX3NoYXBlWiIKBmltYWdlcxIYChYIARISCgIIAQoCCAMKAwigAwoDCKADYiIKBm91dHB1dBIYChYIARISCgIIAQoCCAMKAwigAwoDCKADQgIQCw=="));
 
+        assertNull(getClass().getResource("yolox_nano.onnx"));
+        assertModelFailure(null, image, VisionFailureKind.NOT_CONFIGURED);
         assertModelFailure(missing, image, VisionFailureKind.NOT_CONFIGURED);
         assertModelFailure(corrupt, image, VisionFailureKind.PERMANENT_PROVIDER_ERROR);
         assertModelFailure(wrongShape, image, VisionFailureKind.PERMANENT_PROVIDER_ERROR);
     }
 
     @Test
+    @EnabledIfEnvironmentVariable(named = "PHOTOGRAPHER_BIRD_MODEL", matches = ".+")
     void reusesOneSessionForConcurrentCallsAndRejectsUseAfterClose() throws Exception {
         Path model = temporaryDirectory.resolve("override.onnx");
-        try (var bundled = getClass().getResourceAsStream("yolox_nano.onnx")) {
-            Files.copy(Objects.requireNonNull(bundled), model);
-        }
+        Files.copy(Path.of(System.getenv("PHOTOGRAPHER_BIRD_MODEL")), model);
         byte[] image = photo();
         byte[] blank = blankPng();
         var provider = new LocalBirdVisionProvider(model);

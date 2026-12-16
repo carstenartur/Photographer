@@ -40,7 +40,7 @@ The pattern PDFs, manifest, intake checker and analysis primitives are available
 
 ## Public release decisions
 
-- Confirm the redistribution terms of the bundled pretrained weights before publishing a release that includes them. The [model notice](../ai-vision/src/main/resources/com/photographer/focusstack/ai/local/MODEL-NOTICE.md) records the specific upstream clarification request. This is separate from MIT/Apache source-license compatibility.
+- Confirm redistribution terms before considering bundling YOLOX-Nano weights again. The [model notice](../ai-vision/src/main/resources/com/photographer/focusstack/ai/local/MODEL-NOTICE.md) records the specific upstream clarification request. This is separate from MIT/Apache source-license compatibility.
 - Decide which first-party originals and embedded metadata may appear in the published history and downloads. Record the decision in the [publication audit](public-release.md#visibility-decision).
 - Review redistribution rights and the applicable patent families for the intended distribution markets. Record the decisions in the [CR3 publication checklist](cleanroom/publication-checklist.md) and its linked review record.
 - Decide whether to publish the reviewed repository history or the reviewed clean snapshot. Confirm the chosen visibility and exposed assets.

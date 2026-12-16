@@ -94,6 +94,8 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          export PHOTOGRAPHER_BIRD_MODEL="$RUNNER_TEMP/yolox_nano.onnx"
+          bash scripts/fetch_bird_model.sh "$PHOTOGRAPHER_BIRD_MODEL"
           bash scripts/verify-product.sh 2>&1 | tee maven-verify.log
 
       - name: Compile CR3 JMH benchmark module
@@ -254,6 +256,8 @@ jobs:
       - name: Exercise packaged application in Chromium
         shell: bash
         run: |
+          export PHOTOGRAPHER_BIRD_MODEL="$RUNNER_TEMP/yolox_nano.onnx"
+          bash scripts/fetch_bird_model.sh "$PHOTOGRAPHER_BIRD_MODEL"
           target/browser-venv/bin/python frontend-web/e2e/smoke.py \
             --image focusstack:test --captures target/browser-guide
 

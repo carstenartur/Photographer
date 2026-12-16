@@ -62,7 +62,7 @@ The screenshots show a test job populated with the [65-frame Canon sample](focus
 
 ## Photograph birds at a fixed location
 
-The local bird observer analyses the live view on the application host. When explicitly armed, it requests a full photograph after detecting a qualifying bird. It needs no cloud API key. Use a configured Canon CCAPI or USB profile whose camera supports both live view and capture. A fixed feeder, nest entrance or perch is a useful first setup: choose exposure and focus for that location before starting.
+First [configure the external YOLOX-Nano model](developer/operations.md#local-bird-observer) and restart the server. The local bird observer analyses the live view on the application host. When explicitly armed, it requests a full photograph after detecting a qualifying bird. It needs no cloud API key. Use a configured Canon CCAPI or USB profile whose camera supports both live view and capture. A fixed feeder, nest entrance or perch is a useful first setup: choose exposure and focus for that location before starting.
 
 The screenshots below use the built-in **Mock** camera, which generates a static colour pattern without birds. **Duplicate camera frame; waiting for a new image** is expected after the first analysis of this unchanged image. The mock camera demonstrates the controls without producing automatic bird-triggered photographs.
 

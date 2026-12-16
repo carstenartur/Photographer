@@ -3,6 +3,8 @@
 Run from the repository root on a machine with Docker BuildKit, Python 3.10 or later, and enough space for the product image and a Chromium installation.
 
 ```sh
+export PHOTOGRAPHER_BIRD_MODEL="$HOME/.local/share/photographer/yolox_nano.onnx"
+bash scripts/fetch_bird_model.sh "$PHOTOGRAPHER_BIRD_MODEL"
 python3 -m venv target/browser-venv
 target/browser-venv/bin/pip install -r frontend-web/e2e/requirements.txt
 target/browser-venv/bin/python -m playwright install --with-deps chromium
@@ -32,7 +34,7 @@ Local mode additionally serves the existing tiny `raw-frames/control.cr3` fixtur
 
 ## Bird observer screenshots and assertions
 
-The bird scenario uses the packaged React interface, Spring Boot endpoints, bundled local bird detector, and built-in mock camera. It does not intercept or replace API responses, inject detection boxes, or edit the rendered interface. No hardware camera is contacted.
+The bird scenario uses the packaged React interface, Spring Boot endpoints, externally configured local bird detector, and built-in mock camera. It does not intercept or replace API responses, inject detection boxes, or edit the rendered interface. No hardware camera is contacted.
 
 It starts in **Preview only**, waits for a decoded image and a completed local inference, draws the observation region with pointer input, refines its coordinates, and checks the applied region through the authenticated backend. It then restarts preview to analyse that crop. After further frames, it checks that preview has created neither captures nor observation events. It explicitly arms and disarms automatic capture, stops the observer, and checks a subsequent UI status poll to confirm that the worker counters remain stopped.
 
@@ -46,4 +48,4 @@ With `--captures`, the scenario writes the following unmodified application-pane
 | `bird-armed.png` | Automatic capture explicitly armed; repeated mock frames do not trigger a photo. |
 | `bird-stopped.png` | Observer stopped and disarmed; counters remain unchanged on the next status poll. |
 
-The test requires the bundled model to initialize in the product image. Missing models or incompatible native inference libraries fail the scenario instead of producing a placeholder screenshot.
+The test requires the separately supplied model to initialize at runtime. Missing models or incompatible native inference libraries fail the scenario instead of producing a placeholder screenshot.

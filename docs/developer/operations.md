@@ -64,13 +64,24 @@ directory and the database in backups. Docker Compose mounts this directory as t
 `observer-storage` named volume. Existing event deletion/retention removes database
 records, not these original photo files, so manage photo retention separately.
 
-Optional application configuration:
+### Configure the bird model
+
+Starting with 0.1.10, supply a local file before using bird detection. Review the [upstream release and model notice](../../ai-vision/src/main/resources/com/photographer/focusstack/ai/local/MODEL-NOTICE.md) before downloading. For the reference model, run the following from the repository root with Bash, Python 3 and curl. The helper verifies the size and SHA-256 and refuses to replace a different file.
+
+```bash
+export PHOTOGRAPHER_BIRD_MODEL="$HOME/.local/share/photographer/yolox_nano.onnx"
+bash scripts/fetch_bird_model.sh "$PHOTOGRAPHER_BIRD_MODEL"
+```
+
+Start the application from that shell or configure the absolute path below. For Docker Compose use `docker compose -f docker-compose.yml -f docker-compose.bird.yml up -d` with the same exported variable. The override mounts the file read-only. Make sure the application user can read it. Restart after changing the path or file. The application never fetches weights automatically. Leave the path empty to run without the local bird detector.
+
+Application configuration for a native installation:
 
 ```yaml
 observer:
   local-bird:
     output-directory: ./data/observer
-    model-path: "" # empty uses the bundled, checksum-verified model
+    model-path: /absolute/path/to/yolox_nano.onnx
 ```
 
 An explicit model path must contain a compatible YOLOX-Nano ONNX export with the same

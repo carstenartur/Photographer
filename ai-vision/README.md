@@ -38,7 +38,7 @@ Observer workflows continue to own `VisionProviderPort` and `VisionResultData` i
 | `mock.MockVisionProvider` | Deterministic test/development provider. |
 | `gemini.GeminiVisionProvider` | Google Gemini API implementation with bounded request/retry behavior. |
 | `gemini.GeminiResponseParser` | Strictly parses Gemini JSON responses into the shared `VisionResult`. |
-| `local.LocalBirdVisionProvider` | CPU inference for the generic bird class using bundled YOLOX-Nano weights. |
+| `local.LocalBirdVisionProvider` | CPU inference for the generic bird class using separately supplied YOLOX-Nano weights. |
 | `permission.AIGateway` | Local privacy/permission gate that fails before provider contact. |
 
 ## Configuration
@@ -61,7 +61,7 @@ VisionProvider provider = new GeminiVisionProvider(config);
 
 ## Local bird detection
 
-`LocalBirdVisionProvider` loads its bundled YOLOX-Nano model on first use and keeps one CPU session until closed. No network, API credentials or GPU are required. A `Path` constructor accepts a compatible local ONNX model up to 64 MiB. The pinned ONNX Runtime JAR contains native CPU libraries for Linux x64 and Arm64, macOS Arm64, and Windows x64. [Model provenance and tensor contract](src/main/resources/com/photographer/focusstack/ai/local/MODEL-NOTICE.md)
+`LocalBirdVisionProvider` loads the [configured YOLOX-Nano file](../docs/developer/operations.md#local-bird-observer) on first use and keeps one CPU session until closed. No network, API credentials or GPU are required. A `Path` constructor accepts a compatible local ONNX model up to 64 MiB. The pinned ONNX Runtime JAR contains native CPU libraries for Linux x64 and Arm64, macOS Arm64, and Windows x64. [Model provenance and tensor contract](src/main/resources/com/photographer/focusstack/ai/local/MODEL-NOTICE.md)
 
 The provider accepts JPEG and PNG up to 16 MiB encoded, 8,192 pixels along either axis and 16,777,216 decoded pixels. It reports normalized `bird` boxes in the coordinate space of the input image and returns `none` when no box reaches the provider score floor of 0.01. Workflows can apply a higher confidence threshold and map cropped inputs to their full frame. An unreadable image, unavailable model, malformed tensor or interrupted call produces a typed failure. The provider classifies birds as a generic object class.
 
