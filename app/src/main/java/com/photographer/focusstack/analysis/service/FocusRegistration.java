@@ -208,10 +208,41 @@ final class FocusRegistration {
             Level a = reference.get(level), b = current.get(level);
             double edges = edgeCorrelation(a, b, fit);
             if (edges > 0.45 && edges > edgeCorrelation(a, b, Mapping.IDENTITY) + 0.001) {
-                return guess;
+                return contradictsBroadEdges(ref, moving, guess) ? Mapping.IDENTITY : guess;
             }
         }
         return Mapping.IDENTITY;
+    }
+
+    // Blur can invert fine gratings. Veto a phase match only when averaging out
+    // fine detail shows both a close stationary match and a substantial regression.
+    private static boolean contradictsBroadEdges(Level ref, Level moving, Mapping map) {
+        int w = ref.width, h = ref.height;
+        double stationary = 0, shifted = 0;
+        int count = 0;
+        for (int y = 0; y <= h - 4; y += Math.max(3, h / 40)) {
+            double v = map.sourceY(y, h);
+            if (v < 0 || v + 3 * map.scale >= h - 1) continue;
+            for (int x = 0; x <= w - 4; x += Math.max(3, w / 40)) {
+                double u = map.sourceX(x, w);
+                if (u < 0 || u + 3 * map.scale >= w - 1) continue;
+                int a = 0, b = 0;
+                double c = 0;
+                for (int j = 0; j < 4; j++) {
+                    for (int i = 0; i < 4; i++) {
+                        int k = (y + j) * w + x + i;
+                        a += ref.at(k);
+                        b += moving.at(k);
+                        c += moving.sample(u + i * map.scale, v + j * map.scale);
+                    }
+                }
+                stationary += (a - b) * (a - b);
+                shifted += (a - c) * (a - c);
+                count++;
+            }
+        }
+        double unit = 256.0 * count;
+        return stationary < 64 * unit && shifted > 2 * stationary + unit;
     }
 
     private static double edgeCorrelation(Level ref, Level moving, Mapping map) {

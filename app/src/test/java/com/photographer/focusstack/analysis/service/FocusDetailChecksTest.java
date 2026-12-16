@@ -49,6 +49,10 @@ class FocusDetailChecksTest {
         assertEquals(20, rows.size());
         for (var row : rows) {
             assertTrue(Double.isFinite(row.lostContrast()));
+            if (row.method().equals("ADAPTIVE")) {
+                assertEquals(0, row.splitScore(), 1e-8);
+                assertTrue(row.lostContrast() < (row.indices().size() == 3 ? .7 : 1), row::toString);
+            }
             if (row.method().equals("clean")) {
                 assertEquals(0, row.splitScore(), 1e-8);
                 assertEquals(0, row.lostContrast(), 1e-8);

@@ -50,10 +50,11 @@ A smaller region removes the distraction outside the target. It still responds t
 |---|---:|---:|
 | Pixel | 0% / 0% | 66.3% / 66.8% |
 | Regional | 0% / 0% | 66.3% / 66.8% |
-| Adaptive | 159.4% / 159.5% | 122.5% / 121.8% |
+| Adaptive before #524 | 159.4% / 159.5% | 122.5% / 121.8% |
+| Adaptive | 62.5% / 0% | 93.8% / 93.6% |
 | Adaptive Fixed | 62.5% / 0% | 93.8% / 93.6% |
 
-Adaptive scored 0.2 on the edge in both stacks at both contrast levels. The other modes scored zero. Disabling registration prevented polarity reversal on this already aligned pattern. The remaining contrast loss depends on the input. This is a counterexample to treating a complete adaptive fusion as a guaranteed sharp reference.
+The Adaptive split score fell from 0.2 to zero in all four cases. Before accepting a transform, registration now compares sampled 4 × 4 averages with and without motion. It discards a shift when the stationary match has an RMS error below eight luma levels and the shift more than doubles the mean squared error plus one. Averaging suppresses the four-pixel grating so that its phase cannot overrule the broad edge here. Patterns without such landmarks can remain ambiguous. The remaining contrast loss depends on the input. This is a counterexample to treating a complete adaptive fusion as a guaranteed sharp reference.
 
 ## Check the RAW path
 
