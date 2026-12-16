@@ -2,6 +2,8 @@
 
 Capture recipes combine relative exposure compensation, relative lens focus movement, settling time, repeats and a minimum interval. They run on the local backend under one physical camera lease. Local application authentication is required; a Canon account is not part of this workflow.
 
+[Calibrated portrait capture](calibrated-portrait.md) uses the same lease, run history and original storage for test exposures and a separate, optimized final series.
+
 ## Use
 
 Open **Capture recipes**, choose a camera profile and check its capabilities. Compose one or more steps, save the recipe, then start it explicitly. Saving does not release the shutter. Close live preview and deactivate OBS sources before starting. Focus-stack, astro and local bird-trigger workflows remain available in their existing pages.

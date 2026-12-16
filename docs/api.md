@@ -224,6 +224,10 @@ to `MEAN`.
 
 | Method | Path | Description |
 |---|---|---|
+| `POST` | `/api/v1/portrait-capture/calibrations` | Start [calibrated portrait capture](calibrated-portrait.md#authenticated-http-workflow) and transfer each test exposure. |
+| `POST` | `/api/v1/portrait-capture/calibrations/{id}/plan` | Measure coverage and test the proposed fusion within the requested limits. |
+| `POST` | `/api/v1/portrait-capture/calibrations/{id}/final` | Confirm a reviewed plan and capture fresh originals. |
+| `POST` | `/api/v1/portrait-capture/runs/{id}/render` | Render a completed final series into a ZIP containing the reference, RGB16 PNG and TIFF, and a report. |
 | `POST` | `/api/v1/analysis/hyperreal-portrait` | [Create a reference-guided portrait](hyperreal-portrait.md) from uploaded frames or one stored job. Optionally [stack focus across the head](portrait-focus-stack.md). Returns two PNGs and a JSON report in a ZIP. |
 | `POST` | `/api/v1/analysis/sharpness` | Analyse frame sharpness |
 | `POST` | `/api/v1/analysis/movement` | Detect movement between frames |
