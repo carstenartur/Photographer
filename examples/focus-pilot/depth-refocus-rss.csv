@@ -1,0 +1,16 @@
+variant,trial,peakRssKiB,wallSeconds,exitCode,stdout
+legacy,0,71460,0.2745619149936829,0,legacy-0.log
+multiscale,0,86720,0.5207205440019607,0,multiscale-0.log
+edge,0,82804,0.9469089850026648,0,edge-0.log
+registered,0,91684,0.7842161590015166,0,registered-0.log
+registered-multiscale,0,91704,0.6153914200040163,0,registered-multiscale-0.log
+multiscale,1,84744,0.7162714959995355,0,multiscale-1.log
+edge,1,84684,0.6067431299961754,0,edge-1.log
+registered,1,89592,0.8230326259945286,0,registered-1.log
+registered-multiscale,1,90400,0.7471594669987098,0,registered-multiscale-1.log
+legacy,1,72740,0.24088951900193933,0,legacy-1.log
+edge,2,86664,0.6364100789942313,0,edge-2.log
+registered,2,92212,0.74176092199923,0,registered-2.log
+registered-multiscale,2,89640,0.6075119810047909,0,registered-multiscale-2.log
+legacy,2,72720,0.24030072099412791,0,legacy-2.log
+multiscale,2,84212,0.5342590930013102,0,multiscale-2.log
