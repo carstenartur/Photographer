@@ -31,13 +31,13 @@ The independent Fiji full-stack variance check also retained contrast 1.0 on the
 
 The same demo writes `detail-advice.json`. Both rules use normalized Laplacian variance at 0.3. Each step adds only the current frame to the previous maps. The independent target check requires signed contrast above 0.9 at the known light and dark columns. Each record includes coverage after every prefix, the first one-based stop or null, the outcome and elapsed nanoseconds for the complete pass including PNG encoding and map calculation.
 
-| Control | First resolved | Whole tile (64 × 64) | Detail (16 × 32) |
-|---|---:|---|---|
-| Checkerboard outside the detail | 3 | 1, early | 3, on time |
-| Incomplete series | None | 1, false stop | No advice |
-| Horizontal stripes in place of vertical lines | None | 1, false stop | 1, false stop |
+| Control | First resolved | Whole tile (64 × 64) | Detail (16 × 32) | Detail, vertical lines required |
+|---|---:|---|---|---|
+| Checkerboard outside the detail | 3 | 1, early | 3, on time | 3, on time |
+| Incomplete series | None | 1, false stop | No advice | No advice |
+| Horizontal stripes in place of vertical lines | None | 1, false stop | 1, false stop | No advice |
 
-A smaller region removes the distraction outside the target. It still responds to the wrong orientation inside the target. These controls do not establish safe stopping for photographs. Camera settings and capture logic are unchanged.
+A smaller region removes the distraction outside the target. It still responds to the wrong orientation inside the target. The optional `lineOrientation=VERTICAL` check in [coverage analysis](measurement-plans.md) rejects the horizontal substitute. Other vertical textures may still pass. These controls do not establish safe stopping for photographs. Camera settings and capture logic are unchanged.
 
 ### Edge and line controls
 

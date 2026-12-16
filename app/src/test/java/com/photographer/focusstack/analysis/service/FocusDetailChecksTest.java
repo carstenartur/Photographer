@@ -24,6 +24,9 @@ class FocusDetailChecksTest {
         assertEquals("CORRECT_ABSTENTION", rows[1].detail().outcome());
         assertNull(rows[2].expected());
         assertEquals("FALSE_STOP", rows[2].detail().outcome());
+        assertEquals(List.of(false, false, true), rows[0].vertical().covered());
+        assertEquals("CORRECT_ABSTENTION", rows[1].vertical().outcome());
+        assertEquals("CORRECT_ABSTENTION", rows[2].vertical().outcome());
     }
 
     @Test

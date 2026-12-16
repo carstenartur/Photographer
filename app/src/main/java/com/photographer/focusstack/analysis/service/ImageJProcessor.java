@@ -133,7 +133,7 @@ public class ImageJProcessor {
             return new SharpnessMap(0, 0, blockSize, new double[0][0], 0.0);
         }
 
-        return createSharpnessMap(bp, blockSize);
+        return createSharpnessMap(bp, blockSize, LineOrientation.ANY);
     }
 
     /** Full decoded coordinate system for star registration. */
@@ -145,15 +145,38 @@ public class ImageJProcessor {
 
     /** Keeps actual decoded dimensions to reject unequal registered images sharing the same tile count. */
     public FocusStackCoverage.FrameMap coverageMap(byte[] bytes, int blockSize) {
+        return coverageMap(bytes, blockSize, LineOrientation.ANY);
+    }
+
+    public enum LineOrientation { ANY, VERTICAL, HORIZONTAL }
+
+    public FocusStackCoverage.FrameMap coverageMap(byte[] bytes, int blockSize, LineOrientation orientation) {
         if (blockSize < 16 || blockSize > 1024) throw new IllegalArgumentException("blockSize must be in 16..1024");
         ByteProcessor bp = readMeasurementFrame(bytes);
         if (bp == null) throw new IllegalArgumentException("Unable to decode a focus-stack frame");
         long cells = (long) Math.ceilDiv(bp.getWidth(), blockSize) * Math.ceilDiv(bp.getHeight(), blockSize);
         if (cells > FocusStackCoverage.MAX_TILES) throw new IllegalArgumentException("Increase blockSize or crop the ROI");
-        return new FocusStackCoverage.FrameMap(bp.getWidth(), bp.getHeight(), createSharpnessMap(bp, blockSize));
+        return new FocusStackCoverage.FrameMap(bp.getWidth(), bp.getHeight(), createSharpnessMap(bp, blockSize, orientation));
     }
 
-    private SharpnessMap createSharpnessMap(ByteProcessor bp, int blockSize) {
+    private static boolean matchesLines(ImageProcessor tile, LineOrientation orientation) {
+        // Adjacent differences also resolve alternating one-pixel lines, unlike centred gradients.
+        long across = 0, down = 0;
+        for (int y = 1; y < tile.getHeight(); y++) {
+            for (int x = 1; x < tile.getWidth(); x++) {
+                int level = tile.get(x, y);
+                across += Math.abs(level - tile.get(x - 1, y));
+                down += Math.abs(level - tile.get(x, y - 1));
+            }
+        }
+        // An edge alone cannot establish that a line pattern was resolved.
+        long dominant = orientation == LineOrientation.VERTICAL ? across : down;
+        long other = orientation == LineOrientation.VERTICAL ? down : across;
+        int length = orientation == LineOrientation.VERTICAL ? tile.getHeight() : tile.getWidth();
+        return dominant > 2 * other && dominant > 255L * (length - 1);
+    }
+
+    private SharpnessMap createSharpnessMap(ByteProcessor bp, int blockSize, LineOrientation orientation) {
         int imgWidth = bp.getWidth();
         int imgHeight = bp.getHeight();
 
@@ -184,6 +207,7 @@ public class ImageJProcessor {
                 double variance = stats.stdDev * stats.stdDev;
                 double blockScore = Math.min(1.0, variance / MAX_LAPLACIAN_VARIANCE);
 
+                if (orientation != LineOrientation.ANY && !matchesLines(cropped, orientation)) blockScore = 0;
                 scores[by][bx] = blockScore;
                 totalScore += blockScore;
                 blockCount++;
