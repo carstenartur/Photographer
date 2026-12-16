@@ -25,6 +25,14 @@ class FocusSuiteTest {
         var out = FocusSuite.run(file);
         var run = out.resolve("lines");
         var report = FocusPilot.read(run.resolve("report.json"), FocusBenchmark.Report.class);
+        var scores = FocusPilot.read(run.resolve("regions.json"), FocusRegionScores.Report.class);
+        assertEquals(9, scores.renders().size());
+        assertEquals(scene.plan().frames().getFirst().sha256(), scores.inputSha256().getFirst());
+        assertEquals(3, scores.renders().stream().filter(FocusRegionScores.Render::fallback).count());
+        for (var render : scores.renders()) {
+            assertEquals(1, render.regions().size());
+            if (render.fallback()) assertEquals(List.of(0, 1, 2, 3), render.indices());
+        }
         var bracket = report.methods().get("SML_BRACKET");
         assertEquals(FocusResults.Stop.NOT_APPLICABLE, bracket.assessment().stop());
         assertNull(bracket.assessment().projectedExposuresSaved());

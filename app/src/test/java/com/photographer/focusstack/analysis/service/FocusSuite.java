@@ -68,6 +68,7 @@ final class FocusSuite {
             }
             timings(scene, report, timings);
             crops(scene, dir, report, sourcePacket, comparison);
+            FocusRegionScores.write(scene.plan(), dir, report);
         }
         Files.write(out.resolve("selections.csv"), table);
         Files.write(out.resolve("timings.csv"), timings);

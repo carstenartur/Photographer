@@ -53,6 +53,7 @@ final class FocusPilotDemo {
         pilot.phase("blind");
         label(dir, "comparison");
         pilot.phase("report");
+        FocusDetailChecks.run(study, dir);
     }
 
     private static Series series(Path dir, String id, Split split, int sharp, boolean texture) throws Exception {
