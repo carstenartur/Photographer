@@ -35,7 +35,7 @@ The last log line from the program names a fresh `suite-*` directory. Each row o
 
 Each scene writes `regions.json` for Pixel, Regional and Adaptive with the full set, SML and SML_BRACKET. Look up the zero-based source indices against `inputSha256`. Each render records the PNG hash. If a selector abstains, the score refers to the same mode's full output and `fallback` is true.
 
-The mean gradient averages absolute horizontal and vertical differences of integer luma over all adjacent pairs in the box. Divide by the largest source gradient for that box across all frames. A flat source set gives a null ratio and increments `unevaluableComparisons`. A ratio above one can reflect artifacts or noise. The double-contour check runs on a separate copy at the same coordinates as the first selected frame. It counts pixels the Gallery guard would replace within the crop. It never rewrites the PNG. Residual shifts and edges crossing a crop boundary can affect both measures.
+The mean gradient averages absolute horizontal and vertical differences of integer luma over all adjacent pairs in the box. Divide by the largest source gradient for that box across all frames. A flat source set gives a null ratio and increments `unevaluableComparisons`. A ratio above one can reflect artifacts or noise. The double-contour check runs on a separate copy at the same coordinates as the first selected frame. The field `suspectedDoublePixels` counts only split steps supported by the first exposure within the crop. It never rewrites the PNG. Residual shifts and edges crossing a crop boundary can affect both measures.
 
 On 16 December 2026 the pinned 90 JPEGs yielded 180 evaluable comparisons (20 regions × 3 modes × 3 selections), zero missing ratios and zero full-stack fallbacks. Median ratios over the 20 regions follow.
 
@@ -45,7 +45,15 @@ On 16 December 2026 the pinned 90 JPEGs yielded 180 evaluable comparisons (20 re
 | Regional | 0.9331 | 0.9970 | 0.9458 |
 | Adaptive | 0.8799 | 0.9708 | 0.8975 |
 
-The guard flagged two pixels in `scene5` at (448, 64) with Adaptive SML_BRACKET. It flagged none in the other 179 comparisons. In particular, it missed the previously observed edge artifacts on the white lettering in `scene9` at (448, 0). That Adaptive SML_BRACKET output used frames 1, 2, 3, 5, 6 and 7 and scored 0.9592. Neither a near-unit ratio nor zero flagged pixels certifies a clean result. The [generated controls](focus-pilot.md#edge-and-line-controls) measure signed line contrast separately.
+The first-exposure check flagged two pixels in `scene5` at (448, 64) with Adaptive SML_BRACKET. It flagged none in the other 179 comparisons. In particular, it missed the previously observed edge artifacts on the white lettering in `scene9` at (448, 0). That Adaptive SML_BRACKET output used frames 1, 2, 3, 5, 6 and 7 and scored 0.9592. Neither a near-unit ratio nor zero flagged pixels certifies a clean result. The [generated controls](focus-pilot.md#edge-and-line-controls) measure signed line contrast separately.
+
+### Replay the Gallery edge guard
+
+The suite also runs [Adaptive · suppress double edges](web-interface.md#suppress-doubled-edges-in-the-gallery) over the complete image for each Adaptive selection, outside the timed trials. Compare `GUARDED-SML_BRACKET.png` with `ADAPTIVE-SML_BRACKET.png`, for example. The `guardedChanges` field counts changed RGB pixels in each region and is null for Pixel and Regional. This comparison includes alignment, the original split-step correction and the new check for isolated bright peaks.
+
+After the registration change in #524, all 90 unguarded PNG hashes matched the previous run on the same inputs. Across 60 Adaptive region comparisons the optional guard changed 19 pixels in nine regions, counting repeated selections separately. In the first `scene9` SML_BRACKET region the original detector found zero. The new pass changed seven pixels at x = 481, y = 7–12 and 28. Each exceeded both horizontal neighbours by 12–18 luma levels. The strongest aligned source segment showed no matching peak beside the main stroke. After interpolation none exceeded both neighbours.
+
+This measures suppression of a particular echo. It cannot certify the entire lettering or establish that every other correction is desirable. The horizontal check skips segment boundaries and can confuse real fine detail with an echo if its selected source lacks that detail. Inspect both outputs at native scale.
 
 ## Run an independent review
 

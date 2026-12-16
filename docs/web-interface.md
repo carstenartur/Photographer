@@ -112,7 +112,7 @@ The bird-observer screenshots come from the [successful packaged browser test on
 
 ## Suppress doubled edges in the Gallery
 
-Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with a sharp first exposure. After normal adaptive alignment, the processor looks horizontally and vertically for two steps of the same polarity separated by 2–5 pixels. It restores the intervening pixels only where the first frame shows a single strong step with matching endpoints. The server log reports the number replaced. Compare with **Adaptive** on fine repeated texture. A blurred first frame, larger displacements and motion without a matching reference edge can leave artifacts.
+Choose **Adaptive · suppress double edges** (API value `ADAPTIVE_GUARDED`) with a sharp first exposure. After normal adaptive alignment, the processor looks horizontally and vertically for two steps of the same polarity separated by 2–5 pixels. It restores the intervening pixels only where the first frame shows a single strong step with matching endpoints. A second check uses the aligned exposure with the strongest horizontal gradients in each 16-pixel row segment. It interpolates an isolated bright peak from its two neighbours when the source shows a flat background there and the stronger adjacent edge matches. This can help on narrow upright lettering even when the first exposure is blurred. The server log reports the total number corrected. Compare with **Adaptive** on fine repeated texture. A blurred first frame, larger displacements and motion without a matching reference edge can leave artifacts.
 
 ## Reduce burst noise
 

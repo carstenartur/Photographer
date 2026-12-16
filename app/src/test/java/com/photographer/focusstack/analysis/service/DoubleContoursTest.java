@@ -18,4 +18,26 @@ class DoubleContoursTest {
             assertArrayEquals(base, corrected);
         }
     }
+
+    @Test
+    void useLaterAlignedEvidenceWithoutErasingARealNeighbour() {
+        int[] flat = grey(100, 100, 100, 100, 100);
+        int[] sharp = grey(100, 100, 100, 150, 200);
+        int[] ghost = grey(100, 130, 100, 150, 200);
+        byte[] source = new byte[5];
+        DoubleContours.keepSharpRuns(source, 0, flat, 0, 4);
+        DoubleContours.keepSharpRuns(source, 0, sharp, 0, 4);
+        DoubleContours.keepSharpRuns(source, 0, flat, 0, 4);
+        int[] result = ghost.clone();
+        assertEquals(1, DoubleContours.correct(flat, source, result, 5, 1));
+        assertArrayEquals(sharp, result);
+        assertEquals(0, DoubleContours.correct(flat, source, result, 5, 1));
+        assertEquals(0, DoubleContours.correct(flat, source, grey(100, 130, 100, 100, 200), 5, 1));
+        DoubleContours.keepSharpRuns(source, 0, ghost, 0, 4);
+        assertEquals(0, DoubleContours.correct(flat, source, ghost.clone(), 5, 1));
+    }
+
+    private static int[] grey(int... levels) {
+        return java.util.Arrays.stream(levels).map(value -> value * 0x10101).toArray();
+    }
 }

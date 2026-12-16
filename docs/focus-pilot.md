@@ -31,13 +31,13 @@ The independent Fiji full-stack variance check also retained contrast 1.0 on the
 
 The same demo writes `detail-advice.json`. Both rules use normalized Laplacian variance at 0.3. Each step adds only the current frame to the previous maps. The independent target check requires signed contrast above 0.9 at the known light and dark columns. Each record includes coverage after every prefix, the first one-based stop or null, the outcome and elapsed nanoseconds for the complete pass including PNG encoding and map calculation.
 
-| Control | First resolved | Whole tile (64 × 64) | Detail (16 × 32) |
-|---|---:|---|---|
-| Checkerboard outside the detail | 3 | 1, early | 3, on time |
-| Incomplete series | None | 1, false stop | No advice |
-| Horizontal stripes in place of vertical lines | None | 1, false stop | 1, false stop |
+| Control | First resolved | Whole tile (64 × 64) | Detail (16 × 32) | Detail, vertical lines required |
+|---|---:|---|---|---|
+| Checkerboard outside the detail | 3 | 1, early | 3, on time | 3, on time |
+| Incomplete series | None | 1, false stop | No advice | No advice |
+| Horizontal stripes in place of vertical lines | None | 1, false stop | 1, false stop | No advice |
 
-A smaller region removes the distraction outside the target. It still responds to the wrong orientation inside the target. These controls do not establish safe stopping for photographs. Camera settings and capture logic are unchanged.
+A smaller region removes the distraction outside the target. It still responds to the wrong orientation inside the target. The optional `lineOrientation=VERTICAL` check in [coverage analysis](measurement-plans.md) rejects the horizontal substitute. Other vertical textures may still pass. These controls do not establish safe stopping for photographs. Camera settings and capture logic are unchanged.
 
 ### Edge and line controls
 
@@ -50,10 +50,11 @@ A smaller region removes the distraction outside the target. It still responds t
 |---|---:|---:|
 | Pixel | 0% / 0% | 66.3% / 66.8% |
 | Regional | 0% / 0% | 66.3% / 66.8% |
-| Adaptive | 159.4% / 159.5% | 122.5% / 121.8% |
+| Adaptive before #524 | 159.4% / 159.5% | 122.5% / 121.8% |
+| Adaptive | 62.5% / 0% | 93.8% / 93.6% |
 | Adaptive Fixed | 62.5% / 0% | 93.8% / 93.6% |
 
-Adaptive scored 0.2 on the edge in both stacks at both contrast levels. The other modes scored zero. Disabling registration prevented polarity reversal on this already aligned pattern. The remaining contrast loss depends on the input. This is a counterexample to treating a complete adaptive fusion as a guaranteed sharp reference.
+The Adaptive split score fell from 0.2 to zero in all four cases. Before accepting a transform, registration now compares sampled 4 × 4 averages with and without motion. It discards a shift when the stationary match has an RMS error below eight luma levels and the shift more than doubles the mean squared error plus one. Averaging suppresses the four-pixel grating so that its phase cannot overrule the broad edge here. Patterns without such landmarks can remain ambiguous. The remaining contrast loss depends on the input. This is a counterexample to treating a complete adaptive fusion as a guaranteed sharp reference.
 
 ## Check the RAW path
 

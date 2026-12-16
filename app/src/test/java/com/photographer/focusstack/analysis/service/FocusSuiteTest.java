@@ -31,6 +31,7 @@ class FocusSuiteTest {
         assertEquals(3, scores.renders().stream().filter(FocusRegionScores.Render::fallback).count());
         for (var render : scores.renders()) {
             assertEquals(1, render.regions().size());
+            assertEquals(render.mode().equals("ADAPTIVE"), render.regions().getFirst().guardedChanges() != null);
             if (render.fallback()) assertEquals(List.of(0, 1, 2, 3), render.indices());
         }
         var bracket = report.methods().get("SML_BRACKET");

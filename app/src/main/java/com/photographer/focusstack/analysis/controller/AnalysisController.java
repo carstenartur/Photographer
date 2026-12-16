@@ -130,14 +130,15 @@ public class AnalysisController {
     public ResponseEntity<?> focusCoverage(@RequestPart("images") List<MultipartFile> images,
             @RequestParam double threshold, @RequestParam(defaultValue = "64") int blockSize,
             @RequestParam(required = false) List<Integer> tiles,
-            @RequestParam(defaultValue = "10000") int maxSearchNodes) throws IOException {
+            @RequestParam(defaultValue = "10000") int maxSearchNodes,
+            @RequestParam(defaultValue = "ANY") ImageJProcessor.LineOrientation lineOrientation) throws IOException {
         if (images.isEmpty() || images.size() > FocusStackCoverage.MAX_FRAMES)
             return ResponseEntity.badRequest().body(Map.of("error", "Supply 1 to 48 registered images in acquisition order"));
         if (images.stream().mapToLong(MultipartFile::getSize).sum() > 256L * 1024 * 1024)
             return ResponseEntity.badRequest().body(Map.of("error", "Stack exceeds 256 MiB; crop or use fewer frames"));
         try {
             var maps = new ArrayList<FocusStackCoverage.FrameMap>(images.size());
-            for (MultipartFile image : images) maps.add(imageJProcessor.coverageMap(image.getBytes(), blockSize));
+            for (MultipartFile image : images) maps.add(imageJProcessor.coverageMap(image.getBytes(), blockSize, lineOrientation));
             return ResponseEntity.ok(FocusStackCoverage.evaluate(maps, threshold, tiles, maxSearchNodes));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("error", e.getMessage()));

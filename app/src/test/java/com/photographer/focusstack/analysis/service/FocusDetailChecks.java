@@ -12,10 +12,15 @@ final class FocusDetailChecks {
     private FocusDetailChecks() {}
 
     record Advice(List<Boolean> covered, Integer first, String outcome, long elapsedNs) {}
-    record Comparison(String scene, Integer expected, Advice tile, Advice detail) {}
+    record Comparison(String scene, Integer expected, Advice tile, Advice detail, Advice vertical) {}
     record Edge(String method, List<Integer> indices, int contrast, double splitScore, double lostContrast) {}
 
     static Advice replay(List<BufferedImage> frames, Box region, Integer expected) throws Exception {
+        return replay(frames, region, expected, ImageJProcessor.LineOrientation.ANY);
+    }
+
+    static Advice replay(List<BufferedImage> frames, Box region, Integer expected,
+                         ImageJProcessor.LineOrientation orientation) throws Exception {
         var processor = new ImageJProcessor();
         var maps = new ArrayList<FocusStackCoverage.FrameMap>();
         var decisions = new ArrayList<Boolean>();
@@ -23,7 +28,7 @@ final class FocusDetailChecks {
         long start = System.nanoTime();
         for (var image : frames) {
             var crop = region.extract(image);
-            maps.add(processor.coverageMap(FocusReplay.png(crop), 64));
+            maps.add(processor.coverageMap(FocusReplay.png(crop), 64, orientation));
             var result = FocusStackCoverage.evaluate(maps, FocusScan.THRESHOLD, null, 10_000);
             boolean covered = result.firstCoveredPrefixLength() != null;
             decisions.add(covered);
@@ -68,7 +73,8 @@ final class FocusDetailChecks {
                 break;
             }
         }
-        return new Comparison(id, expected, replay(frames, crop, expected), replay(frames, detail.box(), expected));
+        return new Comparison(id, expected, replay(frames, crop, expected), replay(frames, detail.box(), expected),
+                replay(frames, detail.box(), expected, ImageJProcessor.LineOrientation.VERTICAL));
     }
 
     // One sharp edge above a separate line target. The exposure shifts are known exactly.

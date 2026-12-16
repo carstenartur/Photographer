@@ -38,6 +38,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
     private final int ageStride;
     private final FocusGradients gradients;
     private final int[] guardReference;
+    private final byte[] strokeReference;
     private final FocusGradients.Blend vector;
     private final Band[] bands;
     private final Executor executor;
@@ -59,6 +60,7 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
         width = first.getWidth();
         height = first.getHeight();
         guardReference = mode == FocusFusion.ADAPTIVE_GUARDED ? first.getRGB(0, 0, width, height, null, 0, width) : null;
+        strokeReference = guardReference == null ? null : new byte[guardReference.length];
         registration = mode == FocusFusion.ADAPTIVE_FIXED ? null
                 : new FocusRegistration(width, height, mode == FocusFusion.ADAPTIVE_AUTO);
         int size = Math.multiplyExact(width, height);
@@ -221,9 +223,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
                     | Math.round(blue[i] / weights[i]);
         }
         if (guardReference != null) {
-            int count = DoubleContours.correct(guardReference, result, width, height);
+            int count = DoubleContours.correct(guardReference, strokeReference, result, width, height);
             System.getLogger(AdaptiveFocusFusion.class.getName()).log(System.Logger.Level.INFO,
-                    "Replaced {0} double-contour pixels from the reference", count);
+                    "Corrected {0} pixels with the adaptive edge guard", count);
         }
         return image;
     }
@@ -326,6 +328,9 @@ final class AdaptiveFocusFusion implements FocusFusion.Accumulator {
                 AGE_BYTES.set(ages, i * 8, Long.expand(peakAge[offset + i], AGE_BITS));
             }
             int[] rgb = colors[y % colors.length];
+            if (strokeReference != null) {
+                DoubleContours.keepSharpRuns(strokeReference, y * width, rgb, left, right);
+            }
             int[] above = cells[Math.max(top, y - 1) % cells.length];
             int[] below = cells[Math.max(top, Math.min(y, bottom - 1)) % cells.length];
             int rows = Math.min(y + RADIUS, bottom) - Math.max(y - RADIUS, top);
