@@ -10,6 +10,7 @@
 [![Latest GitHub release](https://img.shields.io/github/v/release/carstenartur/Photographer?logo=github)](https://github.com/carstenartur/Photographer/releases/latest)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.carstenartur/cr3-imageio?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.carstenartur/cr3-imageio)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24334498.svg)](https://doi.org/10.5281/zenodo.24334498)
+[![RRID:SCR_029476](https://img.shields.io/badge/RRID-SCR_029476-blue)](https://scicrunch.org/resolver/SCR_029476)
 
 Control a compatible Canon camera over Wi-Fi (CCAPI) or USB (PTP), capture a focus sweep and merge it in the browser. You can also try the mock camera or process existing photographs without connecting a camera.
 
@@ -216,6 +217,8 @@ Security vulnerabilities must be reported privately according to [SECURITY.md](S
 AI tools are used during development, including for code, documentation and tests. Project direction and release decisions remain with the maintainer. The [CR3/CRX engineering record](docs/cleanroom/README.md) documents the technical references, experiments and validation evidence behind the implementation.
 
 ## Citation and authorship
+
+SciCrunch-approved resource citation: **Photographer, RRID:SCR_029476** ([resource resolver](https://scicrunch.org/resolver/SCR_029476)). Include the RRID alongside the DOI of the exact software release used in reproducible research. The RRID identifies the resource across versions; it does not replace the version DOI or imply scientific validation.
 
 The primary author is [Carsten Hammer](https://orcid.org/0009-0005-1047-6381), ORCID [`0009-0005-1047-6381`](https://orcid.org/0009-0005-1047-6381).
 
