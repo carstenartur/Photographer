@@ -218,6 +218,11 @@ AI tools are used during development, including for code, documentation and test
 
 ## Citation and authorship
 
+### Mathematical measurement planning
+
+Photographer uses [Regelsuche (RRID:SCR_029478)](https://scicrunch.org/resolver/SCR_029478) for minimum-cover focus selection, calibrated portrait capture planning and effective-resistance analysis of registered astronomical frames. See [measurement plans](docs/measurement-plans.md), [calibrated portrait](docs/calibrated-portrait.md) and [focus benchmark](docs/focus-benchmark.md). Cite the exact SDK artifact used; the resource RRID and [concept DOI](https://doi.org/10.5281/zenodo.20951899) do not identify a particular SDK build.
+
+
 SciCrunch-approved resource citation: **Photographer, RRID:SCR_029476** ([resource resolver](https://scicrunch.org/resolver/SCR_029476)). Include the RRID alongside the DOI of the exact software release used in reproducible research. The RRID identifies the resource across versions; it does not replace the version DOI or imply scientific validation.
 
 The primary author is [Carsten Hammer](https://orcid.org/0009-0005-1047-6381), ORCID [`0009-0005-1047-6381`](https://orcid.org/0009-0005-1047-6381).
