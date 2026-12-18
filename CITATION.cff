@@ -29,3 +29,15 @@ keywords:
   - cr3
   - astrophotography
   - computer-vision
+
+references:
+  - type: software
+    title: Regelsuche
+    authors:
+      - family-names: Hammer
+        given-names: Carsten
+    doi: "10.5281/zenodo.20951899"
+    identifiers:
+      - type: other
+        value: "RRID:SCR_029478"
+    url: "https://github.com/carstenartur/Regelsuche"

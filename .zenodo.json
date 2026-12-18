@@ -26,6 +26,16 @@
       "identifier": "https://scicrunch.org/resolver/SCR_029476",
       "relation": "isVersionOf",
       "scheme": "url"
+    },
+    {
+      "identifier": "10.5281/zenodo.20951899",
+      "scheme": "doi",
+      "relation": "references"
+    },
+    {
+      "identifier": "https://scicrunch.org/resolver/SCR_029478",
+      "scheme": "url",
+      "relation": "references"
     }
   ]
 }
