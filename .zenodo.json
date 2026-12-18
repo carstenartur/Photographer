@@ -20,5 +20,12 @@
     "RAW image processing",
     "astrophotography",
     "computer vision"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://scicrunch.org/resolver/SCR_029476",
+      "relation": "isVersionOf",
+      "scheme": "url"
+    }
   ]
 }
