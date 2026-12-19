@@ -152,6 +152,43 @@ Pass `-DskipITs=true` for faster feedback. The [testing guide](docs/developer/te
 
 The [Compose environment template](.env.example) lists the settings needed for local startup. The [quickstart](docs/quickstart.md) explains how to configure them. See the [operations guide](docs/developer/operations.md) for application profiles, credentials and persistent data.
 
+## External camera agent
+
+Run Photographer on the host connected to the camera. The Python 3.9+ client uses
+the existing capture recipe API. It does not install software on the camera or
+change its firmware. Save this example as `sweep.json`:
+
+```json
+{"operation":"focus-stack","frames":3,"focusStep":-2,"settleTimeMs":50}
+```
+
+```bash
+python3 scripts/camera_agent.py simulate sweep.json
+```
+
+The offline preview shows the earliest shutter times, excluding lens movement,
+exposure and transfer time. The host moves focus **before every frame**, including
+the first. Use -3 to -1 for near or 1 to 3 for far, 2–1000 frames and 0–10000 ms
+settling time. Steps are relative, not physical distances. Set exposure on the
+camera; the agent does not restore focus or accept exposure overrides.
+
+**`start` triggers real captures** on a profile supporting relative focus.
+Replace the example origin, username and camera profile ID. The client prompts
+for the password; HTTP is allowed only on `127.0.0.1` or `[::1]`.
+
+```bash
+server=https://photographer.example
+python3 scripts/camera_agent.py start sweep.json --server "$server" --user alice --camera cam
+python3 scripts/camera_agent.py status RUN_UUID --server "$server" --user alice
+python3 scripts/camera_agent.py cancel RUN_UUID --server "$server" --user alice
+```
+
+Use the returned run `id` for `RUN_UUID`, not the saved recipe ID. Each start
+saves a recipe and submits one asynchronous run. The host must stay running
+and connected to the camera, but the client can disconnect. Check run history
+before retrying a lost response to avoid duplicate captures. Cancellation is
+cooperative; check status again to confirm.
+
 ## Plugins
 
 The `plugin-api` module defines three extension points discovered at runtime via `java.util.ServiceLoader`:
