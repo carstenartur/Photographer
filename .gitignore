@@ -119,6 +119,9 @@ canon-cr3-imageio/target/cr3-validation/
 cookies*.txt
 response.bin
 response.hex
+*.pcap*
+*.cap
+*.etl
 target-ci-verify.log
 target-r13*.log
 

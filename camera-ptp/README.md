@@ -52,6 +52,8 @@ mvn -B clean verify -pl common-api,camera-ptp -am -Djava.awt.headless=true
 - Unit tests (`*Test.java`): run with `mvn test`, no hardware required
 - Integration test (`UsbCanonCameraIT.java`): requires a connected Canon camera, tagged `real-camera`, excluded by default
 
+For offline comparisons of EOS Utility USB recordings, see the separate [Canon PTP observation tools](../tools/canon-ptp/README.md). They are not part of this module or its runtime dependencies.
+
 ## Canonical documentation
 
 Transport placement and dependency direction are maintained in [Architecture](../docs/developer/architecture.md). Test-layer and real-camera evidence rules are maintained in [Testing](../docs/developer/testing.md).

@@ -13,3 +13,6 @@ frontend-web/dist
 **/*.keystore
 **/credentials*.json
 **/secrets*.json
+**/*.pcap*
+**/*.cap
+**/*.etl
