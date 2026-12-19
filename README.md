@@ -172,12 +172,16 @@ the first. Use -3 to -1 for near or 1 to 3 for far, 2–1000 frames and 0–1000
 settling time. Steps are relative, not physical distances. Set exposure on the
 camera; the agent does not restore focus or accept exposure overrides.
 
-**`start` triggers real captures** on a profile supporting relative focus.
+`capabilities` queries the selected profile without moving focus or releasing
+the shutter. `focus: true` indicates relative focus control through Photographer,
+not support for running code on the camera. **`start` triggers real captures**
+and checks for this capability before saving a recipe.
 Replace the example origin, username and camera profile ID. The client prompts
 for the password; HTTP is allowed only on `127.0.0.1` or `[::1]`.
 
 ```bash
 server=https://photographer.example
+python3 scripts/camera_agent.py capabilities --server "$server" --user alice --camera cam
 python3 scripts/camera_agent.py start sweep.json --server "$server" --user alice --camera cam
 python3 scripts/camera_agent.py status RUN_UUID --server "$server" --user alice
 python3 scripts/camera_agent.py cancel RUN_UUID --server "$server" --user alice

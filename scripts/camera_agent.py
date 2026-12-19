@@ -5,7 +5,7 @@ import getpass
 import http.client
 import json
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 from uuid import UUID
 
 
@@ -61,9 +61,17 @@ class Photographer:
         finally:
             self.connection.close()
 
+    def capabilities(self, camera):
+        if not camera.strip() or len(camera) > 200 or camera in (".", "..") or "/" in camera or "\\" in camera:
+            raise ValueError("Expected a camera profile ID without path separators (maximum 200 characters)")
+        result = self.request("GET", f"/capabilities/{quote(camera, safe='')}", 200)
+        if not isinstance(result, dict) or not isinstance(result.get("focus"), bool):
+            raise ValueError("Photographer did not report relative focus support")
+        return result
+
     def start(self, camera, spec):
-        if not camera.strip() or len(camera) > 200:
-            raise ValueError("Camera profile ID required (maximum 200 characters)")
+        if not self.capabilities(camera)["focus"]:
+            raise ValueError("This camera profile does not support relative focus")
         saved = self.request("POST", "", 201, spec)
         recipe_id = UUID(saved["id"])
         print(f"Saved recipe: {recipe_id}", flush=True)
@@ -74,17 +82,19 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     preview = commands.add_parser("simulate", help="print timings without connecting to a camera")
+    capabilities = commands.add_parser("capabilities", help="query camera controls without taking a picture")
     start = commands.add_parser("start", help="save a recipe and trigger a real capture sequence")
     status = commands.add_parser("status")
     cancel = commands.add_parser("cancel")
-    for command in (start, status, cancel):
+    for command in (capabilities, start, status, cancel):
         command.add_argument("--server", required=True)
         command.add_argument("--user", required=True)
     for command in (preview, start):
         command.add_argument("plan", type=Path)
     for command in (status, cancel):
         command.add_argument("run", type=UUID)
-    start.add_argument("--camera", required=True)
+    for command in (capabilities, start):
+        command.add_argument("--camera", required=True)
     args = parser.parse_args()
     try:
         if args.command in ("simulate", "start"):
@@ -93,6 +103,9 @@ def main():
                 print(json.dumps(list(simulate(spec)), indent=2))
                 return
         client = Photographer(args.server, args.user)
+        if args.command == "capabilities":
+            print(json.dumps(client.capabilities(args.camera), indent=2))
+            return
         if args.command == "start":
             result = client.start(args.camera, spec)
         elif args.command == "cancel":

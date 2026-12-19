@@ -33,10 +33,19 @@ class CameraAgentTest(unittest.TestCase):
             agent.Photographer("http://example.org", "alice")
 
     @patch("camera_agent.getpass.getpass", return_value="")
+    def test_missing_or_unsupported_focus_never_saves_or_starts(self, _prompt):
+        client = agent.Photographer("https://example.org", "alice")
+        for reply in ({"focus": False}, {}, {"focus": "false"}, None):
+            with self.subTest(reply=reply), patch.object(client, "request", return_value=reply) as request:
+                with self.assertRaisesRegex(ValueError, "relative focus"):
+                    client.start("EOS R", agent.recipe(PLAN))
+                request.assert_called_once_with("GET", "/capabilities/EOS%20R", 200)
+
+    @patch("camera_agent.getpass.getpass", return_value="")
     def test_start_status_and_cancel_over_http(self, _prompt):
         saved, run = str(uuid4()), str(uuid4())
         requests = []
-        replies = iter([(201, {"id": saved}), (202, {"id": run, "status": "RUNNING"}),
+        replies = iter([(200, {"focus": True}), (201, {"id": saved}), (202, {"id": run, "status": "RUNNING"}),
                         (200, {"id": run, "status": "RUNNING"}), (204, None)])
 
         class Handler(BaseHTTPRequestHandler):
@@ -65,6 +74,7 @@ class CameraAgentTest(unittest.TestCase):
                 server.shutdown()
                 worker.join()
         root = "/api/v1/capture-recipes"
+        self.assertEqual(("GET", f"{root}/capabilities/cam", None), requests.pop(0))
         self.assertEqual(("POST", root), requests[0][:2])
         self.assertEqual(3, requests[0][2]["repeats"])
         self.assertEqual([{"evOffset": 0, "focusStep": -2, "settleMillis": 50}], requests[0][2]["steps"])
