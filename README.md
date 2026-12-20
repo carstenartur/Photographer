@@ -1,6 +1,7 @@
 # Photographer
 
 [![CI](https://github.com/carstenartur/Photographer/actions/workflows/ci.yml/badge.svg?branch=main&event=push)](https://github.com/carstenartur/Photographer/actions/workflows/ci.yml)
+[![JVM and WebAssembly parity](https://github.com/carstenartur/Photographer/actions/workflows/cr3-browser.yml/badge.svg?branch=main)](https://github.com/carstenartur/Photographer/actions/workflows/cr3-browser.yml)
 [![CR3 benchmark history](https://img.shields.io/badge/CR3-benchmarks-blue)](https://carstenartur.github.io/Photographer/dev/bench/)
 [![Tests](https://img.shields.io/endpoint?url=https://carstenartur.github.io/Photographer/tests/badge.json)](https://carstenartur.github.io/Photographer/tests/surefire-report.html)
 [![Coverage](https://img.shields.io/endpoint?url=https://carstenartur.github.io/Photographer/coverage/badge.json)](https://carstenartur.github.io/Photographer/coverage/)
@@ -17,7 +18,7 @@ Control a compatible Canon camera over Wi-Fi (CCAPI) or USB (PTP), capture a foc
 
 [Try the CR3 gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) or [open your own RAW file](https://carstenartur.github.io/Photographer/cr3/) without uploading it. The [browser decoder](#display-canon-cr3-files-in-the-browser) also works on static websites.
 
-For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read supported Canon RAW and C-RAW files as RGB16 and write lossless CR3 and uncompressed Bayer DNG.
+For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read supported Canon RAW and C-RAW files as RGB16, import Bayer and LinearRaw DNG, and write lossless CR3 and uncompressed Bayer DNG.
 
 | What would you like to do? | Start here |
 |---|---|
@@ -101,6 +102,9 @@ The packaged application serves the React frontend and runs capture jobs. The sa
 ## Modules
 
 Find the Maven modules, dependency layers and supported library interfaces in the [Developer Manual](docs/developer/modules.md). The [CR3 module map](docs/cr3/index.md#module-map) identifies the standalone library artifacts.
+
+Build Java and the browser package together with `mvn -Pbrowser -pl cr3-browser -am clean verify`.
+See [shared versioning, parity checks and benchmarks](cr3-browser/README.md#build-and-verification-in-the-photographer-checkout).
 
 ## Display Canon CR3 files in the browser
 

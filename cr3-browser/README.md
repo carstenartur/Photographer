@@ -227,35 +227,43 @@ The repository includes reproducible measurements in cr3-browser/bench.
 
 ## Build and verification in the Photographer checkout
 
-Use a JDK 21, Maven 3.9 and Node 24. From cr3-browser run
+From the repository root with JDK 25 and Maven 3.9, run
 
 ```sh
-npm run build
-npm test
-npm pack
-python3 -m http.server 8080 --bind 127.0.0.1
+mvn -Pbrowser -pl cr3-browser -am clean verify
 ```
 
-Open [the demo](http://127.0.0.1:8080/demo.html). No npm dependencies are
-required. This optional module is separate from the desktop Maven reactor.
-The build stages Java sources under target, substitutes a seekable byte
-buffer and serial scheduling, selects the scalar wavelet path and adapts
-big-endian loads. Recheck prepare.mjs when those JVM implementation details
-change. The Java sources in the other modules remain unchanged.
+Omit `-pl cr3-browser -am` to verify the whole application with the browser module.
+The Java libraries still target Java 21. Maven provisions Node 24, compiles TeaVM,
+runs the Node tests and builds a tarball under `cr3-browser/target`. The workspace
+manifest stays private and unversioned. Maven supplies the exact reactor version to
+`target/npm/package.json` and verifies it against the parent. Snapshots stay private.
+Use `mvn clean verify` in this directory for a browser-only build. To open
+[the demo](http://127.0.0.1:8080/demo.html), run
+`python3 -m http.server 8080 --bind 127.0.0.1` here after compilation.
 
-The 13 SHA-256 values in test/hashes.txt cover every little-endian Bayer
-sample. To verify the reference independently with the original Java sources,
-set SLF4J_API to the absolute path of a local slf4j-api 2.x jar and run
+The browser profile compares the staged package against the current Java JARs.
+For 13 CR3 files it checks SHA-256 over every little-endian Bayer sample and the
+embedded JPEG, plus dimensions, ISO, orientation and camera model. The checked-in
+hashes also catch regressions shared by both implementations. Generated DNGs cover
+packed samples, both byte orders, SubIFDs, tiles, LinearRaw and seven SOF3 predictors.
+The tests compare sensor codes. Developed RGB can differ with black-level estimation,
+demosaicing and display rendering. The source generator copies shared Java classes
+and adapts imports. Platform classes isolate JVM word loads, vector dispatch and
+resource loading from browser implementations.
 
-```sh
-mkdir -p target/reference
-javac -cp "$SLF4J_API" -d target/reference \
-  $(find ../canon-cr3-codec/src/main ../canon-cr3-container/src/main -name '*.java' ! -name CrxWaveletVectors.java) \
-  test/Reference.java
-s=../canon-cr3-imageio/src/test/resources/samples
-LC_ALL=C; export LC_ALL
-java -cp "target/reference:$SLF4J_API" Reference "$s"/*.cr3 "$s"/research/*.cr3 | diff -u test/hashes.txt -
-```
+On Linux with Node 24, a C compiler, pkg-config and libraw-dev, run
+`sh bench/reactor.sh` here after the joint build. Pass CR3 paths to select other
+inputs. Each row reports elapsed milliseconds inside a fresh process and peak
+resident MiB including the runtime. Compare raw rows for similar work. RGB settings
+and preview sizes vary by implementation. Use repeated runs on an idle host.
+
+The Maven Release Plugin updates the parent and browser module together. The
+release workflow verifies the stable checkout, checks the packed name, version and
+integrity, then passes the same tarball to the npm job. Before the first publication,
+configure the npm trusted publisher for `carstenartur/Photographer`,
+`deploy-release.yml`, environment `release`. The distribution tag stays `alpha`.
+Dry runs skip publication. A retry accepts only identical bytes for an existing version.
 
 Run `python3 test/browser.py` with Playwright, Chromium and WebKit installed.
 The mobile device presets exercise layout and touch settings on the host engine.

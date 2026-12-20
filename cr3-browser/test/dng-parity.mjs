@@ -8,6 +8,13 @@ export async function compareDng(cp) {
   const fixtures = [linear()];
   for (const bits of [10,12,14,16]) for (const le of [true,false]) fixtures.push(sample(bits,le));
   for (let mode=1;mode<=7;mode++) fixtures.push(sample(12,true,7,lossless(mode)));
+  // Category 1 and signed differences +1, -1, +1, +1 distinguish the predictors.
+  for (let mode=1;mode<=7;mode++) {
+    const data = lossless(mode);
+    data[36] = 1;
+    data[data.length - 3] = 0b01000101;
+    fixtures.push(sample(12,true,7,data));
+  }
   const tile = sample(14);
   const v = new DataView(tile);
   v.setUint16(130+5*12,324,true);
