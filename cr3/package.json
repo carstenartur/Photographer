@@ -1,0 +1,15 @@
+{
+  "name": "@carstenartur/cr3-decoder",
+  "version": "0.1.0-alpha.2",
+  "description": "Local Canon CR3 sensor decoding with Photographer and TeaVM WebAssembly GC",
+  "license": "MIT",
+  "repository": {"type":"git","url":"git+https://github.com/carstenartur/Photographer.git","directory":"cr3-browser"},
+  "type": "module",
+  "exports": {".": {"types":"./index.d.ts","default":"./index.js"}},
+  "files": ["dist/lensfun","optics.js","demo.html","index.js","index.d.ts","worker.js","engine.js","develop.js","dist/classes.wasm","dist/classes.wasm-runtime.js","NOTICE","Apache-2.0.txt"],
+  "scripts": {
+    "build": "node prepare.mjs && mvn process-classes",
+    "test": "node --test test/*.test.js",
+    "prepack": "npm test"
+  }
+}
