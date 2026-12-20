@@ -31,33 +31,59 @@ export function correct(data, w, h, profile, strength) {
   }
   gain[N+1] = gain[N];
   scale[N+1] = scale[N];
-  const distance = Math.ceil(cy*Math.max(1-min*Math.min(1,red,blue), max*Math.max(1,red,blue)-1))+2;
-  const rows = Math.min(h, 2*distance+1);
-  const cache = new Float32Array(w*rows);
+  const past = Math.ceil(cy*Math.max(0, max*Math.max(1,red,blue)-1))+1;
+  const future = Math.ceil(cy*Math.max(0, 1-min*Math.min(1,red,blue)))+1;
+  // Process four mirrored points per radius. Index the source through a
+  // ring of row pairs ordered from the two edges towards the center.
+  const halfH = (h+1) >>> 1, halfW = (w+1) >>> 1;
+  const rows = Math.min(halfH, past+future+1);
+  const cache = new Float32Array(2*w*rows);
+  const offsets = new Int32Array(h);
+  for (let y = 0; y < halfH; y++) {
+    offsets[y] = (y%rows)*2*w;
+    if (y !== h-1-y) offsets[h-1-y] = offsets[y]+w;
+  }
   for (let band = 0; band < 3; band++) {
     const chroma = band === 0 ? red : band === 1 ? 1 : blue;
     let next = 0;
-    for (let y = 0; y < h; y++) {
-      const end = Math.min(y+distance+1, h);
+    for (let y = 0; y < halfH; y++) {
+      const end = Math.min(y+future+1, halfH);
       for (; next < end; next++) {
-        const offset = (next%rows)*w;
+        const a = offsets[next], b = offsets[h-1-next];
         const yy = y2[next];
-        for (let x = 0, j = 3*next*w+band; x < w; x++, j+=3)
-          cache[offset+x] = data[j]*lookup(gain, x2[x]+yy);
+        const start = 3*next*w+band, bottom = 3*(h-1-next)*w+band;
+        for (let x = 0; x < halfW; ++x) {
+          const g = lookup(gain, x2[x]+yy), right = w-1-x;
+          cache[a+x] = data[start+3*x]*g;
+          cache[a+right] = data[start+3*right]*g;
+          cache[b+x] = data[bottom+3*x]*g;
+          cache[b+right] = data[bottom+3*right]*g;
+        }
       }
-      const yy = y2[y];
-      for (let x = 0, j = 3*y*w+band; x < w; x++, j+=3) {
+      const yy = y2[y], dy = y-cy;
+      const start = 3*y*w+band, bottom = 3*(h-1-y)*w+band;
+      for (let x = 0; x < halfW; x++) {
         const s = chroma*lookup(scale, x2[x]+yy);
-        const sx = Math.max(0, Math.min(w-1, cx+(x-cx)*s));
-        const sy = Math.max(0, Math.min(h-1, cy+(y-cy)*s));
-        const l = Math.min(w-2,sx|0), t = Math.min(h-2,sy|0);
-        const fx = sx-l, fy = sy-t;
-        const i = (t%rows)*w+l, k = ((t+1)%rows)*w+l;
-        const upper = cache[i]+fx*(cache[i+1]-cache[i]);
-        data[j] = Math.min(65535, upper + fy*(cache[k]+fx*(cache[k+1]-cache[k])-upper)+0.5);
+        const dx = (x-cx)*s, deltaY = dy*s;
+        const sx = Math.max(0,cx+dx), sy = Math.max(0,cy+deltaY);
+        const rx = Math.min(w-1,cx-dx), by = Math.min(h-1,cy-deltaY);
+        const l = sx|0, t = sy|0;
+        const r = Math.min(w-2,rx|0), b = Math.min(h-2,by|0);
+        const row = offsets[t], row1 = offsets[t+1];
+        const low = offsets[b], low1 = offsets[b+1];
+        const right = w-1-x;
+        data[start+3*x] = sample(cache,row+l,row1+l,sx-l,sy-t);
+        data[start+3*right] = sample(cache,row+r,row1+r,rx-r,sy-t);
+        data[bottom+3*x] = sample(cache,low+l,low1+l,sx-l,by-b);
+        data[bottom+3*right] = sample(cache,low+r,low1+r,rx-r,by-b);
       }
     }
   }
+}
+
+function sample(cache, i, k, fx, fy) {
+  const upper = cache[i]+fx*(cache[i+1]-cache[i]);
+  return Math.min(65535, upper + fy*(cache[k]+fx*(cache[k+1]-cache[k])-upper)+0.5);
 }
 
 let curve;

@@ -32,6 +32,8 @@ test('camera metadata, JPEG and full RGB16', async () => {
   const image = await decodeCR3(file);
   assert.deepEqual(image.metadata, info);
   assert.equal(image.bitDepth, 16);
+  assert.equal(createHash('sha256').update(image.data).digest('hex'),
+    '457d0e7461c62bb612bc98e314ea0911406692594661ed0eb53e184dbc2b97e0');
   assert.deepEqual(info.activeArea, [120,28,5496,3668]);
   assert.ok(image.toned && image.corrected);
   assert.equal(image.data.length, 3 * 5496 * 3668);

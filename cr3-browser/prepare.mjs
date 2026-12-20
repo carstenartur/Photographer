@@ -49,6 +49,30 @@ for (const module of ['container', 'codec', 'metadata', 'processing']) {
         code.slice(code.indexOf('    public static boolean supports'), code.indexOf('    /**', code.indexOf('    public static boolean supports'))) +
         code.slice(code.indexOf('    static double mapPeak'), code.indexOf('    /**', code.indexOf('    static double mapPeak'))) + '}';
     }
+    if (name === 'CrxNativeLosslessPlane.java') {
+      // A prediction row uses zigzag exclusively. Keep the validation and
+      // fallback paths in the shared code, avoid the enum dispatch per site.
+      code = replaceOnce(code,
+        'CrxResidualSignMapper.decode(unsigned, CrxResidualSignMapper.Mapping.ZIG_ZAG)',
+        '((unsigned >>> 1) ^ -(unsigned & 1))');
+      // Branchless MED and absolute gradient on bounded 21-bit coefficients.
+      code = replaceOnce(code, 'prediction = CrxMedPredictor.med(left, above, aboveLeft);', `
+                int delta = left - above;
+                int low = above + (delta & (delta >> 31));
+                int high = left - (delta & (delta >> 31));
+                int below = aboveLeft - low;
+                int middle = aboveLeft - (below & (below >> 31));
+                int excess = high - middle;
+                prediction = left + above - middle - (excess & (excess >> 31));`);
+      code = replaceOnce(code,
+        'k = CrxEntropyState.predictionWidth(k, unsigned, Math.abs(aboveRight - above));', `
+            int gradient = aboveRight - above;
+            int sign = gradient >> 31;
+            k = CrxEntropyState.predictionWidth(k, unsigned, (gradient ^ sign) - sign);`);
+    }
+    if (name === 'CrxEntropyState.java') {
+      code = replaceOnce(code, 'Math.min(halfUnits, 12)', '(halfUnits < 12 ? halfUnits : 12)');
+    }
     if (name === 'CrxWaveletTile.java') {
       code = replaceOnce(code, /private static VectorKernel load\(\) \{[\s\S]*?\n        \}/g,
         'private static VectorKernel load() { return null; }');
