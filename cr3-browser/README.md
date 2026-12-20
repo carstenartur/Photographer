@@ -1,6 +1,6 @@
-# Photographer CR3 for the browser
+# Photographer CR3 and DNG for the browser
 
-Display Canon CR3 files from a URL or develop local RAW files in browser workers. The package includes a
+Display Canon CR3 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
@@ -10,10 +10,11 @@ decoder. No camera software, server or Java installation is needed at runtime.
 npm install @carstenhammer/cr3-decoder@alpha
 ```
 
-The three rendering modes and DNG API below are development features. To try
-them, build this checkout. The published alpha.6 includes CR3 colour fixes.
+Alpha 7 adds Camera Look, Natural and Linear RGB16, and DNG support. Try the
+[Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496).
+The viewer selects DNG by the URL path extension. Use openDNG for other URLs.
 
-For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.6`.
+For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.7`.
 
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
@@ -82,10 +83,10 @@ RGBA strip. The compressed input, full Bayer mosaic and final canvas still
 require memory. Full-size canvas limits vary across browsers. Use decodePreview
 for constrained devices. The strip API reads the entire file.
 
-## Display CR3 files from a web server
+## Display CR3 and DNG files from a web server
 
 [Open the live gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html).
-The HTTP and viewer entry points require alpha.4 or newer. Copy the complete
+Use alpha.7 or newer for DNG. Copy the complete
 package to your static server under /cr3/ or import
 `@carstenhammer/cr3-decoder/viewer` in a browser bundle.
 
@@ -95,7 +96,7 @@ package to your static server under /cr3/ or import
            alt="A heron at the river" controls></cr3-image>
 ```
 
-By default the component displays the embedded thumbnail followed by the
+For DNG, use a .dng URL and a range-enabled server. The component shows the largest supported embedded JPEG if present. For CR3 the component displays the embedded thumbnail followed by the
 larger camera JPEG. It defers Wasm, the sensor data and RAW development until
 requested. The controls switch between the camera JPEG and the corrected RAW
 preview and provide fullscreen and original file access. When ready, call
@@ -113,7 +114,7 @@ console.log(photo.bytes, photo.size);
 const rgb = await decodeCR3(await photo.file());
 ```
 
-- Serve immutable, uncompressed CR3 files with byte ranges (206 and Content-Range).
+- Serve immutable RAW files without HTTP content encoding with byte ranges (206 and Content-Range).
   Across origins allow CORS and expose Content-Range and ETag. The reader
   compares visible validators and size between responses. Prefer versioned URLs.
   Anyone with access to the URL can obtain the original including private metadata.
@@ -126,7 +127,7 @@ const rgb = await decodeCR3(await photo.file());
   to 8 MiB each and input to 128 MiB. It recognizes Canon THMB and PRVW
   in standard 32-bit boxes before mdat. Unrecognized layouts can still use RAW.
 - Listen on the element for `cr3error` and `cr3stage`. Stage detail includes
-  `stage`, elapsed `ms`, cumulative CR3 payload `bytes` and total file `size`.
+  `stage`, elapsed `ms`, cumulative RAW payload `bytes` and total file `size`.
   JPEG timings start at load, RAW timings at activation. Measurements use
   two animation frames after drawing as a paint approximation. They exclude
   initial page setup. Bytes exclude headers, scripts and Wasm and can include
@@ -140,7 +141,7 @@ const rgb = await decodeCR3(await photo.file());
 
 The [gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) opens in English or German.
 Select a photograph, develop the RAW preview, then switch back to the camera JPEG.
-Expand **Full resolution** to run the strip decoder. The table shows CR3 payload
+Expand **Full resolution** to run the strip decoder. The table shows RAW payload
 for the selected image, excluding the small separate navigation thumbnails.
 
 | Photograph | Camera | Bytes through JPEG | Original bytes |
@@ -149,26 +150,30 @@ for the selected image, excluding the small separate navigation thumbnails.
 | [Across the lake](https://carstenartur.github.io/Photographer/cr3/gallery.html#3506) | PowerShot G5 X Mark II | 658,962 | 16,665,658 |
 | [Quiet morning](https://carstenartur.github.io/Photographer/cr3/gallery.html#4654) | EOS-1D X Mark III | 562,909 | 10,173,528 |
 | [Kitchen colours](https://carstenartur.github.io/Photographer/cr3/gallery.html#4696) | EOS R5 | 355,810 | 6,975,574 |
+| [On the path](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496) | Google Pixel 3a (DNG) | 134,379 | 12,413,696 |
 
-The original CR3s and extracted thumbnails are hosted on GitHub Pages separately
+The DNG copy omits the GPS directory. Its decoded sensor samples are unchanged.
+The RAW files and extracted thumbnails are hosted on GitHub Pages separately
 from npm. See [CC0 source URLs and SHA-256 checksums](https://carstenartur.github.io/Photographer/cr3/photos/SOURCES.txt).
-For the current repository gallery, serve the files under `photos/<id>.cr3` and
+For the current repository gallery, serve the files under `photos/<id>.cr3` or `photos/<id>.dng` and
 `photos/<id>.jpg` beside gallery.html. The [benchmark page](https://carstenartur.github.io/Photographer/cr3/benchmark.html)
 keeps the original two indoor scenes for comparisons.
 
 To reproduce the hosted gallery from a built checkout on Linux, run the following
-in `cr3-browser`. This downloads about 47 MB to the ignored photo directory.
+in `cr3-browser`. This downloads about 60 MB to the ignored photo directory.
 Serve the directory with byte ranges enabled.
 
 ```sh
 set -e
 base=https://carstenartur.github.io/Photographer/cr3/photos
-for id in 5634 3506 4654 4696; do
-  for ext in cr3 jpg; do
+for id in 5634 3506 4654 4696 3496; do
+  raw=cr3
+  if [ "$id" = 3496 ]; then raw=dng; fi
+  for ext in "$raw" jpg; do
     curl -fsSL "$base/$id.$ext" -o "photos/$id.$ext"
   done
 done
-awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ".cr3"}' photos/SOURCES.txt | sha256sum --check
+awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ($1 == 3496 ? ".dng" : ".cr3")}' photos/SOURCES.txt | sha256sum --check
 ```
 
 ## RAW rendering
@@ -182,7 +187,13 @@ display transforms. Natural uses a mild shoulder without a camera style.
 Camera Look approximates the embedded JPEG. For the three supported EOS gallery
 styles the display matrix and curve were fitted together on samples 4696,
 5634 and 4654 using downsampled RGB pairs, a robust loss and neutral row sums.
-This small set does not establish accuracy on unseen scenes. Other supported
+On ten other files from the same three scenes (4655, 4692–4695, 4697–4698,
+5633, 5635 and 5636), mean absolute RGB error against the embedded JPEG
+fell from 20.99 in alpha.6 to 17.44 in alpha.7. Previews used maxEdge 720
+and both images were resized to 240 × 160 before averaging 8-bit channel errors.
+Refitting on two scenes at a time lowered error on each excluded scene
+(R5 22.76 to 18.93, R7 24.22 to 23.62, 1D X III 17.45 to 14.94).
+The three scenes are too few to establish general accuracy. Other supported
 styles retain the peak curve. Unsupported styles retain linear RGB.
 
 ## Development and scope

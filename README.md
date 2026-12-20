@@ -108,7 +108,9 @@ Find the Maven modules, dependency layers and supported library interfaces in th
 
 [![Photographer gallery showing the EOS R5 still life, the camera JPEG and the measured CR3 data transfer](docs/screenshots/cr3-gallery.webp)](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696)
 
-Choose a photograph and compare its camera JPEG with a RAW preview developed in your browser. The [EOS R5 still life](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696) displays the embedded JPEG after reading 355,810 bytes of the 6,975,574-byte original. The viewer fetches the remaining bytes only when you request RAW. For full resolution, it processes RGB16 in strips of up to 64 rows.
+Compare the embedded JPEG with a RAW preview developed in your browser. Try Camera Look for Canon CR3, or choose Natural or Linear RGB16 for CR3 and DNG. The [Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#3496) displays its JPEG after 134,379 of 12,413,696 bytes. The gallery copy omits GPS metadata.
+
+The [EOS R5 still life](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696) displays the embedded JPEG after reading 355,810 bytes of the 6,975,574-byte original. The viewer fetches the remaining bytes only when you request RAW. For full resolution, it processes RGB16 in strips of up to 64 rows.
 
 ### Embed a photograph
 
