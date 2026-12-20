@@ -1,0 +1,7 @@
+CC0 1.0 via raw.pixls.us. JPEG thumbnails extracted from the originals.
+ID SHA-256 URL
+3506 16d7b944344004c866bf2f84c5673969e76adfe16e5fb4388da48c72bdd58058 https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3
+5634 10a18e3f01ca9cd93408496d3853388ef140830548bfeed4237e40f967eb9d5c https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3
+7897 0b66842b2fe00329ebc05fe8ab9357ddbbe1a0a2d2e69a2893102de7fdf5c942 https://raw.pixls.us/getfile.php/7897/nice/Canon%20-%20EOS%20R100%20-%20CRAW%20(3:2).CR3
+4654 e5755d1414a2dd51fb0120b272058f00b0199861646070c00304d927eb119560 https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3
+

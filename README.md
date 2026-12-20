@@ -8,11 +8,14 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![SBOM](https://img.shields.io/badge/SBOM-CycloneDX-informational?logo=owasp&style=flat)](https://github.com/carstenartur/Photographer/dependency-graph/sbom)
 [![Latest GitHub release](https://img.shields.io/github/v/release/carstenartur/Photographer?logo=github)](https://github.com/carstenartur/Photographer/releases/latest)
+[![npm alpha](https://img.shields.io/npm/v/@carstenhammer/cr3-decoder/alpha?logo=npm)](https://www.npmjs.com/package/@carstenhammer/cr3-decoder)
 [![Maven Central](https://img.shields.io/maven-central/v/io.github.carstenartur/cr3-imageio?label=Maven%20Central)](https://central.sonatype.com/artifact/io.github.carstenartur/cr3-imageio)
 [![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.24334498.svg)](https://doi.org/10.5281/zenodo.24334498)
 [![RRID:SCR_029476](https://img.shields.io/badge/RRID-SCR_029476-blue)](https://scicrunch.org/resolver/SCR_029476)
 
 Control a compatible Canon camera over Wi-Fi (CCAPI) or USB (PTP), capture a focus sweep and merge it in the browser. You can also try the mock camera or process existing photographs without connecting a camera.
+
+[Try the CR3 gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) or [open your own RAW file](https://carstenartur.github.io/Photographer/cr3/) without uploading it. The [browser decoder](#display-canon-cr3-files-in-the-browser) also works on static websites.
 
 For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read supported Canon RAW and C-RAW files as RGB16 and write lossless CR3 and uncompressed Bayer DNG.
 
@@ -27,7 +30,7 @@ For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) r
 | Photograph a bird arriving at a feeder or perch | [Set up local bird detection](docs/web-interface.md#photograph-birds-at-a-fixed-location) · [Filter by local species examples](docs/web-interface.md#local-species-examples) |
 | Pair Fresnel and capture a measurement with a mock camera | [Pairing, capture and recovery](docs/fresnel-capture.md) |
 | Read CR3 or write lossless CR3 and Bayer DNG in Java | [ImageIO dependency and working examples](docs/cr3/imageio.md) · [Camera compatibility](docs/cr3/camera-coverage.md) |
-| Decode CR3 locally in a browser | [Experimental npm package, API and demo](cr3-browser/README.md) |
+| Display CR3 on a website or read a local file | [Install the npm package and embed a photo](#display-canon-cr3-files-in-the-browser) · [Browser API](cr3-browser/README.md) |
 | Understand the CR3 container and CRX bitstream | [CR3 and CRX format reference](docs/cr3/format.md) · [CR3 / CRX manual](docs/cr3/index.md) |
 | Open a Bayer mosaic or a color image in Fiji | [Install the Fiji update site](docs/cr3/fiji-update-site.md) · [Import sensor data](cr3-imagej/README.md) · [Open a color image](docs/cr3/fiji-update-site.md#open-a-color-image) |
 | Inspect a CR3 or export a preview from the command line | [CLI commands](docs/cr3/cli.md) |
@@ -98,6 +101,30 @@ The packaged application serves the React frontend and runs capture jobs. The sa
 ## Modules
 
 Find the Maven modules, dependency layers and supported library interfaces in the [Developer Manual](docs/developer/modules.md). The [CR3 module map](docs/cr3/index.md#module-map) identifies the standalone library artifacts.
+
+## Display Canon CR3 files in the browser
+
+[Try the gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) · [Open a local file](https://carstenartur.github.io/Photographer/cr3/) · [npm package](https://www.npmjs.com/package/@carstenhammer/cr3-decoder) · [Browser API](cr3-browser/README.md)
+
+[![Photographer gallery showing the EOS R7 close-up, the camera JPEG and the measured CR3 data transfer](docs/screenshots/cr3-gallery.webp)](https://carstenartur.github.io/Photographer/cr3/gallery.html)
+
+Choose a photograph and compare its camera JPEG with a RAW preview developed in your browser. The [EOS R7 close-up](https://carstenartur.github.io/Photographer/cr3/gallery.html#5634) displays the embedded JPEG after reading 373,772 bytes of the 13,509,466-byte original. The viewer fetches the remaining bytes only when you request RAW. For full resolution, it processes RGB16 in strips of up to 64 rows.
+
+### Embed a photograph
+
+```sh
+npm install @carstenhammer/cr3-decoder@alpha
+```
+
+Serve the installed package directory at `/cr3/`, including the worker and `dist/` assets. Place your original on a server that supports HTTP byte ranges.
+
+```html
+<script type="module" src="/cr3/viewer.js"></script>
+<cr3-image src="/photos/lake.cr3" width="800" loading="lazy"
+           alt="Autumn trees by the lake" controls></cr3-image>
+```
+
+The [local viewer](https://carstenartur.github.io/Photographer/cr3/) reads files on your device. When hosting a gallery, anyone who can access a CR3 URL can download the complete original and its metadata. The four gallery photos are [CC0 samples from raw.pixls.us](https://carstenartur.github.io/Photographer/cr3/photos/SOURCES.txt).
 
 ## Import Canon CR3 files in Java
 

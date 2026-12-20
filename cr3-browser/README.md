@@ -4,7 +4,14 @@ Display Canon CR3 files from a URL or develop local RAW files in browser workers
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
-Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.5.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.5.tgz`.
+[Try the photo gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) · [Open your own file](https://carstenartur.github.io/Photographer/cr3/) · [npm](https://www.npmjs.com/package/@carstenhammer/cr3-decoder)
+
+```sh
+npm install @carstenhammer/cr3-decoder@alpha
+```
+
+For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.5`.
+
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
 types for the ES modules. A bundler must preserve the worker and Wasm assets.
@@ -125,6 +132,41 @@ const rgb = await decodeCR3(await photo.file());
   and WebKit installed. Each preset and file gets three fresh processes.
   Host renderer RSS includes browser overhead and excludes other processes.
   See [measurements](https://github.com/carstenartur/Photographer/pull/545).
+
+## Example photographs
+
+The [gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) opens in English or German.
+Select a photograph, develop the RAW preview, then switch back to the camera JPEG.
+Expand **Full resolution** to run the strip decoder. The table shows CR3 payload
+for the selected image, excluding the small separate navigation thumbnails.
+
+| Photograph | Camera | Bytes through JPEG | Original bytes |
+|---|---|---:|---:|
+| [Wild mallow](https://carstenartur.github.io/Photographer/cr3/gallery.html#5634) | EOS R7 | 373,772 | 13,509,466 |
+| [Across the lake](https://carstenartur.github.io/Photographer/cr3/gallery.html#3506) | PowerShot G5 X Mark II | 658,962 | 16,665,658 |
+| [Quiet morning](https://carstenartur.github.io/Photographer/cr3/gallery.html#4654) | EOS-1D X Mark III | 562,909 | 10,173,528 |
+| [Window light](https://carstenartur.github.io/Photographer/cr3/gallery.html#7897) | EOS R100 | 331,383 | 15,714,631 |
+
+The original CR3s and extracted thumbnails are hosted on GitHub Pages separately
+from npm. See [CC0 source URLs and SHA-256 checksums](https://carstenartur.github.io/Photographer/cr3/photos/SOURCES.txt).
+For the current repository gallery, serve the files under `photos/<id>.cr3` and
+`photos/<id>.jpg` beside gallery.html. The [benchmark page](https://carstenartur.github.io/Photographer/cr3/benchmark.html)
+keeps the original two indoor scenes for comparisons.
+
+To reproduce the hosted gallery from a built checkout on Linux, run the following
+in `cr3-browser`. This downloads about 56 MB to the ignored photo directory.
+Serve the directory with byte ranges enabled.
+
+```sh
+set -e
+base=https://carstenartur.github.io/Photographer/cr3/photos
+for id in 5634 3506 4654 7897; do
+  for ext in cr3 jpg; do
+    curl -fsSL "$base/$id.$ext" -o "photos/$id.$ext"
+  done
+done
+awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ".cr3"}' photos/SOURCES.txt | sha256sum --check
+```
 
 ## Development and scope
 
