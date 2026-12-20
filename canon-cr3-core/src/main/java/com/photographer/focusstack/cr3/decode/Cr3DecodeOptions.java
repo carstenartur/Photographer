@@ -1,6 +1,7 @@
 package com.photographer.focusstack.cr3.decode;
 
 import com.photographer.focusstack.cr3.processing.LensSource;
+import com.photographer.focusstack.cr3.processing.RawLook;
 import java.util.Objects;
 
 /**
@@ -25,6 +26,8 @@ public final class Cr3DecodeOptions {
      */
     public Cr3DecodeOptions copy() {
         var copy = new Cr3DecodeOptions();
+        copy.look = look;
+        copy.exposureEv = exposureEv;
         copy.outputMode = outputMode;
         copy.bitDepth = bitDepth;
         copy.explicitBitDepth = explicitBitDepth;
@@ -115,6 +118,25 @@ public final class Cr3DecodeOptions {
     }
     private double lensShadingStrength = 1;
     private boolean applyCameraTone = true;
+    private RawLook look = RawLook.DEFAULT;
+    private double exposureEv;
+
+    public RawLook look() { return look; }
+
+    /** Select a display rendering or linear RGB. Independent controls may be set afterwards. */
+    public Cr3DecodeOptions look(RawLook value) {
+        look = Objects.requireNonNull(value);
+        return applySrgbConversion(value != RawLook.LINEAR).applyCameraTone(value != RawLook.LINEAR);
+    }
+
+    public double exposureEv() { return exposureEv; }
+
+    /** Exposure compensation in stops before matrix conversion and clipping. */
+    public Cr3DecodeOptions exposureEv(double stops) {
+        if (!Double.isFinite(stops) || Math.abs(stops) > 16) throw new IllegalArgumentException("Expected ±16 EV");
+        exposureEv = stops;
+        return this;
+    }
     private boolean cropToActiveArea = true;
     private PedestalStrategy pedestalStrategy = PedestalStrategy.DEFAULT;
     private int experimentalPedestalLevel = 0;

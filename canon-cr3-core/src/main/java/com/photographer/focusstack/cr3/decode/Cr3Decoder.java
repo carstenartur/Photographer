@@ -22,6 +22,7 @@ import com.photographer.focusstack.cr3.processing.ColorMatrixProcessor;
 import com.photographer.focusstack.cr3.processing.DualIlluminantColorMatrix;
 import com.photographer.focusstack.cr3.processing.ExifOrientationTransformer;
 import com.photographer.focusstack.cr3.processing.LensSource;
+import com.photographer.focusstack.cr3.processing.RawLook;
 import com.photographer.focusstack.cr3.processing.OpticalCorrection;
 import com.photographer.focusstack.cr3.processing.ObBlackLevelEstimator;
 import com.photographer.focusstack.cr3.processing.SrgbConverter;
@@ -31,6 +32,7 @@ import com.photographer.focusstack.cr3.raw.codec.CrxHeader;
 import com.photographer.focusstack.cr3.raw.codec.CrxLosslessRawDecoder;
 import com.photographer.focusstack.cr3.raw.codec.CrxLossyDecoder;
 import com.photographer.focusstack.cr3.raw.codec.CrxSensorDecoder;
+import com.photographer.focusstack.cr3.raw.codec.BayerCells;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -548,10 +550,89 @@ public final class Cr3Decoder implements AutoCloseable {
                 rgb = selectRgbSamples(rgb, region, xStep, yStep);
             }
         }
-        if (options.applyCameraTone() && options.applySrgbConversion() && metadata != null) {
-            CameraToneCurve.apply(rgb, metadata.cameraModel(), metadata.pictureStyle(), options.maxWorkers());
-        }
+        finishLook(options, rgb);
         return rgb;
+    }
+
+    private void finishLook(Cr3DecodeOptions options, BufferedImage image) {
+        if (options.applyCameraTone() && options.applySrgbConversion()) {
+            options.look().apply(image, metadata == null ? null : metadata.cameraModel(),
+                    metadata == null ? -1 : metadata.pictureStyle(), options.maxWorkers());
+        }
+    }
+
+    private double[] gains(Cr3DecodeOptions options) {
+        double[] wb = options.applyWhiteBalance() ? resolveWhiteBalance() : null;
+        if (options.exposureEv() == 0) return wb;
+        double scale = Math.pow(2, options.exposureEv());
+        return wb == null ? new double[]{scale, scale, scale}
+                : new double[]{scale * wb[0], scale * wb[1], scale * wb[2]};
+    }
+
+    private double[][] matrix(Cr3DecodeOptions options) {
+        if (!options.applyColorMatrix()) return null;
+        if (options.applyCameraTone() && options.applySrgbConversion() && metadata != null
+                && options.look().fitted(metadata.cameraModel(), metadata.pictureStyle())) {
+            return RawLook.displayMatrix();
+        }
+        return resolveColorMatrix();
+    }
+
+    /** Synchronous rows in display orientation. Throw IOException to stop processing immediately. */
+    @FunctionalInterface
+    public interface StripConsumer {
+        void accept(int firstRow, BufferedImage strip) throws IOException;
+    }
+
+    /** Decode CRX once. Keep the 16-bit mosaic plus one RGB window and its optical margins. */
+    public void decodeRgb16Strips(Cr3DecodeOptions settings, int rows, StripConsumer consumer)
+            throws Cr3Exception, IOException {
+        var options = settings.copy().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN);
+        if (rows < 1 || rows > 1024) throw new IllegalArgumentException("Expected 1..1024 rows");
+        java.util.Objects.requireNonNull(consumer);
+        var track = rawTrack();
+        Rectangle area = processedArea(options, track);
+        int orientation = orientation();
+        Rectangle bounds = orientedBounds(area, orientation);
+        var lens = resolveLens(options, area);
+        var raw = prepareRawDevelopment(track, options, area, false, null, null, prepareSensor(track), null);
+        var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        for (int y = 0; y < bounds.height; y += rows) {
+            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
+            var window = new Rectangle(0, y, bounds.width, Math.min(rows, bounds.height - y));
+            var grid = lens == null || bounds.width < 2 || bounds.height < 2 ? null
+                    : lens.correction().select16(bounds.width, bounds.height, window, 1, 1, options.lensShadingStrength());
+            var source = grid == null ? window : grid.sourceBounds();
+            var region = ExifOrientationTransformer.sourceRegion(source, area.width, area.height, orientation);
+            var image = BayerDemosaicer.develop16(raw.compactSamples(), area.width, area.height, pattern,
+                    raw.blackLevel(), area.x, area.y, raw.whiteBalance(), raw.whiteLevel(), raw.colorMatrix(),
+                    region, orientation, options.applySrgbConversion(), options.maxWorkers());
+            if (grid != null) image = grid.render(image, options.maxWorkers());
+            finishLook(options, image);
+            consumer.accept(y, image);
+        }
+    }
+
+    /** Fast RGB16 preview from one Bayer cell per step. Uses the capture's mean pedestal. */
+    public BufferedImage decodeCellPreview(Cr3DecodeOptions settings, int maxEdge) throws Cr3Exception, IOException {
+        var options = settings.copy();
+        var track = rawTrack();
+        var area = processedArea(options, track);
+        var cells = BayerCells.read(prepareSensor(track), area.x, area.y, area.width, area.height,
+                maxEdge, options.maxWorkers());
+        var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        int red = pattern.name().indexOf('R') ^ (area.x & 1) ^ ((area.y & 1) << 1);
+        var color = getCaptureColorData();
+        int black = !options.applyBlackLevel() || color == null ? 0
+                : (color.redBlack() + color.greenRedBlack() + color.greenBlueBlack() + color.blueBlack() + 2) / 4;
+        int white = color != null && color.white() > black ? color.white() : (1 << track.depth) - 1;
+        BufferedImage image = CellPreview.develop(cells, red, black, white, gains(options), matrix(options),
+                options.applySrgbConversion());
+        var lens = resolveLens(options, area);
+        if (lens != null) lens.correction().applyToOwned(image, options.applySrgbConversion(), options.maxWorkers(),
+                options.lensShadingStrength());
+        finishLook(options, image);
+        return ExifOrientationTransformer.applyToOwnedImage(image, orientation());
     }
 
     /** Projects the full oriented optical field onto the caller's sampling grid without retaining it. */
@@ -783,8 +864,8 @@ public final class Cr3Decoder implements AutoCloseable {
         }
 
         int whiteLevel = Math.max(1, ((1 << track.depth) - 1) - minBlackLevelSubtracted);
-        double[] whiteBalance = options.applyWhiteBalance() ? resolveWhiteBalance() : null;
-        double[][] colorMatrix = options.applyColorMatrix() ? resolveColorMatrix() : null;
+        double[] whiteBalance = gains(options);
+        double[][] colorMatrix = matrix(options);
         return new PreparedDevelopment(rawImage, compactSamples, black, whiteBalance, whiteLevel, colorMatrix);
     }
 

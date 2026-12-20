@@ -234,12 +234,12 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
          */
         public BufferedImage render(BufferedImage crop, int maxWorkers) {
             short[][] input = Pixels.denseRgb16Bands(crop);
-            if (input == null || !crop.getColorModel().getColorSpace().isCS_sRGB()
-                    || crop.getWidth() != source.width || crop.getHeight() != source.height) {
-                throw new IllegalArgumentException("Expected a dense sRGB16 image spanning the source bounds");
+            boolean srgb = crop.getColorModel().getColorSpace().isCS_sRGB();
+            if (input == null || crop.getWidth() != source.width || crop.getHeight() != source.height) {
+                throw new IllegalArgumentException("Expected a dense RGB16 image spanning the source bounds");
             }
             int workers = Cr3Workers.count(maxWorkers, Pixels.maxStripes(columns, rows));
-            if (fullFrame()) return correct(crop, true, workers, 16, frame);
+            if (fullFrame()) return correct(crop, srgb, workers, 16, frame);
             var raster = crop.getRaster().createCompatibleWritableRaster(columns, rows);
             var result = new BufferedImage(crop.getColorModel(), raster, false, null);
             short[][] output = Pixels.denseRgb16Bands(result);
@@ -253,8 +253,9 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                         int y = region.y + j * yStep;
                         for (int i = 0; i < columns; i++) {
                             int x = region.x + i * xStep;
-                            double v = frame.interpolate(x, y, channel, read, InverseSrgb.USHORT);
-                            out[j * columns + i] = Srgb16Encoder.encode(v / 65535);
+                            double v = frame.interpolate(x, y, channel, read, srgb ? InverseSrgb.USHORT : null);
+                            out[j * columns + i] = srgb ? Srgb16Encoder.encode(v / 65535)
+                                    : (short) Math.round(Math.clamp(v, 0, 65535));
                         }
                     }
                 });
@@ -300,107 +301,16 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         }
     }
 
-    double distortionScale(double r) {
-        r *= radiusScale;
-        return ((a * r + b) * r + c) * r + (1 - a - b - c);
+    private OpticalModel model() {
+        return new OpticalModel(a, b, c, redScale, blueScale, k1, k2, k3, radiusScale);
     }
 
-    double attenuation(double rSquared) {
-        return 1 + rSquared * (k1 + rSquared * (k2 + rSquared * k3));
-    }
+    double distortionScale(double r) { return model().distortionScale(r); }
+    double attenuation(double rSquared) { return model().attenuation(rSquared); }
 
-    private final class Frame {
-        private static final int INTERVALS = 16384;
-        final int width, height;
-        final double cx, cy, diagonal, shortRadius;
-        final double[] xSquare, ySquare;
-        final double[] geometry = new double[INTERVALS + 2], gain = new double[INTERVALS + 2];
-        final double validSourceRadius, validTargetRadius;
-
+    private final class Frame extends OpticalModel.Grid {
         Frame(int width, int height, double shadingStrength) {
-            this.width = width;
-            this.height = height;
-            cx = (width - 1) * 0.5;
-            cy = (height - 1) * 0.5;
-            diagonal = Math.hypot(cx, cy);
-            shortRadius = Math.min(cx, cy);
-            xSquare = axis(width, cx, diagonal);
-            ySquare = axis(height, cy, diagonal);
-            // A polynomial calibrated for the visible image circle may cross zero before
-            // reaching the extreme RAW corner. Use its continuous center branch only.
-            int lastPositive = 0, lastIncreasing = 0;
-            double previousRadius = -1;
-            for (int i = 0; i <= INTERVALS; i++) {
-                double t = (double) i / INTERVALS;
-                double illumination = attenuation(t);
-                if (illumination > 0 && i <= lastPositive + 1) {
-                    gain[i] = 1 + shadingStrength * (1 / illumination - 1);
-                    lastPositive = i;
-                }
-                double r = Math.sqrt(t) * diagonal / shortRadius;
-                double sourceRadius = r * distortionScale(r);
-                if (sourceRadius > previousRadius && i <= lastIncreasing + 1) {
-                    lastIncreasing = i;
-                }
-                previousRadius = sourceRadius;
-            }
-            validSourceRadius = diagonal * Math.sqrt((double) lastPositive / INTERVALS);
-            validTargetRadius = diagonal * Math.sqrt((double) lastIncreasing / INTERVALS);
-            double crop = cropScale();
-            for (int i = 0; i <= INTERVALS; i++) {
-                double r = crop * diagonal / shortRadius * Math.sqrt((double) i / INTERVALS);
-                geometry[i] = crop * distortionScale(r);
-            }
-            gain[INTERVALS + 1] = gain[INTERVALS];
-            geometry[INTERVALS + 1] = geometry[INTERVALS];
-        }
-
-        private double[] axis(int size, double center, double halfDiagonal) {
-            double[] values = new double[size];
-            for (int i = 0; i < size; i++) {
-                double radius = (i - center) / halfDiagonal;
-                values[i] = radius * radius * INTERVALS;
-            }
-            return values;
-        }
-
-        private double cropScale() {
-            // The center slope of the backward PTLens map is d = 1-a-b-c. When d > 1,
-            // an output pixel at native scale spans more than one source pixel near the
-            // center and shrinks the subject. Preserve that detail, then check the borders.
-            double upper = Math.min(1, 1 / distortionScale(0));
-            if (upper <= 0) throw new IllegalArgumentException("Lens calibration folds at its center");
-            if (fits(upper)) return upper;
-            double low = 0, high = upper;
-            for (int i = 0; i < 32; i++) {
-                double mid = (low + high) * 0.5;
-                if (fits(mid)) low = mid;
-                else high = mid;
-            }
-            if (low == 0) throw new IllegalArgumentException("Lens calibration has no valid image field");
-            return low;
-        }
-
-        private boolean fits(double crop) {
-            if (crop * diagonal > validTargetRadius) return false;
-            // On the monotone radial branch the extrema of each coordinate lie on
-            // the perimeter. Axis symmetry reduces the check to two half edges.
-            double outerBand = Math.max(1, Math.max(redScale, blueScale));
-            for (int x = width / 2; x < width; x++) {
-                if (!fitsPoint(x - cx, cy, crop, outerBand)) return false;
-            }
-            for (int y = height / 2; y < height; y++) {
-                if (!fitsPoint(cx, y - cy, crop, outerBand)) return false;
-            }
-            return true;
-        }
-
-        private boolean fitsPoint(double dx, double dy, double crop, double outerBand) {
-            double r = Math.hypot(dx, dy) * crop / shortRadius;
-            double scale = crop * distortionScale(r) * outerBand;
-            double x = dx * scale, y = dy * scale;
-            return scale > 0 && x <= cx && y <= cy && (validSourceRadius == diagonal
-                    || Math.hypot(Math.ceil(cx + x) - cx, Math.ceil(cy + y) - cy) <= validSourceRadius);
+            OpticalCorrection.this.model().super(width, height, shadingStrength);
         }
 
         // A 28-pixel output block leaves room for both bilinear taps and a
