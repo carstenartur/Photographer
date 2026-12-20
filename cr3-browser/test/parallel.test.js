@@ -38,3 +38,34 @@ test('partition parity, error recovery, concurrent callers and transferable resu
   const natural = await decodeCR3(file,options);
   assert.equal(hash(natural.data),hash(developRaw(raw,options).data));
 });
+
+test('lossless planes reject bad prefixes, short tails, invalid quotients and out-of-range samples', () => {
+  const memory = new WebAssembly.Memory({initial:2,maximum:16384,shared:true});
+  const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
+  const {lossless} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const bytes = new Uint8Array(memory.buffer,65536,24);
+  const output = new Uint16Array(memory.buffer,65600,16);
+  const read = (size,width=1,rows=1) => lossless(65536,size,65600,width,rows,16);
+  assert.throws(() => read(8),WebAssembly.RuntimeError);
+  bytes[5] = 0x20;
+  read(8);
+  assert.equal(output[0],8192);
+  assert.throws(() => read(7),WebAssembly.RuntimeError);
+  bytes[8] = 0x80;
+  assert.throws(() => read(8,2),WebAssembly.RuntimeError);
+  read(9,2);
+  assert.equal(output[2],8192);
+  bytes[8] = 0;
+  assert.throws(() => read(16,2),WebAssembly.RuntimeError);
+  // Escape at quotient 41, followed by a 21-bit residual.
+  bytes[13] = 0x40;
+  read(16,2);
+  bytes[13] |= 0x20;
+  assert.throws(() => read(16,2),WebAssembly.RuntimeError);
+  // Row of four equal samples, followed by a run to the right edge.
+  bytes.fill(0,8);
+  bytes[8] = 0b10010111;
+  bytes[9] = 0b11000000;
+  read(10,4,2);
+  for (let i=0; i<16; i+=2) assert.equal(output[i],8192);
+});

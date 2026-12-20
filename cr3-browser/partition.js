@@ -3,7 +3,7 @@ import {execute} from './engine.js';
 const port = typeof self === 'undefined' ? (await import('node:worker_threads')).parentPort : self;
 
 async function executeTask({input, memory, part, parts, module, task, args}) {
-  if (task === 'metadata') return execute('metadata', input);
+  if (task === 'directory') return execute('directory', input);
   if (task === 'decode') {
     const output = new Int16Array(memory.buffer, args[0], args[1]);
     await execute('partition', input, {part, parts, output});
@@ -11,6 +11,9 @@ async function executeTask({input, memory, part, parts, module, task, args}) {
   }
   const kernel = new WebAssembly.Instance(module, {env:{memory}}).exports;
   switch (task) {
+    case 'lossless':
+      for (const plane of args) kernel.lossless(...plane);
+      return;
     case 'render': return kernel.render(...args);
     case 'correct': return kernel.correct(...args);
     case 'tone': return kernel.tone(...args);

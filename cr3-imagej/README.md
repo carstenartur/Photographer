@@ -40,7 +40,20 @@ int green = image.getStack().getProcessor(2).get(100, 200);
 
 ImageJ macros can call `run("CR3 Color Image...", "path=[/data/capture.cr3]");`.
 
-### Local Lensfun directory
+## Open a burst
+
+Choose **File › Import › CR3 Burst Sequence...** for a CR3 containing multiple
+RAW samples. Select a track and an inclusive sample range. The first index is
+zero and a last index of `-1` includes the final sample. Choose native 16-bit
+sensor data for any supported track. Developed RGB16 requires the primary
+track and compatible frames. The virtual stack keeps only the last requested
+frame in memory. Keep the original file in place while the stack is open.
+
+The three CR3 commands operate on Canon files. For DNG use the
+[Java ImageIO reader](../docs/cr3/imageio.md#write-and-read-a-bayer-dng)
+or the [browser package](../cr3-browser/README.md#dng).
+
+## Local Lensfun directory
 
 For both **CR3 Color Image** and developed **CR3 Burst Sequence**, set the JVM option `-Dphotographer.cr3.lensfun=/data/lensfun` before starting Fiji. Omit it for packaged defaults. The plugin loads one [local XML snapshot](../docs/cr3/camera-rendering.md#local-lensfun-xml) per invocation and writes catalog warnings to the ImageJ log. To choose a directory for just one import in the script editor, use Groovy.
 

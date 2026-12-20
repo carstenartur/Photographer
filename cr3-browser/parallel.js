@@ -42,8 +42,8 @@ export function parallel(operation, file, options) {
   const run = queue.then(async () => {
     clearTimeout(idle);
     try {
-      const module = operation === 'rgb' ? await (kernel ??= loadKernel()) : null;
-      if (!module && operation === 'rgb') return null;
+      const module = await (kernel ??= loadKernel());
+      if (!module) return null;
       const WorkerClass = globalThis.Worker ?? (await import('node:worker_threads')).Worker;
       while (pool.length < options.workers)
         pool.push(new WorkerClass(new URL('./partition.js', import.meta.url), {type:'module'}));
@@ -64,21 +64,33 @@ export function parallel(operation, file, options) {
 async function processFrame(operation, file, options, module) {
   const parts = options.workers;
   for (const worker of pool) worker.ref?.();
-  const input = new SharedArrayBuffer(file.byteLength);
-  new Uint8Array(input).set(new Uint8Array(file));
-  const meta = await send(0,{task:'metadata',input});
-  const size = meta.width*meta.height;
-  const src = 65536; // reserve the module's static page
+  const fileStart = 65536; // reserve the module's static page
   const pages = bytes => Math.ceil(bytes/65536);
   const memory = scratch ??= new WebAssembly.Memory({shared:true,initial:1,maximum:16384});
   function ensure(bytes) {
     const extra = pages(bytes)-memory.buffer.byteLength/65536;
     if (extra > 0) memory.grow(extra);
   }
+  const src = fileStart + Math.ceil(file.byteLength/8)*8;
+  ensure(src);
+  const input = new Int8Array(memory.buffer,fileStart,file.byteLength);
+  input.set(new Int8Array(file));
+  const {metadata:meta,planes} = await send(0,{task:'directory',input});
+  const size = meta.width*meta.height;
   ensure(src+2*size);
   const raw = {...meta,data:new Uint16Array(memory.buffer,src,size)};
   const each = create => Promise.all(Array.from({length:parts},(_,i) => send(i,create(i))));
-  await each(part => ({task:'decode',input,memory,part,parts,args:[src,size]}));
+  if (planes) {
+    const jobs = Array.from({length:parts}, () => []);
+    for (let i=0; i<planes.length; i+=5) {
+      const [offset,length,x,y,columns] = planes.subarray(i,i+5);
+      jobs[(i/5)%parts].push([fileStart+offset,length,src+2*(y*meta.width+x),
+        columns,meta.height/2,4*meta.width]);
+    }
+    await each(part => ({task:'lossless',memory,module,args:jobs[part]}));
+  } else {
+    await each(part => ({task:'decode',input,memory,part,parts,args:[src,size]}));
+  }
   if (operation === 'raw') return {...meta,data:raw.data.slice()};
 
   const {w,h,left,top,m,black,redSite} = sensorRows(raw,options);
@@ -87,7 +99,7 @@ async function processFrame(operation, file, options, module) {
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // Reuse the Bayer space for channel caches after the row barrier.
   const cacheBytes = corrected ? 4*optics.capacity : 0;
-  let cursor = src + Math.max(2*size,Math.min(parts,3)*cacheBytes);
+  let cursor = Math.max(src+2*size,fileStart+Math.min(parts,3)*cacheBytes);
   const tables = [];
   function reserve(array) {
     cursor = Math.ceil(cursor/8)*8;
@@ -110,7 +122,7 @@ async function processFrame(operation, file, options, module) {
     await Promise.all(chroma.slice(0,parts).map(async (_,band) => {
       for (let c=band; c<3; c+=parts)
         await send(band,{task:'correct',module,memory,args:[
-          dst+2*c,w,h,chroma[c],src+band*cacheBytes,...maps,Math.min(h,optics.future)]});
+          dst+2*c,w,h,chroma[c],fileStart+band*cacheBytes,...maps,Math.min(h,optics.future)]});
     }));
   }
   if (toned) await each(i => ({task:'tone',module,memory,args:[

@@ -262,7 +262,13 @@ and append `--npm` to the Python command with Node 24 on PATH. It adds the stage
 package with one worker and the largest supported pool within the worker budget
 (two or four). The workflow uses two rounds, two warmups and three timed reads
 per process for this panel. Node reads the file again inside each timed interval.
-Its process RSS includes worker heaps and shared storage. A zero-warmup first
+Its process RSS includes worker heaps and shared storage. Pass
+`--npm-control control/cr3-browser/bench/import.mjs` to include a second
+checkout packaged with the same Maven command and worker count. The workflow
+does this when the control has the probe. For each process, RSS is the largest
+reported high-water mark across all trials. The summary takes the median of
+those peaks across rounds. Time savings use LibRaw as the reference. RSS savings
+use the respective prior Java or npm build. A negative value means an increase. A zero-warmup first
 read includes lazy Wasm initialization and worker startup.
 
 Use `--isolated` separately to study single-image memory demand. This uses Serial GC

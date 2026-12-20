@@ -67,13 +67,15 @@ Browsers need cross-origin isolation for shared memory, for example
 Without shared memory, or without SIMD for RGB, the normal path runs.
 Node 24 uses worker threads. Keep parallel.js, partition.js and dist/render.wasm
 alongside the other package assets. Parallel calls share a queue, workers and
-scratch memory until five seconds of inactivity. Each worker loads its own
-TeaVM runtime. Startup and peak memory can outweigh throughput gains.
+scratch memory until five seconds of inactivity. For native lossless CRX V1, one TeaVM instance validates the directory.
+Workers read the checked plane extents directly from shared memory, decode
+adaptive Rice symbols and runs, and write to disjoint Bayer sites.
+C-RAW keeps one TeaVM decoder per worker. Startup and peak memory can outweigh throughput gains.
 Use strips for memory-constrained devices. Previews, strips and DNG keep
 their existing execution paths.
 
 Maven installs the locked AssemblyScript compiler under kernel/ at build
-time and compiles kernel/render.ts alongside the TeaVM decoder. No compiler
+time and compiles kernel/render.ts and kernel/plane.ts alongside the TeaVM decoder. No compiler
 is shipped. Run `python3 test/parallel.py` after packaging with Playwright
 and Chromium available to compare full RGB16 in an isolated browser.
 The CR3 full import comparison workflow calls compare_imports.py with
@@ -273,7 +275,7 @@ Use `mvn clean verify` in this directory for a browser-only build. To open
 `python3 -m http.server 8080 --bind 127.0.0.1` here after compilation.
 
 The browser profile compares the staged package against the current Java JARs.
-For 13 CR3 files it checks SHA-256 over every little-endian Bayer sample and the
+For 13 CR3 files it checks both single and parallel Bayer SHA-256 hashes and the
 embedded JPEG, plus dimensions, ISO, orientation and camera model. The checked-in
 hashes also catch regressions shared by both implementations. Generated DNGs cover
 packed samples, both byte orders, SubIFDs, tiles, LinearRaw and seven SOF3 predictors.

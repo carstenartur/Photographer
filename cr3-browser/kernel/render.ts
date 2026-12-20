@@ -1,3 +1,4 @@
+export {lossless} from "./plane";
 // Memory is allocated by the coordinator. All addresses are byte offsets.
 // No managed allocations or writes to the module's static storage.
 @inline
@@ -12,27 +13,33 @@ function avg(a: v128, b: v128): v128 {
 
 @inline
 function pixels(p: i32): v128 {
-  return pair(load<u16>(p), load<u16>(p+2));
+  return f64x2.convert_low_i32x4_u(i32x4.extend_low_i16x8_u(v128.load32_zero(p)));
 }
 
 @inline
 function horizontal(p: i32, left: i32, right: i32): v128 {
+  if (left == -2 && right == 4) {
+    let v = i32x4.extend_low_i16x8_u(v128.load64_zero(p-2));
+    let sum = i32x4.add(v,i32x4.shuffle(v,v,2,3,0,1));
+    return f64x2.mul(f64x2.convert_low_i32x4_u(sum),f64x2.splat(0.5));
+  }
   return pair((<f64>load<u16>(p+left)+load<u16>(p+2))*0.5,
               (<f64>load<u16>(p)+load<u16>(p+right))*0.5);
 }
 
 @inline
 function subtract(value: v128, black: f64): v128 {
-  return f64x2.max(f64x2.splat(0), f64x2.sub(value, f64x2.splat(black)));
+  return f64x2.pmax(f64x2.splat(0), f64x2.sub(value, f64x2.splat(black)));
 }
 
 @inline
 function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
   let v = f64x2.add(f64x2.add(f64x2.mul(r, f64x2.splat(load<f64>(m))),
     f64x2.mul(g, f64x2.splat(load<f64>(m+8)))), f64x2.mul(b, f64x2.splat(load<f64>(m+16))));
-  v = f64x2.min(f64x2.splat(65535), f64x2.add(v, f64x2.splat(0.5)));
-  store<u16>(p, <u16><u32>f64x2.extract_lane(v, 0));
-  store<u16>(p+6, <u16><u32>f64x2.extract_lane(v, 1));
+  let codes = i32x4.trunc_sat_f64x2_u_zero(f64x2.add(v, f64x2.splat(0.5)));
+  codes = i32x4.min_u(codes,i32x4.splat(65535));
+  store<u16>(p, <u16>i32x4.extract_lane(codes, 0));
+  store<u16>(p+6, <u16>i32x4.extract_lane(codes, 1));
 }
 
 // Red site is relative to the cropped origin. Reflect at the active edges.
