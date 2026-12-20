@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {decodeStrips, developRaw} from '../index.js';
+import {decodeSequence, decodeStrips, developRaw} from '../index.js';
 import {developStrips} from '../develop.js';
 
 // Reassemble only in tests to compare every output byte with alpha.4.
@@ -78,4 +78,22 @@ test('canvas writer matches sRGB rounding and limits the final dirty rectangle',
   draw({width:1024,height:1,imageHeight:65,y:64,data:data.subarray(0,3072)});
   assert.equal(writes[0][0],writes[1][0]);
   assert.deepEqual(writes[1].slice(1),[64,1]);
+});
+
+test('sequence delivers full frames in order and bounds speculative reads', async () => {
+  const blob = new Blob([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
+  const rows = [0,0];
+  let height;
+  await decodeSequence([blob,blob], async (frame, strip) => {
+    if (frame === 1) assert.equal(rows[0], height);
+    height = strip.imageHeight;
+    rows[frame] += strip.height;
+  }, {optics:false});
+  assert.deepEqual(rows,[height,height]);
+  let reads = 0;
+  function* inputs() {
+    while (reads < 5) { reads++; yield blob; }
+  }
+  await assert.rejects(decodeSequence(inputs(), () => { throw Error('stop'); }), /stop/);
+  assert.equal(reads,2);
 });

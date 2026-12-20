@@ -58,7 +58,9 @@ For a sequence of full-size CR3 imports on a desktop, try
 `await decodeCR3(file, {workers: 4})` or `await decodeRaw(file, {workers: 2})`.
 The default is 1. Two workers split alternating rows, four split the Bayer
 phases of every tile. RGB development uses Wasm SIMD for pixel pairs,
-a rolling lens cache per channel and separate tone mapping by row range.
+a rolling lens cache per channel and two mirrored strips of 192 rows plus
+lens lookahead. Without lens correction the tone curve runs as each row
+finishes. With correction it runs on the remapped strips.
 The result owns a transferable ArrayBuffer. The input stays usable.
 
 Browsers need cross-origin isolation for shared memory, for example
@@ -73,6 +75,24 @@ adaptive Rice symbols and runs, and write to disjoint Bayer sites.
 C-RAW keeps one TeaVM decoder per worker. Startup and peak memory can outweigh throughput gains.
 Use strips for memory-constrained devices. Previews, strips and DNG keep
 their existing execution paths.
+
+For a burst, overlap decoding the next CR3 file with developing the current
+one. The sequence accepts a synchronous iterable of Blobs or ArrayBuffers.
+Frame indices start at zero and callbacks run in order, one at a time.
+
+```js
+import {decodeSequence} from '@carstenhammer/cr3-decoder';
+
+await decodeSequence(files, async (frame, strip) => {
+  await writeRows(frame, strip.y, strip.width, strip.data);
+}, {look: 'natural'});
+```
+
+The callback borrows the RGB16 data until it settles. A rejected callback
+or an AbortSignal stops delivery. Allow for two Bayer mosaics and worker
+scratch. Use decodeStrips for the lowest memory footprint. Browsers run the
+two stages in separate workers. Node uses two decode workers when shared
+memory and SIMD are available and develops strips on the calling thread.
 
 Maven installs the locked AssemblyScript compiler under kernel/ at build
 time and compiles kernel/render.ts and kernel/plane.ts alongside the TeaVM decoder. No compiler

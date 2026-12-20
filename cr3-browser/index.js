@@ -22,6 +22,10 @@ async function run(operation, input, options, consume, signal) {
   // rows and the output canvas. Transfer only the Bayer mosaic.
   const raw = operation === 'strips' || operation === 'dngStrips'
     ? await run(operation==='strips'?'raw':'dngRaw', input, undefined, undefined, signal) : null;
+  return workerRun(operation, input, options, consume, signal, raw);
+}
+
+async function workerRun(operation, input, options, consume, signal, raw) {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   let cancel;
@@ -64,9 +68,9 @@ export const decodeDNGStrips = (file, onStrip, options) =>
   strips('dngStrips',file,onStrip,{look:'natural',...options});
 export const decodeStrips = (file, onStrip, options) => strips('strips',file,onStrip,options);
 
-async function strips(operation, file, onStrip, {signal, ...options} = {}) {
+async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) {
   if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
-  return run(operation, file, options, async ({pair, y, count, lower, width, height}) => {
+  const consume = async ({pair, y, count, lower, width, height}) => {
     const split = count*width*3;
     signal?.throwIfAborted();
     await onStrip({width, height:count, y, imageHeight:height, data:pair.subarray(0, split)});
@@ -75,5 +79,43 @@ async function strips(operation, file, onStrip, {signal, ...options} = {}) {
       data:pair.subarray(split, split+lower*width*3)});
     signal?.throwIfAborted();
     return pair;
-  }, signal);
+  };
+  if (raw && typeof Worker === 'undefined')
+    return (await import('./develop.js')).developStrips(raw,consume,options);
+  return raw ? workerRun(operation,file,options,consume,signal,raw)
+    : run(operation,file,options,consume,signal);
+}
+
+// A single speculative read bounds the queue even when a consumer stalls.
+export async function decodeSequence(files, onStrip, {signal, ...options} = {}) {
+  if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const active = signal ? AbortSignal.any([signal,stop.signal]) : stop.signal;
+  const inputs = files[Symbol.iterator]();
+  function read() {
+    active.throwIfAborted();
+    const item = inputs.next();
+    if (item.done) return null;
+    // In browsers the regular raw worker runs independently of the strip worker.
+    const pool = typeof Worker === 'undefined' ? {workers:2} : undefined;
+    const pending = run('raw',item.value,pool,undefined,active);
+    pending.catch(() => {}); // observed below even if the current consumer fails
+    return pending;
+  }
+  let pending;
+  try {
+    pending = read();
+    for (let frame=0; pending; frame++) {
+      const raw = await pending;
+      pending = read();
+      await strips('strips',null,strip => onStrip(frame,strip),{...options,signal:active},raw);
+    }
+  } finally {
+    stop.abort();
+    if (pending) {
+      inputs.return?.();
+      await pending.catch(() => {});
+    }
+  }
 }

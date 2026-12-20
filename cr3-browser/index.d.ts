@@ -70,6 +70,10 @@ export interface RGB16Strip {
 export function decodeStrips(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & { signal?: AbortSignal }): Promise<Omit<RGB16, 'data'>>;
+/** Decode one capture ahead while developing the current frame. Holds up to two mosaics. */
+export function decodeSequence(files: Iterable<ArrayBuffer | Blob>,
+  onStrip: (frame: number, strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & { signal?: AbortSignal }): Promise<void>;
 export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;
 
 export interface DNGMetadata {

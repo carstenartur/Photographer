@@ -599,6 +599,16 @@ public final class Cr3Decoder implements AutoCloseable {
         var options = settings.copy().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN);
         if (rows < 1 || rows > 1024) throw new IllegalArgumentException("Expected 1..1024 rows");
         java.util.Objects.requireNonNull(consumer);
+        prepareStrips(options).render(rows, consumer);
+    }
+
+    @FunctionalInterface
+    private interface PreparedStrips {
+        void render(int rows, StripConsumer consumer) throws IOException;
+    }
+
+    // Snapshot everything needed by the renderer before releasing the file.
+    private PreparedStrips prepareStrips(Cr3DecodeOptions options) throws IOException, Cr3Exception {
         var track = rawTrack();
         Rectangle area = processedArea(options, track);
         int orientation = orientation();
@@ -609,19 +619,79 @@ public final class Cr3Decoder implements AutoCloseable {
         var calibration = lens == null || bounds.width < 2 || bounds.height < 2 ? null
                 : lens.correction().select16(bounds.width, bounds.height, new Rectangle(bounds.width, bounds.height),
                         1, 1, options.lensShadingStrength());
-        for (int y = 0; y < bounds.height; y += rows) {
-            if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
-            var window = new Rectangle(0, y, bounds.width, Math.min(rows, bounds.height - y));
-            var grid = calibration == null ? null : calibration.strip(y, window.height);
-            var source = grid == null ? window : grid.sourceBounds();
-            var region = ExifOrientationTransformer.sourceRegion(source, area.width, area.height, orientation);
-            var image = BayerDemosaicer.develop16(raw.compactSamples(), area.width, area.height, pattern,
-                    raw.blackLevel(), area.x, area.y, raw.whiteBalance(), raw.whiteLevel(), raw.colorMatrix(),
-                    region, orientation, options.applySrgbConversion(), options.maxWorkers());
-            if (grid != null) image = grid.render(image, options.maxWorkers());
-            finishLook(options, image);
-            consumer.accept(y, image);
+        String model = metadata == null ? null : metadata.cameraModel();
+        int style = metadata == null ? -1 : metadata.pictureStyle();
+        return (rows, consumer) -> {
+            for (int y = 0; y < bounds.height; y += rows) {
+                if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
+                var window = new Rectangle(0, y, bounds.width, Math.min(rows, bounds.height - y));
+                var grid = calibration == null ? null : calibration.strip(y, window.height);
+                var source = grid == null ? window : grid.sourceBounds();
+                var region = ExifOrientationTransformer.sourceRegion(source, area.width, area.height, orientation);
+                var image = BayerDemosaicer.develop16(raw.compactSamples(), area.width, area.height, pattern,
+                        raw.blackLevel(), area.x, area.y, raw.whiteBalance(), raw.whiteLevel(), raw.colorMatrix(),
+                        region, orientation, options.applySrgbConversion(), options.maxWorkers());
+                if (grid != null) image = grid.render(image, options.maxWorkers());
+                if (options.applyCameraTone() && options.applySrgbConversion()) {
+                    options.look().apply(image, model, style, options.maxWorkers());
+                }
+                consumer.accept(y, image);
+            }
+        };
+    }
+
+    /** Consume strips in input order. The frame index starts at zero. */
+    @FunctionalInterface
+    public interface SequenceConsumer {
+        void accept(int index, int firstRow, BufferedImage strip) throws IOException;
+    }
+
+    /**
+     * Overlap CRX decoding of the next capture with development of this one.
+     * Allows two compact mosaics. The consumer runs on the calling thread.
+     * Worker limits apply per stage. Use decodeRgb16Strips for a single mosaic.
+     */
+    public static void decodeRgb16Sequence(Iterable<Path> files, Cr3DecodeOptions settings, int rows,
+                                           SequenceConsumer consumer) throws IOException, Cr3Exception {
+        if (rows < 1 || rows > 1024) throw new IllegalArgumentException("Expected 1..1024 rows");
+        java.util.Objects.requireNonNull(consumer);
+        var options = settings.copy().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN);
+        var paths = files.iterator();
+        if (!paths.hasNext()) return;
+        try (var executor = java.util.concurrent.Executors.newSingleThreadExecutor()) {
+            var next = submitFrame(executor, paths.next(), options);
+            try {
+                for (int index = 0; ; index++) {
+                    var current = next.get();
+                    next = paths.hasNext() ? submitFrame(executor, paths.next(), options) : null;
+                    int frame = index;
+                    current.render(rows, (first, image) -> consumer.accept(frame, first, image));
+                    if (next == null) return;
+                }
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                throw new java.io.InterruptedIOException("CR3 sequence interrupted");
+            } catch (java.util.concurrent.ExecutionException failure) {
+                Throwable cause = failure.getCause();
+                if (cause instanceof IOException io) throw io;
+                if (cause instanceof Cr3Exception cr3) throw cr3;
+                if (cause instanceof RuntimeException runtime) throw runtime;
+                if (cause instanceof Error error) throw error;
+                throw new IOException(cause);
+            } finally {
+                if (next != null) next.cancel(true);
+            }
         }
+    }
+
+    private static java.util.concurrent.Future<PreparedStrips> submitFrame(
+            java.util.concurrent.ExecutorService executor, Path path, Cr3DecodeOptions options) {
+        return executor.submit(() -> {
+            try (var decoder = new Cr3Decoder()) {
+                decoder.setInput(path);
+                return decoder.prepareStrips(options.copy());
+            }
+        });
     }
 
     /** Fast RGB16 preview from one Bayer cell per step. Uses the capture's mean pedestal. */

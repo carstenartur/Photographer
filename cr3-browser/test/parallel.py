@@ -29,13 +29,21 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Isolated) as server:
             page.goto(f'http://127.0.0.1:{server.server_port}/target/npm/demo.html')
             result = page.evaluate("""async () => {
                 if (!crossOriginIsolated) throw Error('Isolation unavailable');
-                const {decodeCR3} = await import('./index.js');
+                const {decodeCR3, decodeSequence} = await import('./index.js');
                 const file = await (await fetch('/sample.cr3')).blob();
                 const digest = async workers => {
                     const {data} = await decodeCR3(file, {workers});
                     const bytes = await crypto.subtle.digest('SHA-256', data);
                     return Array.from(new Uint8Array(bytes)).join(',');
                 };
+                const rows = [0, 0];
+                let height;
+                await decodeSequence([file, file], (frame, strip) => {
+                    if (frame && rows[0] !== height) throw Error('Out of order');
+                    rows[frame] += strip.height;
+                    height = strip.imageHeight;
+                }, {optics:false});
+                if (!height || rows.some(n => n !== height)) throw Error('Missing rows');
                 return [await digest(1), await digest(4)];
             }""")
             assert any(url.endswith('/partition.js') for url in requests)
