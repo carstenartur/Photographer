@@ -1,12 +1,37 @@
 import { correct, correctedPairs, tone } from './optics.js';
 
+// Display approximation fitted jointly on CC0 samples 4696, 5634 and 4654.
+// Rows sum to one so this transform preserves a balanced neutral axis.
+const displayMatrix = [1.77,-.97,.20, -.24,1.53,-.29, -.04,-.53,1.57];
+function hasDisplayProfile(m) {
+  return m.toneSupported && (m.cameraModel === 'Canon EOS R5' ||
+    m.cameraModel === 'Canon EOS R7' || m.cameraModel === 'Canon EOS-1D X Mark III');
+}
+let displayCurve, naturalCurve;
+function applyLook(data, metadata, {look = 'camera'}) {
+  let lut;
+  if (look === 'natural') {
+    naturalCurve ??= Uint16Array.from({length:65536}, (_,i) => Math.round(i*2/(1+i/65535)));
+    lut = naturalCurve;
+  } else if (hasDisplayProfile(metadata)) {
+    displayCurve ??= Uint16Array.from({length:65536}, (_,i) => {
+      const x = i/65535;
+      return Math.round(65535*(.1*x+.9/(1+Math.exp(-2.215)*((1-x)/x)**1.508)));
+    });
+    lut = displayCurve;
+  } else return tone(data);
+  for (let i=0; i<data.length; ++i) data[i] = lut[data[i]];
+}
+
 const patterns = ['RGGB', 'GRBG', 'GBRG', 'BGGR'];
 const clip = x => Math.max(0, Math.min(65535, x + 0.5));
 
 // Bilinear interpolation in sensor space. Reflect the outermost neighbors so
 // the CFA phase is preserved even at corners. Output is linear RGB, interleaved.
 function calibration(raw, { exposure = 0, black = raw.black, white = raw.white,
-  gains = raw.gains, matrix = raw.matrix } = {}) {
+  gains = raw.gains, look = 'camera', cameraTone = true,
+  matrix = look === 'camera' && cameraTone && hasDisplayProfile(raw) ? displayMatrix : raw.matrix } = {}) {
+  if (!['camera','natural','linear'].includes(look)) throw RangeError('Invalid look');
   const { data, ...metadata } = raw;
   const { width: w, height: h, pattern } = metadata;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 2 || h < 2 ||
@@ -29,14 +54,15 @@ function settings(w, h, metadata, options) {
     if (metadata.profile.length !== 9 || !metadata.profile.every(Number.isFinite))
       throw RangeError('Invalid optical profile');
   }
-  const toned = Boolean(cameraTone && metadata.toneSupported);
+  const toned = Boolean(cameraTone && options.look !== 'linear' &&
+    (options.look === 'natural' || metadata.toneSupported));
   return {corrected, toned, shading};
 }
 
 function finish(rgb, w, h, metadata, options) {
   const {corrected, toned, shading} = settings(w, h, metadata, options);
   if (corrected) correct(rgb, w, h, metadata.profile, shading);
-  if (toned) tone(rgb);
+  if (toned) applyLook(rgb, metadata, options);
   return { width: w, height: h, data: rgb, bitDepth: 16, metadata, corrected, toned };
 }
 
@@ -129,7 +155,7 @@ export async function developStrips(raw, consume, options = {}) {
         if (top !== bottom) demosaic(h-1-y-dy, pair, bottom);
       }
     }
-    if (toned) tone(pair.subarray(0,length));
+    if (toned) applyLook(pair.subarray(0,length), metadata, options);
     // The worker gets its transferred buffer back from the consumer.
     pair = await consume({pair, y, count, lower, width:w, height:h});
   }

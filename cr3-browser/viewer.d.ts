@@ -1,5 +1,5 @@
 export class CR3Image extends HTMLElement {
-  develop(full?: boolean): Promise<void>;
+  develop(full?: boolean, look?: 'camera' | 'natural' | 'linear'): Promise<void>;
 }
 export interface CR3Stage {
   stage: 'thumbnail' | 'preview' | 'raw' | 'full';

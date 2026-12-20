@@ -35,6 +35,7 @@ export interface Development {
   /** Use the active area. Setting false disables calibrated optics. */
   crop?: boolean;
   optics?: boolean;
+  look?: 'camera' | 'natural' | 'linear';
   cameraTone?: boolean;
   /** Vignetting correction strength from 0 to 1. */
   shading?: number;

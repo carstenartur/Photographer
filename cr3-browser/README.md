@@ -168,6 +168,20 @@ done
 awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ".cr3"}' photos/SOURCES.txt | sha256sum --check
 ```
 
+## RAW rendering
+
+Choose `look: 'camera'` (default), `'natural'` or `'linear'` with decodePreview,
+decodeCR3, decodeStrips or developRaw. The gallery applies the selection to
+both preview and full resolution. The canvas always applies sRGB encoding.
+Use the RGB16 arrays for linear work. Setting cameraTone to false also bypasses
+display transforms. Natural uses a mild shoulder without a camera style.
+
+Camera Look approximates the embedded JPEG. For the three supported EOS gallery
+styles the display matrix and curve were fitted together on samples 4696,
+5634 and 4654 using downsampled RGB pairs, a robust loss and neutral row sums.
+This small set does not establish accuracy on unseen scenes. Other supported
+styles retain the peak curve. Unsupported styles retain linear RGB.
+
 ## Development and scope
 
 Alpha 6 reads as-shot white balance and sensor levels from Canon ColorData
@@ -185,7 +199,7 @@ By default, the developer crops to the active sensor area and uses the Java
 LensProfiles calibration and crop solver for the G5 X Mark II and the EOS R
 with RF 24–105 mm F4 L or RF 85 mm F2 Macro. The renderer corrects radial
 distortion, lateral chromatic aberration and vignetting with a bounded row
-cache. The CameraToneCurve peak mapping runs in linear light for supported
+cache. The fallback CameraToneCurve peak mapping runs in linear light for supported
 camera and Picture Style combinations. renderPreview applies the sRGB transfer.
 The corrected and toned flags report which steps ran. The source orientation
 is reported but not applied. Desktop output can differ due to black level,
