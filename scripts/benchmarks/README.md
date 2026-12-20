@@ -238,3 +238,29 @@ and collect each child's own peak RSS. `/dev/null` removes persistent output I/O
 but keeps serialization, buffering and write calls. Keep this table separate
 from warmed API imports. Hash complete PGM sample payloads in a separate run:
 valid header formatting can differ while every sensor value agrees.
+
+## Compare the Java default with LibRaw
+
+Build the benchmark JAR as above on both revisions and compile the LibRaw client.
+Run the three readers consecutively on the same Linux machine using JDK 25.
+
+```bash
+python3 scripts/benchmarks/compare_imports.py \
+  /path/to/control/benchmarks.jar canon-cr3-benchmark/target/benchmarks.jar target/libraw-bench
+```
+
+The **CR3 full import comparison** workflow also runs this panel against a selectable
+baseline. Use the same probe version on both revisions. The default experiment rotates
+process order across three rounds, with four warmups and five measured reads per
+process. Each read opens the file and produces a new image. Reader and JIT startup
+are excluded. For first-read timings pass `--warmup 0 --iterations 1`. Set `--workers`
+to change the common CPU budget. The output reports medians of process medians,
+process CPU time, and peak RSS. The raw records are in `target/imports.jsonl`.
+
+The sensor comparison includes materializing a caller-owned mosaic. The default
+Java path uses ImageIO with normal camera and lens processing. LibRaw uses bilinear
+RGB16 with camera white balance, sRGB transfer, orientation and no automatic
+brightening. Bounds, color and optical corrections can differ. The script checks
+full sample fingerprints outside the timed interval across all three sensor outputs
+and between both Java RGB outputs. The run fails on mismatches. Timing differences
+are observations and depend on processor, available cores, VM and file.

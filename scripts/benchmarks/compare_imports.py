@@ -1,0 +1,73 @@
+"""Fresh-file Java vs LibRaw probes. Run on Linux from the repository root."""
+import argparse
+import json
+import os
+from pathlib import Path
+from statistics import median
+import subprocess
+
+PROBE = 'com.photographer.focusstack.cr3.benchmark.Cr3ImportProbe'
+SAMPLES = Path('canon-cr3-imageio/src/test/resources/samples')
+
+
+def run(command, options, env):
+    result = subprocess.run(command + options, env=env, check=True, stdout=subprocess.PIPE, text=True)
+    return [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('base', help='classpath of control reader with Cr3ImportProbe')
+    parser.add_argument('head', help='classpath of candidate reader with Cr3ImportProbe')
+    parser.add_argument('native', help='compiled libraw_bench')
+    parser.add_argument('--rounds', type=int, default=3)
+    parser.add_argument('--warmup', type=int, default=4)
+    parser.add_argument('--iterations', type=int, default=5)
+    parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--output', type=Path, default=Path('target/imports.jsonl'))
+    parser.add_argument('--samples', nargs='+', default=['sample', 'sample-iso-high', 'eosr-iso-low'])
+    args = parser.parse_args()
+    if min(args.workers, args.iterations, args.rounds) < 1 or args.warmup < 0:
+        parser.error('Invalid worker or trial count')
+    workers = min(args.workers, len(os.sched_getaffinity(0)))
+    env = dict(os.environ, OMP_NUM_THREADS=str(workers), OMP_THREAD_LIMIT=str(workers), OMP_DYNAMIC='FALSE')
+    java = ['java', '-Xms64m', '-Xmx1g', '-XX:ActiveProcessorCount=' + str(workers), '-cp']
+    engines = {'base': java + [args.base, PROBE], 'head': java + [args.head, PROBE],
+               'native': [args.native]}
+    args.output.parent.mkdir(exist_ok=True, parents=True)
+    subprocess.run([args.native, '--version'], check=True)
+    print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations}')
+    with args.output.open('w') as stream:
+        for name in args.samples:
+            for mode in ('sensor', 'default'):
+                options = ['--input', str(SAMPLES / (name + '.cr3')), '--warmup', str(args.warmup),
+                           '--iterations', str(args.iterations), '--checksum']
+                results = {engine: [] for engine in engines}
+                fingerprints = set()
+                for r in range(args.rounds):
+                    order = list(engines)
+                    for engine in order[r % 3:] + order[:r % 3]:
+                        native = engine == 'native'
+                        flags = ['--mode', mode]
+                        if native and mode == 'default':
+                            flags = ['--mode', 'rgb16', '--transfer', 'srgb', '--quality', '0']
+                        rows = run(engines[engine], options + flags, env)
+                        if len(rows) != args.iterations:
+                            raise ValueError(f'Unexpected record count for {engine}')
+                        for row in rows:
+                            print(json.dumps(dict(row, arm=engine, round=r)), file=stream, flush=True)
+                            if mode == 'sensor' or not native:
+                                fingerprints.add(tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64')))
+                        results[engine].append([median(row[k] for row in rows)
+                                                for k in ('total_ms', 'cpu_ms', 'maxrss_kb')])
+                if len(fingerprints) != 1:
+                    raise ValueError(f'Output changed: {name} {mode} {fingerprints}')
+                summary = {k: list(map(median, zip(*v))) for k, v in results.items()}
+                for engine, (ms, cpu, rss) in summary.items():
+                    print(f'{name} {mode} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
+                print('Head time reduction', *(f'{k} {1-summary["head"][0]/summary[k][0]:+.1%}'
+                                               for k in ('base', 'native')), flush=True)
+
+
+if __name__ == '__main__':
+    main()

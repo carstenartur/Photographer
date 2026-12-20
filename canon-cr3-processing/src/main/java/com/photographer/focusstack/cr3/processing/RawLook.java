@@ -1,5 +1,6 @@
 package com.photographer.focusstack.cr3.processing;
 
+import com.photographer.focusstack.cr3.raw.Cr3Workers;
 import java.awt.image.BufferedImage;
 
 /** Explicit display choices. DEFAULT preserves the original Java rendering. */
@@ -25,8 +26,20 @@ public enum RawLook {
         }
         var raster = image.getRaster();
         int max = raster.getSampleModel().getSampleSize(0) == 16 ? 65535 : 255;
-        int[] row = new int[image.getWidth() * 3];
         int[] lut = this == NATURAL ? Tables.NATURAL : Tables.CAMERA;
+        short[][] bands = Pixels.denseRgb16Bands(image);
+        if (bands != null) {
+            int stripes = Cr3Workers.count(workers, Pixels.maxStripes(image.getWidth(), image.getHeight()));
+            Cr3Workers.run(stripes, stripe -> {
+                int first = image.getWidth() * Pixels.stripeStart(stripe, image.getHeight(), stripes);
+                int end = image.getWidth() * Pixels.stripeStart(stripe + 1, image.getHeight(), stripes);
+                for (short[] band : bands) {
+                    for (int i = first; i < end; i++) band[i] = (short) lut[band[i] & 0xffff];
+                }
+            });
+            return;
+        }
+        int[] row = new int[image.getWidth() * 3];
         for (int y = 0; y < image.getHeight(); y++) {
             raster.getPixels(0, y, image.getWidth(), 1, row);
             for (int i = 0; i < row.length; i++) {
