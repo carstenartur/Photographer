@@ -12,6 +12,8 @@ dominated feature sets are removed before the cover search.
 The one-million-node search returned SEARCH_LIMIT with a checked cover
 of 44 features using 128, 0, 96, 254, 1, 2, 4, 8, 16, 32 and 255.
 Minimality is unproven. Both implementations also test the entire table
-and check that larger widths take the general path. The table is used
-for first rows, row endings and the bounded slow path. Direct leading-zero
-counting stays in the inner loop for complete buffered symbols.
+and check that larger widths take the general path. Java uses the table
+for the first row and final symbols. The Java inner loop keeps the direct
+Rice reader for refills. A table lookup at that site increased the sample
+JMH decode time from 172 to 198 ms. Wasm also uses the table on its
+bounded residual path. Complete buffered symbols use leading-zero counts.

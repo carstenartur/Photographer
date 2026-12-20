@@ -64,10 +64,6 @@ final class CrxEntropyState {
 
     // Prediction planes commonly encode a complete symbol in the bit reservoir.
     int readPredictionResidual() throws IOException {
-        return readPredictionResidual(k);
-    }
-
-    int readPredictionResidual(int k) throws IOException {
         bits.refillRiceWord();
         int entry = prefix(k, bits.bufferedWord());
         if (entry != 0 && bits.bufferedCount() >= 8) {
