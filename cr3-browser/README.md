@@ -10,6 +10,9 @@ decoder. No camera software, server or Java installation is needed at runtime.
 npm install @carstenhammer/cr3-decoder@alpha
 ```
 
+The three rendering modes and DNG API below are development features. To try
+them, build this checkout. The published alpha.6 includes CR3 colour fixes.
+
 For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.6`.
 
 For a static site, serve the contents of the installed package together,
@@ -283,3 +286,10 @@ lossy JPEG and JPEG XL are unsupported. The decoder rejects unknown encodings.
 The complete mosaics matched independent LibRaw output on raw.pixls.us
 samples 752, 827, 873, 882, 915, 1052, 2206 and 3496. This compares sensor
 values before colour processing.
+
+Three-channel chunky LinearRaw DNG is also accepted, including the SOF3 and
+LinearizationTable layout in iPhone 12 Pro sample 4264. Its three linearized
+channels matched LibRaw. This is basic ProRAW import, without Apple's gain
+maps, semantic masks or proprietary rendering. `decodeDNGRaw` returns interleaved
+camera RGB with pattern `RGB` for this layout. A LinearRaw input is limited
+to 32 MP. Full development may consume several hundred MiB on mobile devices.

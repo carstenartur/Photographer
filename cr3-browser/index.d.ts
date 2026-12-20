@@ -53,7 +53,7 @@ export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
 export function decodeRaw(file: ArrayBuffer | Blob): Promise<RawImage>;
 export function decodeCR3(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
-export function renderPreview(image: RGB16, maxEdge?: number): ImageData;
+export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,
   options?: Omit<Development, 'crop'> & { maxEdge?: number }): Promise<RGB16>;
 
@@ -79,6 +79,7 @@ export interface DNGMetadata {
   compression: number;
   orientation: number;
   bayer: boolean;
+  linear: boolean;
   version: string;
 }
 export function readDNGMetadata(file: ArrayBuffer | Blob): Promise<DNGMetadata>;
@@ -90,7 +91,11 @@ export function openDNG(src: string | URL, options?: {signal?: AbortSignal}): {
   preview(): Promise<Blob | null>;
   file(): Promise<Blob>;
 };
-export const decodeDNGRaw: typeof decodeRaw;
-export const decodeDNG: typeof decodeCR3;
-export const decodeDNGPreview: typeof decodePreview;
-export const decodeDNGStrips: typeof decodeStrips;
+export type DNGSensor = Omit<Metadata,'pattern'> & DNGMetadata & {pattern: Metadata['pattern'] | 'RGB'};
+export type DNGImage = Omit<RGB16,'metadata'> & {metadata:DNGSensor};
+export function decodeDNGRaw(file: ArrayBuffer | Blob): Promise<DNGSensor & {data:Uint16Array}>;
+export function decodeDNG(file: ArrayBuffer | Blob, options?: Development): Promise<DNGImage>;
+export function decodeDNGPreview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<DNGImage>;
+export function decodeDNGStrips(file: ArrayBuffer | Blob,
+  onStrip: (strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & {signal?:AbortSignal}): Promise<Omit<DNGImage,'data'>>;

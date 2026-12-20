@@ -32,19 +32,22 @@ export function lossless(bytes,width,height,write) {
         const tree=new Uint8Array(256);
         let last=0;
         let code=0;
-        const levels=[];
+        const limits=new Int32Array(16), offsets=new Int32Array(16);
+        const fast=new Uint16Array(256);
         for(let i=0;i<16;i++) {
           const count=counts[i];
           requireJPEG(code+count<=2**(i+1) && last+count<=256);
-          levels.push({limit:code+count,offset:last-code});
+          limits[i]=code+count;
+          offsets[i]=last-code;
           for(let k=0;k<count;k++) {
             const symbol=byte();
             requireJPEG(symbol<=16);
+            if(i<8) fast.fill(((i+1)<<8)|symbol,(code+k)<<(7-i),(code+k+1)<<(7-i));
             tree[last++]=symbol;
           }
           code=(code+count)*2;
         }
-        tables[id]={levels,symbols:tree};
+        tables[id]={limits,offsets,fast,symbols:tree};
       }
     } else if(marker===0xffda) {
       requireJPEG(byte()===components);
@@ -75,18 +78,32 @@ export function lossless(bytes,width,height,write) {
     left-=n;
     return bits>>>left & ((1<<n)-1);
   }
-  function delta(table) {
+  function category(table) {
+    // Look ahead only when the next byte is entropy, never beyond EOI.
+    if(left<8 && p<bytes.length && bytes[p]!==255) {
+      bits=bits<<8|bytes[p++];
+      left+=8;
+    }
+    if(left>=8) {
+      const match=table.fast[(bits>>>(left-8))&255];
+      if(match) {
+        left-=match>>>8;
+        return match&255;
+      }
+    }
     let code=0;
-    for(const {limit,offset} of table.levels) {
+    for(let i=0;i<16;i++) {
       code=code*2+take(1);
-      if(code>=limit) continue;
-      const n=table.symbols[code+offset];
-      if(n===0) return 0;
-      if(n===16) return -32768;
-      const d=take(n);
-      return d<2**(n-1)?d+1-(1<<n):d;
+      if(code<table.limits[i]) return table.symbols[code+table.offsets[i]];
     }
     throw Error('Invalid JPEG difference code');
+  }
+  function delta(table) {
+    const n=category(table);
+    if(n===0) return 0;
+    if(n===16) return -32768;
+    const d=take(n);
+    return d<(1<<(n-1))?d+1-(1<<n):d;
   }
   let last=new Uint16Array(width),row=new Uint16Array(width);
   const mid=1<<(precision-shift-1);

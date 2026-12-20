@@ -34,8 +34,8 @@ function calibration(raw, { exposure = 0, black = raw.black, white = raw.white,
   if (!['camera','natural','linear'].includes(look)) throw RangeError('Invalid look');
   const { data, ...metadata } = raw;
   const { width: w, height: h, pattern } = metadata;
-  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 2 || h < 2 ||
-      !(data instanceof Uint16Array) ||  !patterns.includes(pattern) ||
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 ||
+      !(data instanceof Uint16Array) ||  !(patterns.includes(pattern) || pattern==='RGB') ||
       !(white > black) || black < 0 || white > 65535 || Math.abs(exposure) > 16 ||
       gains.length !== 3 || matrix.length !== 9 ||
       ![black, white, exposure, ...gains, ...matrix].every(Number.isFinite)) {
@@ -89,9 +89,19 @@ function sensorRows(raw, options) {
   const { data, width: stride, height, pattern } = raw;
   const [left,top,w,h] = options.crop === false || !raw.activeArea
     ? [0,0,stride,height] : raw.activeArea;
-  if (data.length !== stride*height || ![left,top,w,h].every(Number.isInteger) ||
-      left < 0 || top < 0 || w < 2 || h < 2 || left+w > stride || top+h > height)
+  const linear = pattern==='RGB';
+  const min = linear ? 1 : 2;
+  if (data.length !== stride*height*(linear?3:1) || ![left,top,w,h].every(Number.isInteger) ||
+      left < 0 || top < 0 || w < min || h < min || left+w > stride || top+h > height)
     throw RangeError('Invalid sensor area');
+  if (linear) return {w,h,metadata,demosaic(y,rgb,j) {
+    for(let x=0,i=3*((y+top)*stride+left);x<w;x++,i+=3,j+=3) {
+      const r=Math.max(0,data[i]-black),g=Math.max(0,data[i+1]-black),b=Math.max(0,data[i+2]-black);
+      rgb[j]=clip(m[0]*r+m[1]*g+m[2]*b);
+      rgb[j+1]=clip(m[3]*r+m[4]*g+m[5]*b);
+      rgb[j+2]=clip(m[6]*r+m[7]*g+m[8]*b);
+    }
+  }};
   const redSite = pattern.indexOf('R');
   function demosaic(y, rgb, j) {
     const up = y === 0 ? stride : -stride;

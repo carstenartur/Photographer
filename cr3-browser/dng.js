@@ -59,15 +59,16 @@ async function directories(read) {
     queue.push(dir.getUint32(count*12,le));
   }
   check(pages[0]?.[50706]?.[0]===1,'Missing DNG version');
-  const raw=pages.find(d=>d[262]?.[0]===32803 && !(d[254]?.[0]&1));
+  const raw=pages.find(d=>[32803,34892].includes(d[262]?.[0]) && !(d[254]?.[0]&1));
   return {le,pages,raw};
 }
 function summary({pages,raw}) {
   const d=raw??pages[0], root=pages[0];
+  check(d[256]?.[0]>0 && d[257]?.[0]>0 && d[258]?.[0]>0, "Missing DNG dimensions");
   const model=new TextDecoder().decode(Uint8Array.from(root[50708]??root[272]??[])).replace(/\0.*$/s,'').trim();
   return {cameraModel:model||null,width:d[256]?.[0],height:d[257]?.[0],
     bitDepth:d[258]?.[0],compression:d[259]?.[0]??1,orientation:root[274]?.[0]??1,
-    bayer:Boolean(raw),version:root[50706].join('.')};
+    bayer:raw?.[262]?.[0]===32803,linear:raw?.[262]?.[0]===34892,version:root[50706].join('.')};
 }
 async function embedded({pages},read) {
   const previews=pages.filter(d=>d[262]?.[0]!==32803 && d[262]?.[0]!==34892 &&
@@ -189,15 +190,21 @@ function unpack(bytes,le,bits,w,h,write) {
 }
 async function mosaic(file) {
   const read=local(file), info=await directories(read), d=info.raw;
-  check(d,'Expected Bayer DNG');
+  check(d,'Expected Bayer or LinearRaw DNG');
+  const channels=info.raw[262][0]===34892?3:1;
+  check((d[284]?.[0]??1)===1 && d[258]?.length===channels &&
+    d[258].every(b=>b===d[258][0]),'Expected chunky equal-depth DNG');
   const meta=summary(info), {width:w,height:h,bitDepth:bits,compression}=meta;
-  check(Number.isInteger(w)&&Number.isInteger(h)&&w>=2&&h>=2&&w<=65536&&h<=65536&&w*h<=64000000);
-  check([10,12,14,16].includes(bits) && (d[277]?.[0]??1)===1 && (d[266]?.[0]??1)===1 &&
+  check(Number.isInteger(w)&&Number.isInteger(h)&&w>=2&&h>=2&&w<=65536&&h<=65536&&w*h*channels<=96000000 && w*h<=64000000);
+  check([10,12,14,16].includes(bits) && (d[277]?.[0]??1)===channels && (d[266]?.[0]??1)===1 &&
     (d[317]?.[0]??1)===1 && (d[50711]?.[0]??1)===1,'Unsupported DNG encoding');
   check(compression===1 || compression===7,'Unsupported DNG compression');
-  check(d[33421]?.join()==='2,2' && d[33422]?.length===4,'Expected 2x2 CFA');
-  const pattern=d[33422].map(k=>'RGB'[(d[50710]??[0,1,2])[k]]).join('');
-  check(['RGGB','BGGR','GBRG','GRBG'].includes(pattern),'Unsupported DNG CFA');
+  let pattern='RGB';
+  if(channels===1) {
+    check(d[33421]?.join()==='2,2' && d[33422]?.length===4,'Expected 2x2 CFA');
+    pattern=d[33422].map(k=>'RGB'[(d[50710]??[0,1,2])[k]]).join('');
+    check(['RGGB','BGGR','GBRG','GRBG'].includes(pattern),'Unsupported DNG CFA');
+  }
   const [top,left,bottom,right]=d[50829]??[0,0,h,w];
   const [x,y]=(d[50719]??[0,0]).map(Math.round);
   const [cw,ch]=(d[50720]??[right-left-x,bottom-top-y]).map(Math.round);
@@ -208,16 +215,21 @@ async function mosaic(file) {
   check(Number.isInteger(tw)&&Number.isInteger(th)&&tw>0&&th>0&&tw<=65536&&th<=65536);
   const across=Math.ceil(w/tw), down=Math.ceil(h/th);
   check(offsets && sizes && offsets.length===across*down && sizes.length===offsets.length &&
-    across*down*tw*th<=128000000,'Invalid DNG tile grid');
-  const data=new Uint16Array(w*h);
+    across*down*tw*th*channels<=128000000,'Invalid DNG tile grid');
+  const data=new Uint16Array(w*h*channels);
+  const table=d[50712];
   let budget=limit;
   for(let j=0;j<offsets.length;j++) {
     const ox=j%across*tw, oy=Math.floor(j/across)*th, rows=d[324]?th:Math.min(th,h-oy);
     check((budget-=sizes[j])>=0 && Number.isSafeInteger(offsets[j]) && Number.isSafeInteger(sizes[j]));
     const bytes=await read(offsets[j],sizes[j]);
-    const write=(u,v,value)=>{if(ox+u<w && oy+v<h)data[(oy+v)*w+ox+u]=value;};
-    if(compression===7) lossless(bytes,tw,rows,write);
-    else unpack(bytes,info.le,bits,tw,rows,write);
+    const write=(u,v,value)=>{
+      if(ox*channels+u>=w*channels || oy+v>=h) return;
+      if(table) check(value<table.length,'Missing linearization entry');
+      data[((oy+v)*w+ox)*channels+u]=table?table[value]:value;
+    };
+    if(compression===7) lossless(bytes,tw*channels,rows,write);
+    else unpack(bytes,info.le,bits,tw*channels,rows,write);
   }
   const levels=d[50714]??[0], black=levels.reduce((a,b)=>a+b)/levels.length;
   const white=d[50717]?.[0]??2**bits-1;
@@ -235,6 +247,20 @@ export async function processDNG(operation,input,options={}) {
   const edge=options.maxEdge??1600;
   check(Number.isInteger(edge)&&edge>0&&edge<=8192);
   const [x,y,w,h]=raw.activeArea, step=2*Math.ceil(Math.max(w,h)/(2*edge));
+  if(raw.linear) {
+    const stride=Math.ceil(Math.max(w,h)/edge);
+    const width=Math.ceil(w/stride),height=Math.ceil(h/stride);
+    const data=new Uint16Array(width*height*3);
+    let pos=0;
+    for(let v=0;v<h;v+=stride)for(let u=0;u<w;u+=stride) {
+      const k=3*((y+v)*raw.width+x+u);
+      data[pos++]=raw.data[k];data[pos++]=raw.data[k+1];data[pos++]=raw.data[k+2];
+    }
+    const rgb=developRaw({...raw,width,height,data,activeArea:[0,0,width,height]},opt);
+    const {data:source,...metadata}=raw;
+    rgb.metadata=metadata;
+    return rgb;
+  }
   const cols=Math.ceil((w-1)/step), rows=Math.ceil((h-1)/step);
   const cells=new Uint16Array(cols*rows*4);
   let j=0;

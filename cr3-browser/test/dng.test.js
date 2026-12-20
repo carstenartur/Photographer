@@ -74,3 +74,23 @@ test('SOF3 lossless predictor modes and invalid entropy',async()=>{
     await assert.rejects(decodeDNGRaw(sample(12,true,7,jpeg.slice(0,-2))));
   }
 });
+test('LinearRaw skips CFA interpolation and applies linearization table',async()=>{
+  const b=sample(), v=new DataView(b), data=new Uint8Array(b);
+  const u16=(p,x)=>v.setUint16(p,x,true), u32=(p,x)=>v.setUint32(p,x,true);
+  function entry(i,tag,count,value) {
+    const p=130+12*i;
+    u16(p,tag); u16(p+2,3); u32(p+4,count);
+    if(count<=2) u16(p+8,value); else u32(p+8,value);
+  }
+  entry(2,258,3,300);entry(4,262,1,34892);entry(6,279,1,24);
+  entry(7,277,1,3);entry(8,50712,12,320);
+  for(let i=0;i<3;i++) u16(300+i*2,16);
+  for(let i=0;i<12;i++) {u16(320+i*2,i*20);u16(40000+i*2,i);}
+  const raw=await decodeDNGRaw(b);
+  assert.equal(raw.pattern,'RGB');
+  assert.equal(raw.data[11],220);
+  assert.deepEqual((await decodeDNG(b,{look:'linear'})).data,raw.data);
+  assert.equal((await decodeDNGPreview(b,{maxEdge:1})).width,1);
+  data[40000]=33;
+  await assert.rejects(decodeDNGRaw(b),/linearization/);
+});
