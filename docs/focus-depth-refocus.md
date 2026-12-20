@@ -348,3 +348,10 @@ uncertain edges with NaN. Map.project needs undistorted pixel coordinates
 and intrinsics in pixels on the registered canvas. Three double maps cost
 24 bytes per pixel in addition to inputs. The synthetic test checks arithmetic,
 not real-world camera accuracy. Relative previews remain the default.
+
+On **Image series → Calibrated depth** supply the calibration JSON and a captureProfile
+identifier independently checked against the actual sweep. Profile names are user
+assertions. No camera metadata validation is implied. The optional application/json
+multipart part named metric uses mode DEPTH and returns gzip-compressed CSV with
+zero-based x,y and axial z_m,lower_m,upper_m. Each invalid sample remains NaN.
+The numbers shown in the placeholder are illustrative only.

@@ -26,3 +26,28 @@ it('sends a one-based plane and discards stale renders', async () => {
   fireEvent.change(screen.getByRole('slider'), { target: { value: '3' } });
   expect(screen.queryByText('Download PNG')).toBeNull();
 });
+
+it('requires a matching sweep and offers the calibrated map as a download', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:metric');
+  URL.revokeObjectURL = vi.fn();
+  requestBlob.mockResolvedValue(new Blob(['map']));
+  render(<Series />);
+  await screen.findByText(/sweep/);
+  fireEvent.change(screen.getByLabelText(/Source/), { target: { value: 'sweep' } });
+  fireEvent.change(screen.getByLabelText(/Operation/), { target: { value: 'METRIC' } });
+  const input = screen.getByLabelText(/Calibration JSON/);
+  const profile = {captureProfile:'other', planeError:0.2,
+    calibration:{profile:'lens', metres:[1, 2, 3], errorMetres:0.01}};
+  fireEvent.change(input, {target:{value:JSON.stringify(profile)}});
+  fireEvent.click(screen.getByText('Process series'));
+  await screen.findByRole('alert');
+  expect(requestBlob).not.toHaveBeenCalled();
+  profile.captureProfile = 'lens';
+  fireEvent.change(input, {target:{value:JSON.stringify(profile)}});
+  fireEvent.click(screen.getByText('Process series'));
+  await screen.findByText(/Download metric map/);
+  const body = requestBlob.mock.calls[0][1].body;
+  expect(body.get('mode')).toBe('DEPTH');
+  expect(body.get('metric').type).toBe('application/json');
+  expect(screen.queryByRole('img')).toBeNull();
+});
