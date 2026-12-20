@@ -20,6 +20,7 @@ application feature is not available on every camera. The response therefore kee
 | Value | Meaning |
 | --- | --- |
 | `AVAILABLE` | The camera advertised an exact endpoint with every required HTTP method, and the application implements the operation. |
+| `ADVERTISED_ONLY` | USB DeviceInfo lists a code. The row makes no claim about application control or successful execution. |
 | `UNSUPPORTED` | The exact endpoint is absent, or its method contract does not satisfy the operation. |
 | `TEMPORARILY_UNAVAILABLE` | The operation is advertised and implemented, but the camera reported a documented temporary state. The stable `condition` contains only the typed reason code. |
 | `ADVERTISED_NOT_IMPLEMENTED` | The camera advertises the operation, but the application intentionally does not implement it yet. |
@@ -99,7 +100,25 @@ Media and event cancellation is represented by the caller thread's interrupt sta
 and is reported as `CANCELLED`. It is not translated to camera disconnection or a
 retryable transport failure.
 
-## Non-CCAPI backends
+## Compare two camera reports
+
+Open Camera capabilities for a connected profile. Select a shooting mode as a manual label and use **Export JSON**. Switch modes on the camera, refresh capabilities, update the label, and select the first file under **Compare with saved report**. The browser compares operation IDs, statuses, condition codes, implementation flags and method sets locally. A missing row is different from an unsupported operation. Differences across transports, models or firmware versions cannot establish a mode-specific change.
+
+The portable `photographer.camera/1` file contains the model, firmware, manual mode, transport classification and selected capability fields. It omits endpoints, profile IDs, serial numbers, URLs and credentials. It is separate from the richer integration-test capture described below. Only import reports exported by this page.
+
+## USB DeviceInfo
+
+The Canon USB backend reads the DeviceInfo dataset cached at connection time. It reports distinct operation, event, property, capture-format and image-format codes in hexadecimal. For example, `ptp-operation-1001` is an advertised operation. No additional vendor commands are sent to check the codes. A USB refresh reads the cached dataset. Reconnect for a fresh DeviceInfo observation. The CCAPI catalog flag remains false for USB.
+
+## Preview and RAW exposure checks
+
+In Live view, choose a display aid under **Preview analysis**. The browser samples the incoming image at up to 640 pixels on the long side before drawing guides. Zebra uses the maximum RGB component. False colour and the waveform use display luma. Waveform height represents intensity and horizontal position follows the scene. RGB histogram heights use square-root scaling. Green focus peaking marks strong local contrast and can also highlight noise. Preview aids default to off and do not alter the clean OBS feed or recorded files.
+
+Run `exposure-report FILE.cr3` with the CR3 CLI to inspect the active Bayer area before demosaicing and white balance. For each of R, Gr, Gb and B the report counts samples at or below black and at or above the digital ceiling. It subtracts local black, normalizes to the remaining code range and reports the 99.9th percentile. The smallest channel reserve in EV is the base-two logarithm of the reciprocal of that percentile. The sensor may saturate below the code ceiling. Small highlights occupying less than 0.1% can fall outside this percentile.
+
+The suggested next trial is advisory. At least 0.1% at the ceiling in any channel prompts a one-stop reduction and a new measurement. Below 1% peak percentile the tool abstains. Otherwise it aims at 75% of the code range, rounds down to thirds of a stop and limits the change to one stop. Keep ISO and aperture fixed when testing with shutter speed. No camera settings are written.
+
+## Other backends
 
 Backends that do not implement `CameraCapabilityProvider` return a safe snapshot with
 `catalogAvailable=false`, no endpoint list and no invented capability claims. Their

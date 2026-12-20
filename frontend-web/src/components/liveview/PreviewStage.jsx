@@ -1,3 +1,4 @@
+import Scopes from './Scopes';
 import { useEffect, useRef, useState } from 'react';
 import { cropBox, fitFrame } from './geometry';
 import { previewConnection, startFeed } from './feed';
@@ -27,7 +28,7 @@ function Guides({ width, height, settings }) {
   </svg>;
 }
 
-export default function PreviewStage({ id, session, enabled=true, guides, reference, onDenied }) {
+export default function PreviewStage({ id, session, enabled=true, guides, reference, mode='Off', limit=245, onDenied }) {
   const outer = useRef(null), image = useRef(null);
   const [space,setSpace] = useState({width:0,height:0});
   const [stats,setStats] = useState({state:'waiting',width:0,height:0,fps:null});
@@ -57,6 +58,7 @@ export default function PreviewStage({ id, session, enabled=true, guides, refere
   return <div className={guides ? 'preview-stage guided-stage' : 'preview-stage clean-stage'} ref={outer}>
     <div className="preview-pixels" style={size} hidden={state !== 'live'}>
       <img ref={image} alt={`Live camera ${id}`} className="preview-image" />
+      {guides && mode !== 'Off' && state === 'live' && <Scopes image={image} stats={stats} mode={mode} limit={limit}/>}
       {reference && <img className="preview-reference" alt="" src={reference} style={{opacity:guides.opacity/100}}/>}
       {guides && stats.width > 0 && <Guides width={stats.width} height={stats.height} settings={guides}/>}
     </div>
