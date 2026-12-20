@@ -45,7 +45,8 @@
     "viewer.js",
     "viewer.d.ts",
     "gallery.html",
-    "dng.js"
+    "dng.js",
+    "lossless.js"
   ],
   "scripts": {
     "build": "node prepare.mjs && mvn process-classes",

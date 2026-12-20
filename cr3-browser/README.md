@@ -276,3 +276,10 @@ and uncompressed 10/12/14/16-bit Bayer are supported. Colour is approximate.
 The developer uses AsShotNeutral and a single inverted ColorMatrix (preferring
 Matrix2), mean black, WhiteLevel and default crop. No dual-illuminant blending,
 opcode processing, lens shading maps, automatic orientation or DCP look tables.
+
+Lossless JPEG (compression 7, SOF3) supports predictors 1–7, one interleaved
+scan, equal sampling and self-contained Huffman tables. Restart markers,
+lossy JPEG and JPEG XL are unsupported. The decoder rejects unknown encodings.
+The complete mosaics matched independent LibRaw output on raw.pixls.us
+samples 752, 827, 873, 882, 915, 1052, 2206 and 3496. This compares sensor
+values before colour processing.

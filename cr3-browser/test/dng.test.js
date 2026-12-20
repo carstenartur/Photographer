@@ -63,3 +63,14 @@ test('sparse HTTP preview avoids the mosaic and file fills gaps only',async t=>{
   assert.deepEqual(await (await reader.file()).arrayBuffer(),file);
   assert.equal(reader.bytes,file.byteLength);
 });
+test('SOF3 lossless predictor modes and invalid entropy',async()=>{
+  for(let mode=1;mode<=7;mode++) {
+    // One 12-bit component. Single one-bit code for category 0.
+    const jpeg=Uint8Array.of(255,216,255,195,0,11,12,0,2,0,2,1,1,17,0,
+      255,196,0,20,0,1,...new Uint8Array(15),0,
+      255,218,0,8,1,1,0,mode,0,0,15,255,217);
+    const raw=await decodeDNGRaw(sample(12,true,7,jpeg));
+    assert.deepEqual([...raw.data],[2048,2048,2048,2048]);
+    await assert.rejects(decodeDNGRaw(sample(12,true,7,jpeg.slice(0,-2))));
+  }
+});

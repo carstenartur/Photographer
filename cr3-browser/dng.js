@@ -1,3 +1,4 @@
+import {lossless} from './lossless.js';
 // Classic TIFF offsets, bounded directory traversal and sparse range reads.
 const limit = 128 * 1024 * 1024;
 const tags = new Set([254,256,257,258,259,262,266,272,273,274,277,278,279,284,317,
@@ -193,7 +194,7 @@ async function mosaic(file) {
   check(Number.isInteger(w)&&Number.isInteger(h)&&w>=2&&h>=2&&w<=65536&&h<=65536&&w*h<=64000000);
   check([10,12,14,16].includes(bits) && (d[277]?.[0]??1)===1 && (d[266]?.[0]??1)===1 &&
     (d[317]?.[0]??1)===1 && (d[50711]?.[0]??1)===1,'Unsupported DNG encoding');
-  check(compression===1,'Unsupported DNG compression');
+  check(compression===1 || compression===7,'Unsupported DNG compression');
   check(d[33421]?.join()==='2,2' && d[33422]?.length===4,'Expected 2x2 CFA');
   const pattern=d[33422].map(k=>'RGB'[(d[50710]??[0,1,2])[k]]).join('');
   check(['RGGB','BGGR','GBRG','GRBG'].includes(pattern),'Unsupported DNG CFA');
@@ -215,7 +216,8 @@ async function mosaic(file) {
     check((budget-=sizes[j])>=0 && Number.isSafeInteger(offsets[j]) && Number.isSafeInteger(sizes[j]));
     const bytes=await read(offsets[j],sizes[j]);
     const write=(u,v,value)=>{if(ox+u<w && oy+v<h)data[(oy+v)*w+ox+u]=value;};
-    unpack(bytes,info.le,bits,tw,rows,write);
+    if(compression===7) lossless(bytes,tw,rows,write);
+    else unpack(bytes,info.le,bits,tw,rows,write);
   }
   const levels=d[50714]??[0], black=levels.reduce((a,b)=>a+b)/levels.length;
   const white=d[50717]?.[0]??2**bits-1;
