@@ -896,6 +896,24 @@
       "ledgerExperiment": "PERF13",
       "timestampPolicy": "not-applicable",
       "rationale": "Paired optical and CRX stage timings, including detail coefficient and bit-position hashes. Elapsed and CPU times depend on the host."
+    },
+    {
+      "id": "LF1-local-optics",
+      "classification": "historical-manual",
+      "ownerModule": "canon-cr3-processing",
+      "inputs": [
+        "docs/cleanroom/lensfun/profile.xml",
+        "docs/cleanroom/lensfun/probe.c",
+        "docs/cleanroom/lensfun/reference.txt",
+        "docs/cleanroom/lensfun/verify.py",
+        "docs/cleanroom/lensfun/README.md"
+      ],
+      "outputs": [
+        "docs/cr3-results/2026-12-20-lensfun.md"
+      ],
+      "ledgerExperiment": "LF1",
+      "timestampPolicy": "not-applicable",
+      "rationale": "Manual report of an independent native binary measurement, replayable from archived source coordinates."
     }
   ]
 }

@@ -40,6 +40,23 @@ int green = image.getStack().getProcessor(2).get(100, 200);
 
 ImageJ macros can call `run("CR3 Color Image...", "path=[/data/capture.cr3]");`.
 
+### Local Lensfun directory
+
+For both **CR3 Color Image** and developed **CR3 Burst Sequence**, set the JVM option `-Dphotographer.cr3.lensfun=/data/lensfun` before starting Fiji. Omit it for packaged defaults. The plugin loads one [local XML snapshot](../docs/cr3/camera-rendering.md#local-lensfun-xml) per invocation and writes catalog warnings to the ImageJ log. To choose a directory for just one import in the script editor, use Groovy.
+
+```groovy
+import com.photographer.focusstack.cr3.processing.LensSource
+import com.photographer.focusstack.cr3.imagej.Cr3ColorImporter
+import com.photographer.focusstack.cr3.imagej.Cr3SequenceImporter
+import java.nio.file.Path
+
+def profiles = LensSource.load(Path.of("/data/lensfun"))
+Cr3ColorImporter.open(Path.of("/data/photo.cr3"), profiles).show()
+Cr3SequenceImporter.openSequence(Path.of("/data/burst.cr3"), 0, 0, 2, true, profiles).show()
+```
+
+Before displaying a virtual RGB stack, the importer checks every selected frame. Different output dimensions require a uniform range. A missing or incompatible match alongside a corrected frame disables optics for the entire stack and logs the sample index. Focus-dependent shading may vary only when the common mapping and valid crop remain unchanged. Current burst files provide verified capture metadata for sample zero only. The importer never assigns its calibration to later samples. Native sensor stacks bypass this selection.
+
 <a id="memory-use-in-018-development-builds"></a>
 
 ## Memory use

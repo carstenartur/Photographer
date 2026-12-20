@@ -88,3 +88,5 @@ A new result is accepted into this index only when it has:
 8. exactly one ownership entry in `docs/cleanroom/generated-evidence.json`.
 
 See [Research process](../research.md), the [clean-room record](../../cleanroom/README.md) and the [generated-evidence contract](../../cleanroom/generated-evidence.md).
+
+[LF1](../../cr3-results/2026-12-20-lensfun.md) compares local XML corrections with Lensfun at fixed image coordinates.

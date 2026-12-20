@@ -3,6 +3,7 @@ package com.photographer.focusstack.cr3.imagej;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import com.photographer.focusstack.cr3.imageio.CanonCr3ImageReadParam;
 import com.photographer.focusstack.cr3.imageio.CanonCr3ImageReaderSpi;
+import com.photographer.focusstack.cr3.processing.LensSource;
 import ij.CompositeImage;
 import ij.IJ;
 import ij.ImagePlus;
@@ -31,7 +32,7 @@ public final class Cr3ColorImporter implements PlugIn {
             }
         }
         try {
-            open(Path.of(path)).show();
+            open(Path.of(path), selectedSource()).show();
         } catch (IOException | IllegalArgumentException e) {
             IJ.error("CR3 Color Image", path + "\n" + e.getMessage());
         }
@@ -45,11 +46,24 @@ public final class Cr3ColorImporter implements PlugIn {
      * @throws IOException if the file cannot be read or developed
      */
     public static CompositeImage open(Path path) throws IOException {
+        return open(path, LensSource.BUILT_IN);
+    }
+
+    static LensSource selectedSource() throws IOException {
+        String directory = System.getProperty("photographer.cr3.lensfun", "").strip();
+        if (directory.isEmpty()) return LensSource.BUILT_IN;
+        var source = LensSource.load(Path.of(directory));
+        source.diagnostics().forEach(IJ::log);
+        return source;
+    }
+
+    /** Import with a caller-selected catalog, independent of global ImageJ preferences. */
+    public static CompositeImage open(Path path, LensSource source) throws IOException {
         var reader = new CanonCr3ImageReaderSpi().createReaderInstance();
         try (var input = new FileImageInputStream(path.toFile())) {
             reader.setInput(input);
             var param = new CanonCr3ImageReadParam();
-            param.setDecodeOptions(Cr3DecodeOptions.rawProcessed().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN));
+            param.setDecodeOptions(Cr3DecodeOptions.rawProcessed().lensSource(source).bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN));
             return toComposite(path.getFileName().toString(), reader.read(0, param).getRaster());
         } finally {
             reader.dispose();

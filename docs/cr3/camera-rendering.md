@@ -20,6 +20,32 @@ BufferedImage neutral = reader.read(0, param);
 
 Keep one flag enabled to use that stage independently. `Cr3DecodeOptions.cameraRendered()` remains an explicit factory for the same RGB16 defaults. Native sensor reads, Bayer DNG export and the explicit JPEG preview each retain their original pixel source.
 
+## Local Lensfun XML
+
+Select an explicit directory of UTF-8 Lensfun database files. With no selection the packaged tables are unchanged. Reuse the snapshot across imports to avoid parsing XML per frame.
+
+```java
+var source = com.photographer.focusstack.cr3.processing.LensSource.load(directory);
+source.diagnostics().forEach(System.err::println);
+var param = new CanonCr3ImageReadParam();
+param.getDecodeOptions().lensSource(source);
+BufferedImage rgb = reader.read(0, param);
+```
+
+Only top-level regular `.xml` files are read (256 files, 4 MiB each, 32 MiB total). A missing directory, malformed XML or an unsupported database version raises an IOException. No DTD is processed. The exact upstream header `<!DOCTYPE lensdatabase SYSTEM "lensfun-database.dtd">` at byte zero is discarded before parsing. No downloads, writes, linked files or external entities are needed.
+
+Supply version 1 or 2 camera and lens records with a single mount and a single unqualified calibration. Only the unlocalized Canon names are used. Matching ignores case, a leading “Canon ”, spaces and slashes. The EOS R requires Canon RF, crop 1, 6744 × 4500 and the exact lens model. The PowerShot G5 X Mark II requires canonG5X2, crop 2.73, 5496 × 3668 and one fixed lens on that mount. Only centered rectilinear 3:2 profiles qualify.
+
+| XML model | Accepted measurements |
+| --- | --- |
+| PTLens distortion | a, b, c at the recorded focal length in mm |
+| Linear TCA | kr and kb, relative to green |
+| PA shading | k1, k2, k3 at matching positive f-number and focus distance in metres |
+
+Exact focal knots work with any table length. Between two knots the [LF1 reference panel](../cleanroom/lensfun/README.md) validates focal-weighted PTLens, linear TCA and inverse-distance PA interpolation. For larger tables only exact knots are used. Missing measurements, unsupported models such as poly3 and out-of-range terms stay off. Unsupported records and ambiguous matches appear in diagnostics. Check the decoder log or call `decoder.resolveLens(options)` for the file, revision hash, profile and components.
+
+One usable local match takes precedence over all packaged coefficients. Otherwise the packaged profile applies if available, followed by uncorrected optics. Disabling lens correction bypasses both sources. Sensor, Bayer and embedded JPEG reads ignore the catalog. See the [Lensfun project](https://github.com/lensfun/lensfun) and [database credits and CC BY-SA 3.0 terms](../../canon-cr3-processing/src/main/resources/META-INF/lensfun/NOTICE.txt). Local data stay with the caller.
+
 ## Which profiles apply?
 
 | Body | Supported optics | Recorded Canon Picture Styles evaluated for tone |

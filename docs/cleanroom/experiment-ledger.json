@@ -636,6 +636,25 @@
       "productionDecision": "Keep the existing decoder and the new byte-boundary tests. Reject the aligned prefix, paired-symbol and short-code-table variants.",
       "missingRunMetadataReason": "Local process measurements. The digest covers paired-stages.tsv.",
       "status": "complete"
+    },
+    {
+      "id": "LF1",
+      "title": "Local optical calibration",
+      "issue": 535,
+      "sourceIds": [
+        "SRC-024"
+      ],
+      "oneChangedVariable": "Replace packaged optical coefficients with local XML calibration.",
+      "fixedInputs": "Synthetic profile.xml and reference.txt, 6744 x 4500 at five focal lengths.",
+      "implementationScope": "Centered PTLens, linear TCA and PA on the LF1 panel.",
+      "commit": "c6549ac5e47df2382549dd71fbd19a4fa28eefc5",
+      "workflowRun": null,
+      "artifactDigest": "sha256:f0e72838c0bf98e975900b46fe53a7b2a3e982bac1b47ebddf7f1e81827f4cde",
+      "durableReport": "docs/cr3-results/2026-12-20-lensfun.md",
+      "verdict": "SUPPORTED. Maximum 0.000654 px and 0.000009% relative gain error.",
+      "productionDecision": "Enable these models for matching active areas with exact knots or two-point focal interpolation.",
+      "missingRunMetadataReason": "Local binary probe. Digest covers reference.txt.",
+      "status": "complete"
     }
   ]
 }

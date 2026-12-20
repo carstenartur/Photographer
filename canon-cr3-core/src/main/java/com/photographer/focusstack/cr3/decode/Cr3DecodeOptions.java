@@ -1,5 +1,6 @@
 package com.photographer.focusstack.cr3.decode;
 
+import com.photographer.focusstack.cr3.processing.LensSource;
 import java.util.Objects;
 
 /**
@@ -31,6 +32,7 @@ public final class Cr3DecodeOptions {
         copy.applyWhiteBalance = applyWhiteBalance;
         copy.applyColorMatrix = applyColorMatrix;
         copy.applySrgbConversion = applySrgbConversion;
+        copy.lensSource = lensSource;
         copy.applyLensCorrection = applyLensCorrection;
         copy.lensShadingStrength = lensShadingStrength;
         copy.applyCameraTone = applyCameraTone;
@@ -102,6 +104,15 @@ public final class Cr3DecodeOptions {
     private boolean applyColorMatrix = true;
     private boolean applySrgbConversion = true;
     private boolean applyLensCorrection = true;
+    private LensSource lensSource = LensSource.BUILT_IN;
+
+    public LensSource lensSource() { return lensSource; }
+
+    /** Reuses an immutable catalog across RGB reads. Sensor and preview paths ignore it. */
+    public Cr3DecodeOptions lensSource(LensSource source) {
+        lensSource = Objects.requireNonNull(source);
+        return this;
+    }
     private double lensShadingStrength = 1;
     private boolean applyCameraTone = true;
     private boolean cropToActiveArea = true;

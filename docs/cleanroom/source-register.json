@@ -378,6 +378,26 @@
         "algorithm": "sha256",
         "digest": "2438367b851633f3a8584ba63cf9fae2f432fefef544933eed2c572890d91a85"
       }
+    },
+    {
+      "id": "SRC-024",
+      "class": "black-box-reference",
+      "title": "Lensfun 0.3.4 public modifier API and prebuilt library",
+      "citation": "Debian liblensfun1 0.3.4-1+b3 amd64, LGPL v3, https://deb.debian.org/debian/pool/main/l/lensfun/ and https://lensfun.github.io/manual/latest/group__Lens.html",
+      "verifiedDate": "2026-12-20",
+      "permittedUse": "Run the public API on synthetic data and measure pixel locations and gains.",
+      "prohibitedUse": "Derive implementation from third-party source code or redistribute user profiles.",
+      "repositoryEvidence": [
+        "docs/cleanroom/lensfun/profile.xml",
+        "docs/cleanroom/lensfun/probe.c",
+        "docs/cleanroom/lensfun/reference.txt",
+        "docs/cleanroom/lensfun/verify.py",
+        "docs/cleanroom/lensfun/README.md"
+      ],
+      "integrity": {
+        "algorithm": "sha256",
+        "digest": "0cde408ebbcaf62e4e39b2bec9e36f23b432f23ac25d7da4a12a452db6293fdc"
+      }
     }
   ]
 }
