@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photographer · CR3</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui;background:#101718;color:#f2f6f5}
+body{max-width:1100px;margin:4vh auto;padding:0 5vw}
+header{color:#92d9c5;letter-spacing:.15em;font-size:.8rem}
+h1{font-size:clamp(1.7rem,5vw,3rem);margin:.4em 0;letter-spacing:-.04em}
+label{display:inline-block;background:#92d9c5;color:#142222;padding:.6rem 1rem;border-radius:.4rem;font-weight:600;cursor:pointer}
+input{position:absolute;width:1px;opacity:0}
+label:focus-within{outline:2px solid white}
+output{display:block;color:#b9cccc;padding:1rem 0}
+canvas{display:block;max-width:100%;max-height:70vh;margin:auto}
+</style>
+<header>PHOTOGRAPHER / CR3</header>
+<a style="color:#92d9c5" href="./gallery.html">Galerie · CR3 direkt vom Webserver →</a>
+<h1>Canon RAW lokal entwickeln</h1>
+<p>Die Aufnahme bleibt im Browser. Die Vorschau entsteht aus ausgewählten RAW-Sensorwerten und wird in sRGB angezeigt.</p>
+<label>CR3-Datei wählen<input type="file" accept=".cr3"></label>
+<output aria-live="polite">Für große Bilder werden mehrere hundert MB Arbeitsspeicher benötigt.</output>
+<canvas width="0" height="0"></canvas>
+<script type="module">
+import { decodePreview, renderPreview } from './index.js';
+const input = document.querySelector('input');
+const status = document.querySelector('output');
+const canvas = document.querySelector('canvas');
+input.onchange = async () => {
+  const file = input.files[0];
+  if (!file) return;
+  input.disabled = true;
+  canvas.width = 0;
+  status.textContent = 'RAW wird entwickelt …';
+  try {
+    if (file.size > 128 * 1024 * 1024) throw Error('Datei größer als 128 MiB');
+    const start = performance.now();
+    const image = await decodePreview(file);
+    const preview = renderPreview(image);
+    canvas.width = preview.width;
+    canvas.height = preview.height;
+    canvas.getContext('2d').putImageData(preview, 0, 0);
+    const seconds = ((performance.now() - start) / 1000).toFixed(2);
+    status.textContent = [image.metadata.cameraModel, image.metadata.width + ' × ' + image.metadata.height,
+      'ISO ' + image.metadata.iso, 'RGB16-Vorschau', image.corrected ? 'Optik korrigiert' : 'Ohne Profil', seconds + ' s'].join(' · ');
+  } catch (error) {
+    status.textContent = 'Fehler beim Lesen – ' + error.message;
+  } finally {
+    input.disabled = false;
+    input.value = '';
+  }
+};
+</script>
+</html>

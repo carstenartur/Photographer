@@ -1,0 +1,81 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {readFileSync} from 'node:fs';
+import {decodeStrips, developRaw} from '../index.js';
+import {developStrips} from '../develop.js';
+
+// Reassemble only in tests to compare every output byte with alpha.4.
+for (const [file, hash] of [
+  ['sample', '457d0e7461c62bb612bc98e314ea0911406692594661ed0eb53e184dbc2b97e0'],
+  ['eosr-iso-low', 'f151277d8254d4cb3dc7fb023e12fa28e3f6b504f7a3f7e909cc49e43681f43f']
+]) {
+  test('full RGB16 strip parity ' + file, async () => {
+    const input = readFileSync('../canon-cr3-imageio/src/test/resources/samples/'+file+'.cr3');
+    let all, rows = 0, pending = false;
+    const info = await decodeStrips(new Blob([input]), async ({width, height, imageHeight, data, y}) => {
+      assert.equal(pending, false);
+      pending = true;
+      await new Promise(resolve => setImmediate(resolve));
+      all ??= new Uint16Array(3*width*imageHeight);
+      assert.ok(height <= 64 && data.length === 3*width*height);
+      all.set(data, y*3*width);
+      rows += height;
+      pending = false;
+    });
+    assert.equal(info.height, rows);
+    assert.ok(info.corrected && info.toned && !('data' in info));
+    assert.equal(createHash('sha256').update(all).digest('hex'), hash);
+  });
+}
+
+test('strip boundaries, odd center row, crop, optics and tone', async () => {
+  for (const height of [2,3,127,128,129,130,259]) {
+    const raw = {width:23, height:height+2, activeArea:[1,1,21,height],
+      data:Uint16Array.from({length:23*(height+2)},(_,i)=>i*301%16384),
+      gains:[1,1,1], matrix:[1,0,0,0,1,0,0,0,1], white:16383, black:100, pattern:'GBRG',
+      toneSupported:true, profile:[0,0,0,1.001,0.999,-0.2,0,0,0.91]};
+    for (const options of [{}, {crop:false}, {optics:false, cameraTone:false}]) {
+      const expected = developRaw(raw,options);
+      const result = new Uint16Array(expected.data.length);
+      await developStrips(raw, async ({pair, y, count, lower, width, height}) => {
+        const stride = 3*width;
+        result.set(pair.subarray(0,count*stride),y*stride);
+        result.set(pair.subarray(count*stride,(count+lower)*stride),(height-y-lower)*stride);
+        return pair;
+      }, options);
+      assert.deepEqual(result, expected.data);
+    }
+  }
+});
+
+test('strip cancellation before decoding', async () => {
+  await assert.rejects(decodeStrips(new ArrayBuffer(16), () => {}, {signal:AbortSignal.abort()}),
+    {name:'AbortError'});
+});
+
+test('canvas writer matches sRGB rounding and limits the final dirty rectangle', async t => {
+  const {canvasWriter} = await import('../index.js');
+  const previous = globalThis.ImageData;
+  t.after(() => {
+    if (previous) globalThis.ImageData = previous;
+    else delete globalThis.ImageData;
+  });
+  globalThis.ImageData = class {
+    constructor(w,h) { this.data = new Uint8ClampedArray(w*h*4); }
+  };
+  const writes = [];
+  const draw = canvasWriter({getContext:() => ({
+    putImageData:(image,x,y,dx,dy,w,h) => writes.push([image,y,h])
+  })});
+  const data = Uint16Array.from({length:65536*3}, (_,i) => i/3);
+  draw({width:1024,height:64,imageHeight:65,y:0,data});
+  const expected = Uint8ClampedArray.from({length:65536}, (_,i) => {
+    const v = i/65535;
+    return 255*(v <= 0.0031308 ? 12.92*v : 1.055*v**(1/2.4)-0.055);
+  });
+  for (let i=0; i<65536; i++) assert.equal(writes[0][0].data[4*i],expected[i]);
+  draw({width:1024,height:1,imageHeight:65,y:64,data:data.subarray(0,3072)});
+  assert.equal(writes[0][0],writes[1][0]);
+  assert.deepEqual(writes[1].slice(1),[64,1]);
+});

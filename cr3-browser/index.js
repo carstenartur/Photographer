@@ -1,0 +1,61 @@
+export { developRaw, renderPreview, canvasWriter } from './develop.js';
+
+async function run(operation, input, options, consume, signal) {
+  signal?.throwIfAborted();
+  const blob = typeof Blob !== 'undefined' && input instanceof Blob;
+  if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
+  const size = blob ? input.size : input.byteLength;
+  if (size < 16 || size > 128 * 1024 * 1024) throw RangeError('Invalid CR3 size');
+  if (typeof Worker === 'undefined') {
+    return (await import('./engine.js')).execute(operation, blob ? await input.arrayBuffer() : input, options, consume);
+  }
+  // Release the Wasm heap and compressed input before allocating lens
+  // rows and the output canvas. Transfer only the Bayer mosaic.
+  const raw = operation === 'strips' ? await run('raw', input, undefined, undefined, signal) : null;
+  signal?.throwIfAborted();
+  const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
+  let cancel;
+  try {
+    return await new Promise((resolve, reject) => {
+      cancel = () => reject(signal.reason);
+      signal?.addEventListener('abort', cancel, {once:true});
+      worker.onmessage = async ({data}) => {
+        if (data.error) return reject(Error(data.error));
+        if (!data.strip) return resolve(data.value);
+        try {
+          const pair = await consume(data.strip);
+          worker.postMessage({pair}, [pair.buffer]);
+        } catch (error) { reject(error); }
+      };
+      worker.onerror = event => reject(Error(event.message || 'CR3 worker failed'));
+      worker.onmessageerror = () => reject(Error('Invalid CR3 worker response'));
+      if (raw) worker.postMessage({raw, options}, [raw.data.buffer]);
+      else worker.postMessage({ operation, input, options });
+    });
+  } finally {
+    signal?.removeEventListener('abort', cancel);
+    worker.terminate();
+  }
+}
+
+export const decodeCR3 = (file, options) => run('rgb', file, options);
+export const decodeRaw = file => run('raw', file);
+export const readMetadata = file => run('metadata', file);
+export const extractPreview = file => run('preview', file);
+export const decodePreview = (file, options) => run('quick', file, options);
+
+// onStrip borrows a view until its promise settles. The bottom strip has
+// increasing row order within it, and can be shorter at an odd center row.
+export async function decodeStrips(file, onStrip, {signal, ...options} = {}) {
+  if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
+  return run('strips', file, options, async ({pair, y, count, lower, width, height}) => {
+    const split = count*width*3;
+    signal?.throwIfAborted();
+    await onStrip({width, height:count, y, imageHeight:height, data:pair.subarray(0, split)});
+    signal?.throwIfAborted();
+    if (lower) await onStrip({width, height:lower, y:height-y-lower, imageHeight:height,
+      data:pair.subarray(split, split+lower*width*3)});
+    signal?.throwIfAborted();
+    return pair;
+  }, signal);
+}

@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photographer HTTP test</title>
+<pre id="status"></pre>
+<script type="module">
+const report = {userAgent:navigator.userAgent, images:[]};
+try {
+  await import('../viewer.js');
+  const mark = stage => fetch('/mark', {method:'POST', body:stage});
+  const params = new URLSearchParams(location.search);
+  const selected = params.get('file');
+  const full = params.has('full');
+  for (const name of ['sample','eosr-iso-low']) {
+    if (selected && name !== selected) continue;
+    const image = document.createElement('cr3-image');
+    image.setAttribute('controls', '');
+    image.setAttribute('loading', 'lazy');
+    const stages = [];
+    const ready = new Promise((resolve,reject) => {
+      image.addEventListener('cr3error', e => reject(e.detail));
+      image.addEventListener('cr3stage', ({detail}) => {
+        stages.push(detail);
+        if (detail.stage === 'preview') resolve();
+      });
+    });
+    image.setAttribute('src', '/' + name + '.cr3');
+    await mark(name + '/jpeg');
+    document.body.prepend(image);
+    await ready;
+    const c = image.shadowRoot.querySelector('canvas');
+    if (stages.length !== 2 || stages[1].bytes > 300000 || c.width < 1000) throw Error('Expected partial JPEG');
+    // Inspect the actual ImageData submitted for drawing. Safari can disallow
+    // canvas readback even after a successful putImageData.
+    const context = c.getContext('2d');
+    const draw = context.putImageData.bind(context);
+    let pixels;
+    const submitted = new Set();
+    context.putImageData = (image, ...args) => {
+      draw(image, ...args);
+      pixels = image.data;
+      if (full) {
+        if (image.height > 64) throw Error('Oversized strip');
+        const [, y, , , , rows] = args;
+        for (let row = y; row < y + rows; row++) {
+          if (submitted.has(row)) throw Error('Duplicate output row');
+          submitted.add(row);
+        }
+      }
+    };
+    await mark(name + (full ? '/full' : '/raw'));
+    await image.develop(full);
+    await mark('idle');
+    if (full && submitted.size !== c.height) throw Error('Missing output rows');
+    if (stages[2].bytes !== stages[2].size || c.width < (full ? 5000 : 500) ||
+        !image.shadowRoot.querySelector('output').textContent.includes('Optik korrigiert') ||
+        !pixels?.some((v,i)=>i%4!==3 && v>0))
+      throw Error('Invalid RAW');
+    report.images.push({name,stages});
+    pixels = null;
+    image.remove();
+  }
+  report.ok = true;
+} catch (error) { report.error = String(error) + String(error.stack).slice(0, 900); }
+document.querySelector('#status').textContent = JSON.stringify(report);
+await fetch('/result', {method:'POST', body:JSON.stringify(report)});
+</script>

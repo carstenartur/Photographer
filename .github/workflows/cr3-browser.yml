@@ -1,0 +1,36 @@
+name: CR3 browser
+on:
+  pull_request:
+    paths:
+      - 'cr3-browser/**'
+      - 'canon-cr3-*/src/main/**'
+      - '.github/workflows/cr3-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cr3-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  safari:
+    runs-on: macos-15
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: cr3-browser
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - run: npm run build
+      - run: npm pack
+      - name: Test Safari on macOS and iPhone and iPad simulators
+        run: python3 test/safari.py
