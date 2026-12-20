@@ -1,11 +1,31 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { parseProfile } from '../components/liveview/rawProfile';
 import PreviewStage from '../components/liveview/PreviewStage';
 import { aspects, defaultGuides, readPresets } from '../components/liveview/geometry';
 
 function CameraDisplay({ id }) {
   const [mode,setMode] = useState('Off');
   const [limit,setLimit] = useState(245);
+  const [profile,setProfile] = useState(null);
+  const [warning,setWarning] = useState(90);
+  const [profileError,setProfileError] = useState('');
+  const request = useRef(0);
+
+  async function loadProfile(file) {
+    const ticket = ++request.current;
+    setProfile(null);
+    setProfileError('');
+    setMode(old => old === 'RAW zebra' ? 'Off' : old);
+    if (!file) return;
+    try {
+      if (file.size > 65536) throw Error();
+      const next = parseProfile(await file.text(),id);
+      if (request.current === ticket) setProfile(next);
+    } catch {
+      if (request.current === ticket) setProfileError('Choose a valid live calibration for this camera ID (up to 64 KiB).');
+    }
+  }
   const [enabled,setEnabled] = useState(true);
   const [guides,setGuides] = useState(defaultGuides);
   const [presets,setPresets] = useState(() => readPresets(id));
@@ -79,13 +99,19 @@ function CameraDisplay({ id }) {
     <header className="camera-live-heading"><div><h1>Live view</h1><p>{id}</p></div>
       <button type="button" onClick={() => setEnabled(!enabled)}>{enabled ? 'Stop preview' : 'Start preview'}</button>
     </header>
-    <PreviewStage mode={mode} limit={limit} id={id} enabled={enabled} guides={guides} reference={reference}/>
+    <PreviewStage profile={profile} warning={warning} mode={mode} limit={limit} id={id} enabled={enabled} guides={guides} reference={reference}/>
     <div className="camera-live-controls">
       <fieldset><legend>Preview analysis</legend>
         <label>Display aid <select value={mode} onChange={e => setMode(e.target.value)}>
-          {['Off','Zebra','Focus peaking','False colour','RGB histogram','Waveform'].map(m => <option key={m}>{m}</option>)}
+          {['Off','Zebra','Focus peaking','False colour','RGB histogram','Waveform',...(profile ? ['RAW zebra'] : [])].map(m => <option key={m}>{m}</option>)}
         </select></label>
-        {mode !== 'Off' && <>
+        <label>RAW calibration <input type="file" accept=".json" onChange={e => void loadProfile(e.target.files[0])}/></label>
+        {profileError && <p role="alert">{profileError}</p>}
+        {profile && <small>{profile.model} · ISO {profile.iso} · f/{profile.aperture}. Verify these settings, picture style and white balance before selecting RAW zebra. Maximum validation RMSE {(Math.max(...profile.errors)*100).toFixed(1)}% of full scale.</small>}
+        {mode === 'RAW zebra' && <label>Estimated RAW threshold · {warning}%
+          <input type="range" min="70" max="95" value={warning} onChange={e => setWarning(Number(e.target.value))}/>
+        </label>}
+        {mode !== 'Off' && mode !== 'RAW zebra' && <>
           <label>Highlight threshold · {limit}<input type="range" min="200" max="255" value={limit}
             onChange={e => setLimit(Number(e.target.value))}/></label>
           <small>Sampled preview values, 0–255. RAW headroom may differ.</small>

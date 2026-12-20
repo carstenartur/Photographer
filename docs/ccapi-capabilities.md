@@ -112,6 +112,8 @@ The Canon USB backend reads the DeviceInfo dataset cached at connection time. It
 
 ## Preview and RAW exposure checks
 
+See [RAW measurements, calibrated zebra and capture planning](raw-calibration.md) for paired calibration and the live profile workflow.
+
 In Live view, choose a display aid under **Preview analysis**. The browser samples the incoming image at up to 640 pixels on the long side before drawing guides. Zebra uses the maximum RGB component. False colour and the waveform use display luma. Waveform height represents intensity and horizontal position follows the scene. RGB histogram heights use square-root scaling. Green focus peaking marks strong local contrast and can also highlight noise. Preview aids default to off and do not alter the clean OBS feed or recorded files.
 
 Run `exposure-report FILE.cr3` with the CR3 CLI to inspect the active Bayer area before demosaicing and white balance. For each of R, Gr, Gb and B the report counts samples at or below black and at or above the digital ceiling. It subtracts local black, normalizes to the remaining code range and reports the 99.9th percentile. The smallest channel reserve in EV is the base-two logarithm of the reciprocal of that percentile. The sensor may saturate below the code ceiling. Small highlights occupying less than 0.1% can fall outside this percentile.

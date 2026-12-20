@@ -28,7 +28,7 @@ function Guides({ width, height, settings }) {
   </svg>;
 }
 
-export default function PreviewStage({ id, session, enabled=true, guides, reference, mode='Off', limit=245, onDenied }) {
+export default function PreviewStage({ id, session, enabled=true, guides, reference, mode='Off', limit=245, profile, warning, onDenied }) {
   const outer = useRef(null), image = useRef(null);
   const [space,setSpace] = useState({width:0,height:0});
   const [stats,setStats] = useState({state:'waiting',width:0,height:0,fps:null});
@@ -58,10 +58,18 @@ export default function PreviewStage({ id, session, enabled=true, guides, refere
   return <div className={guides ? 'preview-stage guided-stage' : 'preview-stage clean-stage'} ref={outer}>
     <div className="preview-pixels" style={size} hidden={state !== 'live'}>
       <img ref={image} alt={`Live camera ${id}`} className="preview-image" />
-      {guides && mode !== 'Off' && state === 'live' && <Scopes image={image} stats={stats} mode={mode} limit={limit}/>}
+      {guides && mode !== 'Off' && state === 'live' && <Scopes profile={profile} warning={warning} image={image} stats={stats} mode={mode} limit={limit}/>}
       {reference && <img className="preview-reference" alt="" src={reference} style={{opacity:guides.opacity/100}}/>}
       {guides && stats.width > 0 && <Guides width={stats.width} height={stats.height} settings={guides}/>}
     </div>
+    {guides && state === 'live' && <button className="save-calibration-frame" type="button" onClick={() => {
+      const current = image.current;
+      if (!current?.complete || !current.naturalWidth || !current.src.startsWith('blob:')) return;
+      const link = document.createElement('a');
+      link.href = current.src;
+      link.download = 'live-' + Date.now();
+      link.click();
+    }}>Save clean frame</button>}
     {state !== 'live' && <span role="status" className="preview-message">{labels[state]}</span>}
     {guides && state === 'live' && <output className="preview-metrics">{stats.width} × {stats.height} · {stats.fps === null ? 'Measuring…' : stats.fps.toFixed(1) + ' delivered frames/s'}</output>}
   </div>;

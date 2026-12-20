@@ -56,6 +56,10 @@ import java.util.concurrent.Callable;
         description = {
                 "Command-line debug tool for Canon CR3 files.",
                 "exposure-report FILE | pedestal-report FILE",
+                "noise-pair FIRST.cr3 SECOND.cr3 OUTPUT.json | calibrate-sensor SERIES.tsv SENSOR.json",
+                "fit-response SERIES.tsv RELATION OUTPUT.json",
+                "calibrate-live PAIRS.tsv SENSOR.json CAMERA_ID LIVE.json",
+                "plan-hdr or plan-stack TRIALS.tsv SENSOR.json MAX_FRAMES PLAN.json",
                 "list-tracks FILE | list-frames FILE [TRACK] | export-frames FILE TRACK FIRST LAST FORMAT DIRECTORY",
                 "Exit codes: 0=success, 1=usage error, 2=file-not-found, 3=decode/runtime error."
         })
@@ -150,6 +154,8 @@ public final class Cr3CliApp implements Callable<Integer> {
             case "thumb" -> extractThumbnail(filePath, extraArgs.isEmpty() ? "thumbnail.jpg" : extraArgs.getFirst());
             case "decode" -> decodeRaw(filePath, extraArgs.isEmpty() ? null : extraArgs.getFirst(), /*compare*/ false);
             case "decode-compare" -> decodeRaw(filePath, extraArgs.isEmpty() ? null : extraArgs.getFirst(), /*compare*/ true);
+            case "fit-response", "noise-pair", "calibrate-sensor", "calibrate-live", "plan-hdr", "plan-stack" ->
+                    CalibrationCommands.run(command, Path.of(filePath), mergedArgs);
             case "exposure-report" -> RawExposure.print(Path.of(filePath));
             case "pedestal-report" -> pedestalReport(filePath);
             default -> throw new CommandLine.ParameterException(parsedCommandLine, "Unknown command: " + command);
