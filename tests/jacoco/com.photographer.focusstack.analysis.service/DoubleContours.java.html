@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DoubleContours.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">DoubleContours.java</span></div><h1>DoubleContours.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.util.BitSet;
+
+/** Check split steps against the first frame and narrow echoes against aligned detail. */
+final class DoubleContours {
+    private DoubleContours() {}
+
+    static int correct(int[] base, int[] blend, int width, int height) {
+<span class="fc" id="L10">        return correct(base, null, blend, width, height);</span>
+    }
+
+    private static final int RUN = 16;
+
+    // Keep every run from a single aligned exposure. Never compare across a seam.
+    static void keepSharpRuns(byte[] reference, int offset, int[] row, int left, int right) {
+<span class="fc bfc" id="L17" title="All 2 branches covered.">        for (int x = Math.ceilDiv(left, RUN) * RUN; x &lt;= right; x += RUN) {</span>
+<span class="fc" id="L18">            int end = Math.min(row.length, x + RUN);</span>
+<span class="pc bpc" id="L19" title="1 of 2 branches missed.">            if (end &gt; right + 1) break;</span>
+<span class="fc" id="L20">            int candidate = 0, best = 0;</span>
+<span class="fc bfc" id="L21" title="All 2 branches covered.">            for (int i = x + 1; i &lt; end; i++) {</span>
+<span class="fc" id="L22">                int d = luma(row[i]) - luma(row[i - 1]);</span>
+<span class="fc" id="L23">                int previous = (reference[offset + i] &amp; 255) - (reference[offset + i - 1] &amp; 255);</span>
+<span class="fc" id="L24">                candidate += d * d;</span>
+<span class="fc" id="L25">                best += previous * previous;</span>
+            }
+<span class="fc bfc" id="L27" title="All 2 branches covered.">            if (candidate &gt; best) {</span>
+<span class="fc bfc" id="L28" title="All 2 branches covered.">                for (int i = x; i &lt; end; i++) reference[offset + i] = (byte) luma(row[i]);</span>
+            }
+        }
+<span class="fc" id="L31">    }</span>
+
+    static int correct(int[] base, byte[] strokes, int[] blend, int width, int height) {
+<span class="fc" id="L34">        var replace = new BitSet(blend.length);</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L36" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L37">                int k = y * width + x;</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">                if (x + 6 &lt; width) scan(base, blend, k, 1, replace);</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">                if (y + 6 &lt; height) scan(base, blend, k, width, replace);</span>
+            }
+        }
+<span class="fc bfc" id="L42" title="All 2 branches covered.">        for (int i = replace.nextSetBit(0); i &gt;= 0; i = replace.nextSetBit(i + 1)) blend[i] = base[i];</span>
+<span class="fc" id="L43">        int count = replace.cardinality();</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        if (strokes == null) return count;</span>
+<span class="fc" id="L45">        var halo = new BitSet(blend.length);</span>
+<span class="fc bfc" id="L46" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">            for (int x = 0; x + 4 &lt; width; x++) {</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">                if (x % RUN + 4 &gt;= RUN) continue;</span>
+<span class="fc" id="L49">                int k = y * width + x;</span>
+<span class="fc" id="L50">                shoulder(strokes, blend, k, 1, halo);</span>
+<span class="fc" id="L51">                shoulder(strokes, blend, k + 4, -1, halo);</span>
+            }
+        }
+<span class="fc" id="L54">        halo.andNot(replace);</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">        for (int i = halo.nextSetBit(0); i &gt;= 0; i = halo.nextSetBit(i + 1)) {</span>
+            // Interpolate on the blend's colour scale. Copying a darker donor can
+            // turn a bright artifact into a dark one.
+<span class="fc" id="L58">            int a = blend[i - 1], b = blend[i + 1];</span>
+<span class="fc" id="L59">            blend[i] = (a &amp; b) + (((a ^ b) &amp; 0xfefefe) &gt;&gt;&gt; 1);</span>
+        }
+<span class="fc" id="L61">        return count + halo.cardinality();</span>
+    }
+
+    // A small isolated peak beside a coincident rising edge. Keep genuine
+    // adjacent strokes and reject a donor with a different edge position.
+    private static void shoulder(byte[] source, int[] blend, int k, int step, BitSet halo) {
+<span class="fc" id="L67">        int peak = k + step, valley = peak + step, edge = valley + step, tip = edge + step;</span>
+<span class="fc" id="L68">        int bright = luma(blend[peak]);</span>
+<span class="fc bfc" id="L69" title="All 4 branches covered.">        if (bright - Math.max(luma(blend[k]), luma(blend[valley])) &lt; 12</span>
+                || bright - (source[peak] &amp; 255) &lt; 15
+<span class="pc bpc" id="L71" title="1 of 2 branches missed.">                || luma(blend[tip]) - bright &lt; 20) return;</span>
+<span class="fc" id="L72">        int low = (source[peak] &amp; 255);</span>
+<span class="pc bpc" id="L73" title="4 of 8 branches missed.">        if (Math.abs((source[k] &amp; 255) - low) &gt; 12 || Math.abs((source[valley] &amp; 255) - low) &gt; 12</span>
+                || (source[tip] &amp; 255) - low &lt; 50 || (source[edge] &amp; 255) - (source[valley] &amp; 255) &lt; 15
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                || luma(blend[edge]) - luma(blend[valley]) &lt; 15</span>
+<span class="pc bpc" id="L76" title="1 of 2 branches missed.">                || Math.abs((source[edge] &amp; 255) - luma(blend[edge])) &gt; 12</span>
+<span class="pc bpc" id="L77" title="1 of 2 branches missed.">                || Math.abs((source[tip] &amp; 255) - luma(blend[tip])) &gt; 12) return;</span>
+<span class="fc" id="L78">        halo.set(peak);</span>
+<span class="fc" id="L79">    }</span>
+
+    private static void scan(int[] base, int[] blend, int start, int stride, BitSet replace) {
+<span class="fc" id="L82">        int left = luma(blend[start]);</span>
+<span class="fc" id="L83">        int first = luma(blend[start + stride]) - left;</span>
+<span class="pc bpc" id="L84" title="1 of 4 branches missed.">        if (Math.abs(first) &lt; 18 || Math.abs(luma(base[start]) - left) &gt; 8) return;</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        for (int d = 2; d &lt;= 6; d++) {</span>
+<span class="fc" id="L86">            int k = start + d * stride;</span>
+<span class="fc" id="L87">            int right = luma(blend[k]);</span>
+<span class="fc" id="L88">            int second = right - left - first;</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">            if (Math.abs(second) &lt;= 6) continue;</span>
+<span class="pc bpc" id="L90" title="2 of 6 branches missed.">            if (d &lt; 3 || Math.abs(second) &lt; 18 || first * second &lt;= 0</span>
+<span class="pc bpc" id="L91" title="1 of 2 branches missed.">                    || Math.abs(luma(base[k]) - right) &gt; 8) return;</span>
+<span class="fc" id="L92">            int contrast = right - left;</span>
+<span class="fc" id="L93">            int a = luma(base[start + stride]) - left;</span>
+<span class="fc" id="L94">            int b = right - luma(base[k - stride]);</span>
+<span class="fc bfc" id="L95" title="All 2 branches covered.">            if (Math.max(a * contrast, b * contrast) &lt; .85 * contrast * contrast) return;</span>
+            // Do not replace real intermediate structure in the reference.
+<span class="pc bpc" id="L97" title="1 of 2 branches missed.">            int expected = Math.abs(a) &gt; Math.abs(b) ? right : left;</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">            for (int i = start + stride; i &lt; k; i += stride) {</span>
+<span class="pc bpc" id="L99" title="1 of 2 branches missed.">                if (Math.abs(luma(base[i]) - expected) &gt; 10) return;</span>
+            }
+<span class="fc bfc" id="L101" title="All 2 branches covered.">            for (int i = start + stride; i &lt; k; i += stride) replace.set(i);</span>
+<span class="fc" id="L102">            return;</span>
+        }
+<span class="fc" id="L104">    }</span>
+
+    private static int luma(int p) {
+<span class="fc" id="L107">        return (54 * (p &gt;&gt; 16 &amp; 255) + 183 * (p &gt;&gt; 8 &amp; 255) + 19 * (p &amp; 255)) &gt;&gt;&gt; 8;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

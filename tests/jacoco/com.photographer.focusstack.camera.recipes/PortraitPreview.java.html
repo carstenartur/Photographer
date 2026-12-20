@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortraitPreview.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.recipes</a> &gt; <span class="el_source">PortraitPreview.java</span></div><h1>PortraitPreview.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.recipes;
+
+import com.photographer.focusstack.ai.local.YuNet;
+import com.photographer.focusstack.common.camera.CameraBackend;
+import com.photographer.focusstack.common.camera.Operation;
+
+import javax.imageio.ImageIO;
+import javax.imageio.stream.MemoryCacheImageInputStream;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+
+/** Compare like-for-like previews before either series. No test pixels are fused or stored here. */
+<span class="fc" id="L14">record PortraitPreview(double x, double y, double span, double roll, double yaw, double level) {</span>
+    static PortraitPreview inspect(CameraBackend camera) {
+<span class="pc bpc" id="L16" title="1 of 2 branches missed.">        if (!camera.supports(Operation.LIVE_VIEW)) return null;</span>
+        try {
+<span class="nc" id="L18">            var frame = camera.getLiveView();</span>
+<span class="nc bnc" id="L19" title="All 6 branches missed.">            if (frame == null || frame.data() == null || frame.data().length &gt; 16 * 1024 * 1024) throw unavailable();</span>
+<span class="nc" id="L20">            try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(frame.data()))) {</span>
+<span class="nc" id="L21">                var readers = ImageIO.getImageReaders(input);</span>
+<span class="nc bnc" id="L22" title="All 2 branches missed.">                if (!readers.hasNext()) throw unavailable();</span>
+<span class="nc" id="L23">                var reader = readers.next();</span>
+                try {
+<span class="nc" id="L25">                    reader.setInput(input);</span>
+<span class="nc bnc" id="L26" title="All 2 branches missed.">                    if ((long) reader.getWidth(0) * reader.getHeight(0) &gt; 8_000_000L) throw unavailable();</span>
+<span class="nc" id="L27">                    return measure(reader.read(0));</span>
+<span class="nc" id="L28">                } finally { reader.dispose(); }</span>
+            }
+<span class="nc" id="L30">        } catch (IOException failure) {</span>
+<span class="nc" id="L31">            throw unavailable();</span>
+<span class="nc" id="L32">        } finally { camera.stopLiveView(); }</span>
+    }
+
+    private static PortraitPreview measure(BufferedImage image) throws IOException {
+<span class="nc" id="L36">        try (var detector = new YuNet()) {</span>
+<span class="nc" id="L37">            var faces = detector.detect(image);</span>
+<span class="nc bnc" id="L38" title="All 2 branches missed.">            if (faces.size() != 1) throw unavailable();</span>
+<span class="nc" id="L39">            var face = faces.getFirst();</span>
+<span class="nc" id="L40">            double dx = face.right().x() - face.left().x();</span>
+<span class="nc" id="L41">            double dy = face.right().y() - face.left().y();</span>
+<span class="nc" id="L42">            double span = Math.hypot(dx, dy);</span>
+<span class="nc" id="L43">            double x = (face.left().x() + face.right().x()) / 2;</span>
+<span class="nc" id="L44">            double y = (face.left().y() + face.right().y()) / 2;</span>
+<span class="nc bnc" id="L45" title="All 8 branches missed.">            if (!(span &gt; 10 &amp;&amp; x &gt; span / 2 &amp;&amp; x + span / 2 &lt; image.getWidth()</span>
+<span class="nc bnc" id="L46" title="All 2 branches missed.">                    &amp;&amp; y &gt; 0 &amp;&amp; y + span * .6 &lt; image.getHeight())) throw unavailable();</span>
+<span class="nc" id="L47">            long sum = 0;</span>
+<span class="nc bnc" id="L48" title="All 2 branches missed.">            for (int j = 0; j &lt; 20; j++) {</span>
+<span class="nc bnc" id="L49" title="All 2 branches missed.">                for (int i = 0; i &lt; 20; i++) {</span>
+<span class="nc" id="L50">                    int c = image.getRGB((int) (x + (i - 10) * span / 20), (int) (y + span * j / 35));</span>
+<span class="nc" id="L51">                    sum += (54 * (c &gt;&gt; 16 &amp; 255) + 183 * (c &gt;&gt; 8 &amp; 255) + 19 * (c &amp; 255)) &gt;&gt; 8;</span>
+                }
+            }
+<span class="nc" id="L54">            return new PortraitPreview(x / image.getWidth(), y / image.getHeight(), span / image.getWidth(),</span>
+<span class="nc" id="L55">                    Math.atan2(dy, dx), (face.nose().x() - x) / span, sum / 400.);</span>
+        }
+    }
+
+    static boolean compatible(PortraitPreview a, PortraitPreview b) {
+<span class="fc bfc" id="L60" title="All 6 branches covered.">        if (a == null || b == null) return a == b;</span>
+<span class="pc bpc" id="L61" title="1 of 4 branches missed.">        return Math.abs(a.x - b.x) &lt; .20 * a.span &amp;&amp; Math.abs(a.y - b.y) &lt; .25 * a.span</span>
+<span class="fc bfc" id="L62" title="All 4 branches covered.">                &amp;&amp; Math.abs(b.span / a.span - 1) &lt; .08 &amp;&amp; Math.abs(a.roll - b.roll) &lt; .12</span>
+<span class="pc bpc" id="L63" title="1 of 4 branches missed.">                &amp;&amp; Math.abs(a.yaw - b.yaw) &lt; .12 &amp;&amp; Math.abs(a.level - b.level) &lt; 24;</span>
+    }
+
+    private static PortraitSequence.Stopped unavailable() {
+<span class="nc" id="L67">        return new PortraitSequence.Stopped(&quot;PORTRAIT_PREVIEW_UNUSABLE&quot;);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

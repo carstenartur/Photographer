@@ -1,0 +1,197 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortraitPlanner.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.recipes</a> &gt; <span class="el_source">PortraitPlanner.java</span></div><h1>PortraitPlanner.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.recipes;
+
+import com.photographer.focusstack.analysis.service.PortraitProcessor.Probe;
+import com.photographer.focusstack.camera.recipes.CaptureRecipeService.RunRecord;
+import com.photographer.focusstack.camera.recipes.PortraitSequence.Grid;
+import com.photographer.focusstack.camera.recipes.PortraitSequence.Timing;
+import de.regelsuche.measurement.MinimumCover;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.function.ToDoubleFunction;
+import java.util.stream.IntStream;
+
+/** Exact search within a measured, one-direction sweep. No extrapolation to untested lens steps. */
+final class PortraitPlanner {
+<span class="fc" id="L22">    static final List&lt;String&gt; AREAS = List.of(&quot;NOSE&quot;, &quot;LEFT_EYE&quot;, &quot;RIGHT_EYE&quot;, &quot;MOUTH&quot;,</span>
+            &quot;LEFT_EAR&quot;, &quot;RIGHT_EAR&quot;, &quot;HAIR&quot;, &quot;CHIN&quot;, &quot;NECK&quot;);
+<span class="fc" id="L24">    private static final int ALL = (1 &lt;&lt; (2 * AREAS.size())) - 1;</span>
+
+    record Limits(long maxMillis, int maxFrames) {
+<span class="fc" id="L27">        Limits {</span>
+<span class="pc bpc" id="L28" title="3 of 8 branches missed.">            if (maxMillis &lt; 100 || maxMillis &gt; 60_000 || maxFrames &lt; 2 || maxFrames &gt; 24) {</span>
+<span class="fc" id="L29">                throw new IllegalArgumentException(&quot;Use 100–60000 ms and 2–24 final images&quot;);</span>
+            }
+<span class="fc" id="L31">        }</span>
+    }
+<span class="fc" id="L33">    record Shot(int index, int position, double evOffset, List&lt;String&gt; areas) {}</span>
+<span class="fc" id="L34">    record Plan(String calibrationId, String cameraId, List&lt;Shot&gt; shots, List&lt;String&gt; missing,</span>
+                long estimatedMillis, boolean ready, String reason, double baseEv, int focusStep,
+                long settleMillis, int positions, List&lt;Double&gt; offsets, boolean deferred) {
+<span class="fc" id="L37">        List&lt;Integer&gt; indices() { return shots.stream().map(Shot::index).toList(); }</span>
+    }
+
+    private final Grid grid;
+    private final Limits limits;
+    private final int[] cover, remaining;
+    private final long[][] transitions;
+<span class="fc" id="L44">    private final Set&lt;Integer&gt; failed = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L45">    private long shortest = Long.MAX_VALUE;</span>
+    private int chosen;
+<span class="fc" id="L47">    private int count = Integer.MAX_VALUE;</span>
+
+    static Map&lt;String, Double&gt; peaks(List&lt;Probe&gt; probes) {
+<span class="fc" id="L50">        var result = new HashMap&lt;String, Double&gt;();</span>
+<span class="fc bfc" id="L51" title="All 2 branches covered.">        for (var probe : probes) {</span>
+<span class="fc" id="L52">            probe.areas().forEach((name, sample) -&gt; result.merge(name, sample.detail(), Math::max));</span>
+<span class="fc" id="L53">        }</span>
+<span class="fc" id="L54">        return Map.copyOf(result);</span>
+    }
+
+<span class="fc" id="L57">    PortraitPlanner(Grid grid, List&lt;Probe&gt; probes, List&lt;Timing&gt; times, Limits limits) {</span>
+<span class="fc" id="L58">        this.grid = grid;</span>
+<span class="fc" id="L59">        this.limits = limits;</span>
+<span class="fc" id="L60">        int n = grid.count();</span>
+<span class="pc bpc" id="L61" title="2 of 4 branches missed.">        if (probes.size() != n || times.size() != n) throw new IllegalArgumentException(&quot;Incomplete calibration&quot;);</span>
+<span class="fc" id="L62">        cover = new int[n];</span>
+<span class="fc" id="L63">        remaining = new int[n + 1];</span>
+<span class="fc" id="L64">        transitions = new long[n][n];</span>
+<span class="fc" id="L65">        var peaks = peaks(probes);</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">        for (int area = 0; area &lt; AREAS.size(); area++) {</span>
+<span class="fc" id="L67">            String name = AREAS.get(area);</span>
+<span class="fc" id="L68">            double best = peaks.getOrDefault(name, 0.);</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            for (int i = 0; i &lt; n; i++) {</span>
+<span class="fc" id="L70">                var sample = probes.get(i).areas().get(name);</span>
+<span class="pc bpc" id="L71" title="1 of 4 branches missed.">                if (sample == null || !(sample.detail() &gt;= Math.max(3, .85 * best))) continue;</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">                if (sample.shadows()) cover[i] |= 1 &lt;&lt; (2 * area);</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                if (sample.highlights()) cover[i] |= 2 &lt;&lt; (2 * area);</span>
+            }
+        }
+        // Model the interval between shutter commands. Transfers enter this estimate only
+        // on a synchronous camera. Positioning before the first shot is outside the window.
+<span class="fc" id="L78">        long[] travel = new long[grid.positions()];</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">        for (int p = 1; p &lt; grid.positions(); p++) {</span>
+<span class="fc" id="L80">            travel[p] = travel[p - 1] + times.get(p * grid.offsets().size()).focusMillis() + grid.settleMillis();</span>
+        }
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        for (int i = n - 1; i &gt;= 0; i--) {</span>
+<span class="fc" id="L83">            remaining[i] = remaining[i + 1] | cover[i];</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            for (int j = i + 1; j &lt; n; j++) {</span>
+<span class="fc" id="L85">                long move = travel[grid.position(j)] - travel[grid.position(i)];</span>
+<span class="fc" id="L86">                transitions[i][j] = times.get(i).captureMillis() + times.get(j).exposureMillis()</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">                        + (grid.position(i) == grid.position(j) ? grid.settleMillis() : move);</span>
+            }
+        }
+<span class="fc" id="L90">    }</span>
+
+    @FunctionalInterface
+    interface Trial {
+        List&lt;String&gt; unresolved(List&lt;Integer&gt; indices) throws IOException;
+    }
+
+    static Plan solve(RunRecord run, List&lt;Probe&gt; probes, Limits limits, Trial trial) throws IOException {
+<span class="fc" id="L98">        var times = run.frames().stream().map(CaptureRecipeService.FrameView::timing).toList();</span>
+<span class="fc" id="L99">        var first = run.frames().getFirst();</span>
+<span class="fc" id="L100">        var grid = run.portrait().grid();</span>
+<span class="fc" id="L101">        var planner = new PortraitPlanner(grid, probes, times, limits);</span>
+<span class="fc" id="L102">        var missing = labels(ALL &amp; ~planner.remaining[0]);</span>
+<span class="fc" id="L103">        String reason = null;</span>
+<span class="pc bpc" id="L104" title="1 of 2 branches missed.">        if (!missing.isEmpty()) reason = &quot;Missing sharp shadow or highlight detail. Check framing, focus range and EV offsets.&quot;;</span>
+<span class="pc bpc" id="L105" title="1 of 2 branches missed.">        else if (!consistent(probes)) reason = &quot;Subject position or lighting changed during calibration.&quot;;</span>
+        else {
+            // Geometrically plausible coverage can still fail after local registration.
+            // Try up to four distinct candidates on test pixels before arming a fresh run.
+<span class="fc" id="L109">            reason = &quot;No joint focus and exposure sequence fits these limits. Check the sweep and time budget.&quot;;</span>
+<span class="pc bpc" id="L110" title="1 of 4 branches missed.">            for (int attempt = 0; attempt &lt; 4 &amp;&amp; planner.select(); attempt++) {</span>
+<span class="fc" id="L111">                var indices = planner.selected().stream().map(Shot::index).toList();</span>
+<span class="fc" id="L112">                missing = trial.unresolved(indices);</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">                if (missing.isEmpty()) {</span>
+<span class="fc" id="L114">                    reason = null;</span>
+<span class="fc" id="L115">                    break;</span>
+                }
+<span class="fc" id="L117">                reason = &quot;Test fusion left unresolved regions. Check movement, framing and focus spacing.&quot;;</span>
+<span class="fc" id="L118">                planner.failed.add(planner.chosen);</span>
+<span class="fc" id="L119">                planner.chosen = 0;</span>
+<span class="fc" id="L120">                planner.shortest = Long.MAX_VALUE;</span>
+<span class="fc" id="L121">                planner.count = Integer.MAX_VALUE;</span>
+            }
+        }
+<span class="fc" id="L124">        var shots = planner.selected();</span>
+<span class="fc bfc" id="L125" title="All 4 branches covered.">        return new Plan(run.id(), run.cameraId(), shots, missing, shots.isEmpty() ? 0 : planner.shortest,</span>
+<span class="fc" id="L126">                reason == null, reason, first.acknowledgedEv() - first.evOffset(),</span>
+<span class="fc" id="L127">                grid.focusStep(), grid.settleMillis(), grid.positions(), grid.offsets(), first.timing().deferred());</span>
+    }
+
+    private static boolean consistent(List&lt;Probe&gt; probes) {
+        // A sweep often starts at a defocused extreme. Compare to the centre of the
+        // observations so that the least certain landmarks do not define every tolerance.
+<span class="fc" id="L133">        double span = median(probes, Probe::eyeSpan);</span>
+<span class="fc" id="L134">        double x = median(probes, Probe::centerX);</span>
+<span class="fc" id="L135">        double y = median(probes, Probe::centerY);</span>
+<span class="fc" id="L136">        double level = median(probes, Probe::level);</span>
+<span class="pc bpc" id="L137" title="1 of 2 branches missed.">        return probes.stream().allMatch(p -&gt; Math.abs(p.eyeSpan() / span - 1) &lt;= .12</span>
+<span class="pc bpc" id="L138" title="1 of 2 branches missed.">                &amp;&amp; Math.hypot(p.centerX() - x, p.centerY() - y) &lt; .35 * span</span>
+<span class="pc bpc" id="L139" title="1 of 2 branches missed.">                &amp;&amp; Math.abs(p.level() - level) &lt; 50);</span>
+    }
+
+    private static double median(List&lt;Probe&gt; probes, ToDoubleFunction&lt;Probe&gt; value) {
+<span class="fc" id="L143">        double[] sorted = probes.stream().mapToDouble(value).sorted().toArray();</span>
+<span class="fc" id="L144">        return (sorted[sorted.length / 2] + sorted[(sorted.length - 1) / 2]) * .5;</span>
+    }
+
+    boolean select() {
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        if (remaining[0] != ALL) return false;</span>
+        // The coverage solver knows neither transition costs nor the need for distinct
+        // exposures and lens positions. Use its result as a bound and a possible incumbent.
+<span class="fc" id="L151">        var sets = IntStream.of(cover).mapToObj(PortraitPlanner::bits).toList();</span>
+<span class="fc" id="L152">        var lower = MinimumCover.solve(bits(ALL), sets, 10_000, false, ignored -&gt; {});</span>
+<span class="pc bpc" id="L153" title="1 of 4 branches missed.">        if (lower.status() == MinimumCover.Status.MINIMUM &amp;&amp; lower.selected().size() &gt; limits.maxFrames()) return false;</span>
+<span class="fc" id="L154">        int seed = 0;</span>
+<span class="fc bfc" id="L155" title="All 2 branches covered.">        for (int i : lower.selected()) seed |= 1 &lt;&lt; i;</span>
+<span class="pc bpc" id="L156" title="1 of 2 branches missed.">        if (seed != 0) search(0, -1, 0, 0, 0, 0, 0, seed);</span>
+<span class="fc" id="L157">        search(0, -1, 0, 0, 0, 0, 0, (1 &lt;&lt; cover.length) - 1);</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">        return chosen != 0;</span>
+    }
+
+<span class="fc" id="L161">    private static BitSet bits(int mask) { return BitSet.valueOf(new long[]{mask}); }</span>
+
+    private void search(int next, int last, int mask, int passed, int positions, int offsets, long elapsed, int allowed) {
+<span class="fc" id="L164">        int size = Integer.bitCount(mask);</span>
+<span class="pc bpc" id="L165" title="1 of 6 branches missed.">        if (elapsed &gt; limits.maxMillis() || (passed | remaining[next]) != ALL || size &gt; count) return;</span>
+<span class="fc bfc" id="L166" title="All 8 branches covered.">        if (passed == ALL &amp;&amp; !failed.contains(mask) &amp;&amp; Integer.bitCount(positions) &gt;= 2 &amp;&amp; Integer.bitCount(offsets) &gt;= 2) {</span>
+<span class="fc bfc" id="L167" title="All 4 branches covered.">            if (size &lt; count || elapsed &lt; shortest) {</span>
+<span class="fc" id="L168">                chosen = mask;</span>
+<span class="fc" id="L169">                shortest = elapsed;</span>
+<span class="fc" id="L170">                count = size;</span>
+            }
+<span class="fc" id="L172">            return;</span>
+        }
+<span class="fc bfc" id="L174" title="All 4 branches covered.">        if (size &gt;= limits.maxFrames() || size &gt;= count) return;</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        for (int i = next; i &lt; cover.length; i++) {</span>
+<span class="pc bpc" id="L176" title="1 of 4 branches missed.">            if (cover[i] == 0 || (allowed &amp; (1 &lt;&lt; i)) == 0) continue;</span>
+<span class="fc" id="L177">            search(i + 1, i, mask | (1 &lt;&lt; i), passed | cover[i], positions | (1 &lt;&lt; grid.position(i)),</span>
+<span class="fc" id="L178">                    offsets | (1 &lt;&lt; (i % grid.offsets().size())),</span>
+<span class="fc bfc" id="L179" title="All 2 branches covered.">                    elapsed + (last == -1 ? 0 : transitions[last][i]), allowed);</span>
+        }
+<span class="fc" id="L181">    }</span>
+
+    List&lt;Shot&gt; selected() {
+<span class="fc bfc" id="L184" title="All 2 branches covered.">        return IntStream.range(0, cover.length).filter(i -&gt; (chosen &amp; (1 &lt;&lt; i)) != 0)</span>
+<span class="fc" id="L185">                .mapToObj(i -&gt; new Shot(i, grid.position(i), grid.ev(i), labels(cover[i]))).toList();</span>
+    }
+
+    private static List&lt;String&gt; labels(int mask) {
+<span class="fc" id="L189">        var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">        for (int i = 0; i &lt; AREAS.size(); i++) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">            if ((mask &amp; (1 &lt;&lt; (2 * i))) != 0) result.add(AREAS.get(i) + &quot;_SHADOWS&quot;);</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">            if ((mask &amp; (2 &lt;&lt; (2 * i))) != 0) result.add(AREAS.get(i) + &quot;_HIGHLIGHTS&quot;);</span>
+        }
+<span class="fc" id="L194">        return List.copyOf(result);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

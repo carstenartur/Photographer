@@ -3,6 +3,8 @@
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.photographer.focusstack.app.api.ApiPaths;
+import com.photographer.focusstack.analysis.service.FocusFusion;
+import com.photographer.focusstack.analysis.service.FocusRegions;
 import com.photographer.focusstack.analysis.service.StackMerger;
 import com.photographer.focusstack.analysis.service.StackFileProcessor;
 import com.photographer.focusstack.camera.service.FrameDataStore;
@@ -10,9 +12,11 @@ import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
 import com.photographer.focusstack.camera.service.StackingJobService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.FileSystemUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -23,9 +27,11 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * REST endpoint for merging a focus-stack sequence into a single all-in-focus image.
@@ -35,7 +41,7 @@ import java.util.Map;
  *
  * &lt;p&gt;When a {@code jobId} is supplied the merge result is cached in memory so it
  * can later be retrieved via {@code GET /api/v1/analysis/merge-result/{jobId}}. The legacy
-     * {@code /api/**} route remains a temporary compatibility alias.
+ * {@code /api/**} route remains a temporary compatibility alias.
  */
 @RestController
 @RequestMapping({ApiPaths.V1 + &quot;/analysis&quot;, ApiPaths.LEGACY + &quot;/analysis&quot;})
@@ -49,21 +55,21 @@ public class StackMergeController {
 
     private static final long MAX_CACHE_BYTES = 64L &lt;&lt; 20;
     private static final int MIN_CACHE_ENTRY_WEIGHT = 128 &lt;&lt; 10;
-<span class="fc" id="L52">    private final Cache&lt;CacheKey, CachedMerge&gt; mergeResultCache = Caffeine.newBuilder()</span>
-<span class="fc" id="L53">            .maximumWeight(Math.min(MAX_CACHE_BYTES, Runtime.getRuntime().maxMemory() / 16))</span>
-<span class="fc" id="L54">            .weigher((CacheKey key, CachedMerge value) -&gt; Math.max(MIN_CACHE_ENTRY_WEIGHT, value.png().length))</span>
-<span class="fc" id="L55">            .build();</span>
+<span class="fc" id="L58">    private final Cache&lt;CacheKey, CachedMerge&gt; mergeResultCache = Caffeine.newBuilder()</span>
+<span class="fc" id="L59">            .maximumWeight(Math.min(MAX_CACHE_BYTES, Runtime.getRuntime().maxMemory() / 16))</span>
+<span class="fc" id="L60">            .weigher((CacheKey key, CachedMerge value) -&gt; Math.max(MIN_CACHE_ENTRY_WEIGHT, value.png().length))</span>
+<span class="fc" id="L61">            .build();</span>
 
     public StackMergeController(
             StackMerger stackMerger,
             StackFileProcessor stackFiles,
             StackingJobService jobs,
-<span class="fc" id="L61">            FrameDataStore frames) {</span>
-<span class="fc" id="L62">        this.stackMerger = stackMerger;</span>
-<span class="fc" id="L63">        this.stackFiles = stackFiles;</span>
-<span class="fc" id="L64">        this.jobs = jobs;</span>
-<span class="fc" id="L65">        this.frames = frames;</span>
-<span class="fc" id="L66">    }</span>
+<span class="fc" id="L67">            FrameDataStore frames) {</span>
+<span class="fc" id="L68">        this.stackMerger = stackMerger;</span>
+<span class="fc" id="L69">        this.stackFiles = stackFiles;</span>
+<span class="fc" id="L70">        this.jobs = jobs;</span>
+<span class="fc" id="L71">        this.frames = frames;</span>
+<span class="fc" id="L72">    }</span>
 
     /**
      * Merges the supplied frames into a single all-in-focus image using EDF.
@@ -71,105 +77,155 @@ public class StackMergeController {
      * @param frames 2–100 image files (JPEG or PNG recommended)
      * @param jobId  optional job identifier; if supplied the result is cached for
      *               later retrieval via {@code GET /api/analysis/merge-result/{jobId}}
+     * @param sml optional grid columns, rows and zero-based required tile indices
+     * @param fusion focus weighting and colour combination
      * @return merged PNG image as binary response
      */
     @PostMapping(value = &quot;/merge-stack&quot;, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = &quot;Merge stack frames into a PNG&quot;)
     public ResponseEntity&lt;?&gt; mergeStack(
             @RequestPart(&quot;frames&quot;) List&lt;MultipartFile&gt; frames,
-            @RequestParam(value = &quot;jobId&quot;, required = false) String jobId) throws IOException {
-
-<span class="nc bnc" id="L82" title="All 4 branches missed.">        if (frames == null || frames.size() &lt; 2) {</span>
-<span class="nc" id="L83">            return ResponseEntity.badRequest()</span>
-<span class="nc" id="L84">                    .body(Map.of(&quot;error&quot;, &quot;At least 2 frames are required for merging&quot;));</span>
+            @RequestParam(value = &quot;jobId&quot;, required = false) String jobId,
+            @RequestParam(value = &quot;fusion&quot;, defaultValue = &quot;PIXEL&quot;) FocusFusion fusion,
+            @RequestParam(value = &quot;sml&quot;, required = false) List&lt;Integer&gt; sml) throws IOException {
+<span class="fc" id="L91">        FocusRegions regions = FocusRegions.parse(sml);</span>
+<span class="pc bpc" id="L92" title="2 of 4 branches missed.">        if (frames == null || frames.size() &lt; 2) {</span>
+<span class="nc" id="L93">            return ResponseEntity.badRequest()</span>
+<span class="nc" id="L94">                    .body(Map.of(&quot;error&quot;, &quot;At least 2 frames are required for merging&quot;));</span>
         }
-<span class="nc bnc" id="L86" title="All 2 branches missed.">        if (frames.size() &gt; 100) {</span>
-<span class="nc" id="L87">            return ResponseEntity.badRequest()</span>
-<span class="nc" id="L88">                    .body(Map.of(&quot;error&quot;, &quot;Maximum 100 frames supported per merge&quot;));</span>
-        }
-
-<span class="nc" id="L91">        List&lt;byte[]&gt; frameData = new ArrayList&lt;&gt;(frames.size());</span>
-<span class="nc bnc" id="L92" title="All 2 branches missed.">        for (MultipartFile frame : frames) {</span>
-<span class="nc" id="L93">            frameData.add(frame.getBytes());</span>
-<span class="nc" id="L94">        }</span>
-
-<span class="nc" id="L96">        byte[] merged = stackMerger.merge(frameData);</span>
-
-<span class="nc bnc" id="L98" title="All 2 branches missed.">        if (merged.length == 0) {</span>
-<span class="nc" id="L99">            return ResponseEntity.internalServerError()</span>
-<span class="nc" id="L100">                    .body(Map.of(&quot;error&quot;, &quot;Stack merge produced no output — check frame format&quot;));</span>
+<span class="pc bpc" id="L96" title="1 of 2 branches missed.">        if (frames.size() &gt; 100) {</span>
+<span class="nc" id="L97">            return ResponseEntity.badRequest()</span>
+<span class="nc" id="L98">                    .body(Map.of(&quot;error&quot;, &quot;Maximum 100 frames supported per merge&quot;));</span>
         }
 
-<span class="nc bnc" id="L103" title="All 4 branches missed.">        if (jobId != null &amp;&amp; !jobId.isBlank()) {</span>
-<span class="nc" id="L104">            mergeResultCache.put(new CacheKey(jobId, false), new CachedMerge(List.of(), merged, null, 0));</span>
+<span class="pc bpc" id="L101" title="3 of 4 branches missed.">        CachedMerge result = fusion == FocusFusion.PIXEL &amp;&amp; regions == null</span>
+<span class="pc" id="L102">                ? mergePixelUpload(frames) : mergeFileUpload(frames, fusion, regions);</span>
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">        if (result.png().length == 0) {</span>
+<span class="nc" id="L104">            return ResponseEntity.internalServerError()</span>
+<span class="nc" id="L105">                    .body(Map.of(&quot;error&quot;, &quot;Stack merge produced no output — check frame format&quot;));</span>
         }
 
-<span class="nc" id="L107">        return ResponseEntity.ok()</span>
-<span class="nc" id="L108">                .contentType(MediaType.IMAGE_PNG)</span>
-<span class="nc" id="L109">                .body(merged);</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">        if (jobId != null &amp;&amp; !jobId.isBlank()) {</span>
+<span class="fc" id="L109">            mergeResultCache.put(new CacheKey(jobId, false, fusion, regions), result);</span>
+        }
+<span class="fc" id="L111">        return pngResponse(result, fusion);</span>
+    }
+
+    private CachedMerge mergePixelUpload(List&lt;MultipartFile&gt; frames) throws IOException {
+<span class="nc" id="L115">        List&lt;byte[]&gt; frameData = new ArrayList&lt;&gt;(frames.size());</span>
+<span class="nc bnc" id="L116" title="All 2 branches missed.">        for (MultipartFile frame : frames) {</span>
+<span class="nc" id="L117">            frameData.add(frame.getBytes());</span>
+<span class="nc" id="L118">        }</span>
+
+<span class="nc" id="L120">        return new CachedMerge(List.of(), stackMerger.merge(frameData), null, 0, 0, 0, null);</span>
+    }
+
+    // Use the same admission budget and RAW fallback as stored jobs. Never trust uploaded file names.
+    private CachedMerge mergeFileUpload(List&lt;MultipartFile&gt; frames, FocusFusion fusion, FocusRegions regions)
+            throws IOException {
+<span class="fc" id="L126">        var directory = Files.createTempDirectory(&quot;stack-merge-&quot;);</span>
+        try {
+<span class="fc" id="L128">            var originals = new ArrayList&lt;OriginalFrame&gt;(frames.size());</span>
+<span class="fc bfc" id="L129" title="All 2 branches covered.">            for (MultipartFile frame : frames) {</span>
+<span class="fc" id="L130">                String name = &quot;frame-&quot; + originals.size();</span>
+<span class="fc" id="L131">                var path = directory.resolve(name);</span>
+<span class="fc" id="L132">                frame.transferTo(path);</span>
+<span class="fc" id="L133">                originals.add(new OriginalFrame(name, path));</span>
+<span class="fc" id="L134">            }</span>
+<span class="fc" id="L135">            var result = stackFiles.merge(originals, fusion, regions);</span>
+<span class="fc" id="L136">            return new CachedMerge(List.of(), result.png(), result.source(), result.frameCount(),</span>
+<span class="fc" id="L137">                    result.adjustedFrames(), result.locallyAdjustedFrames(), result.selection());</span>
+        } finally {
+<span class="fc" id="L139">            FileSystemUtils.deleteRecursively(directory);</span>
+        }
     }
 
     /** Develops and merges the original files already stored for a capture job. */
     @PostMapping(&quot;/merge-stored-stack/{jobId}&quot;)
     @Operation(summary = &quot;Merge the original stored frames for a capture job&quot;)
-    public ResponseEntity&lt;?&gt; mergeStoredStack(@PathVariable String jobId) throws IOException {
-<span class="fc" id="L116">        List&lt;String&gt; ids = jobs.getJob(jobId).frames();</span>
-<span class="pc bpc" id="L117" title="2 of 4 branches missed.">        if (ids.size() &lt; 2 || ids.size() &gt; 100) {</span>
-<span class="nc" id="L118">            return ResponseEntity.badRequest()</span>
-<span class="nc" id="L119">                    .body(Map.of(&quot;error&quot;, &quot;Between 2 and 100 frames are required for merging&quot;));</span>
+    public ResponseEntity&lt;?&gt; mergeStoredStack(@PathVariable String jobId,
+            @RequestParam(value = &quot;fusion&quot;, defaultValue = &quot;PIXEL&quot;) FocusFusion fusion,
+            @RequestParam(value = &quot;sml&quot;, required = false) List&lt;Integer&gt; sml) throws IOException {
+<span class="fc" id="L149">        FocusRegions regions = FocusRegions.parse(sml);</span>
+<span class="fc" id="L150">        List&lt;String&gt; ids = jobs.getJob(jobId).frames();</span>
+<span class="pc bpc" id="L151" title="2 of 4 branches missed.">        if (ids.size() &lt; 2 || ids.size() &gt; 100) {</span>
+<span class="nc" id="L152">            return ResponseEntity.badRequest()</span>
+<span class="nc" id="L153">                    .body(Map.of(&quot;error&quot;, &quot;Between 2 and 100 frames are required for merging&quot;));</span>
         }
-<span class="fc" id="L121">        var cacheKey = new CacheKey(jobId, true);</span>
-<span class="fc" id="L122">        CachedMerge cached = mergeResultCache.getIfPresent(cacheKey);</span>
-<span class="pc bpc" id="L123" title="3 of 4 branches missed.">        if (cached != null &amp;&amp; ids.equals(cached.frameIds())) {</span>
-<span class="nc" id="L124">            return pngResponse(cached);</span>
+<span class="fc" id="L155">        var cacheKey = new CacheKey(jobId, true, fusion, regions);</span>
+<span class="fc" id="L156">        CachedMerge cached = mergeResultCache.getIfPresent(cacheKey);</span>
+<span class="pc bpc" id="L157" title="3 of 4 branches missed.">        if (cached != null &amp;&amp; ids.equals(cached.frameIds())) {</span>
+<span class="nc" id="L158">            return pngResponse(cached, fusion);</span>
         }
-<span class="fc" id="L126">        List&lt;OriginalFrame&gt; originals = new ArrayList&lt;&gt;(ids.size());</span>
-<span class="fc bfc" id="L127" title="All 2 branches covered.">        for (String id : ids) {</span>
-<span class="fc" id="L128">            OriginalFrame original = frames.getOriginalFrame(id);</span>
-<span class="fc bfc" id="L129" title="All 2 branches covered.">            if (original != null) {</span>
-<span class="fc" id="L130">                originals.add(original);</span>
+<span class="fc" id="L160">        List&lt;OriginalFrame&gt; originals = new ArrayList&lt;&gt;(ids.size());</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        for (String id : ids) {</span>
+<span class="fc" id="L162">            OriginalFrame original = frames.getOriginalFrame(id);</span>
+<span class="fc bfc" id="L163" title="All 2 branches covered.">            if (original != null) {</span>
+<span class="fc" id="L164">                originals.add(original);</span>
             }
-<span class="fc" id="L132">        }</span>
-<span class="pc bpc" id="L133" title="1 of 2 branches missed.">        if (originals.isEmpty()) {</span>
-<span class="nc" id="L134">            return ResponseEntity.status(HttpStatus.NOT_FOUND)</span>
-<span class="nc" id="L135">                    .body(Map.of(&quot;error&quot;, &quot;No stored stack originals were found&quot;));</span>
+<span class="fc" id="L166">        }</span>
+<span class="pc bpc" id="L167" title="2 of 6 branches missed.">        if (originals.isEmpty() || regions != null &amp;&amp; originals.size() != ids.size()) {</span>
+<span class="nc" id="L168">            return ResponseEntity.status(HttpStatus.NOT_FOUND)</span>
+<span class="nc" id="L169">                    .body(Map.of(&quot;error&quot;, &quot;Required stack originals are missing&quot;));</span>
         }
-<span class="fc" id="L137">        StackFileProcessor.Result result = stackFiles.merge(originals);</span>
-<span class="fc" id="L138">        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount());</span>
-<span class="fc" id="L139">        mergeResultCache.put(cacheKey, merged);</span>
-<span class="fc" id="L140">        return pngResponse(merged);</span>
+<span class="fc" id="L171">        StackFileProcessor.Result result = stackFiles.merge(originals, fusion, regions);</span>
+<span class="fc" id="L172">        var merged = new CachedMerge(ids, result.png(), result.source(), result.frameCount(),</span>
+<span class="fc" id="L173">                result.adjustedFrames(), result.locallyAdjustedFrames(), result.selection());</span>
+<span class="fc" id="L174">        mergeResultCache.put(cacheKey, merged);</span>
+<span class="fc" id="L175">        return pngResponse(merged, fusion);</span>
     }
 
     /**
      * Returns the cached merge result for the given job, if available.
      *
      * @param jobId the job identifier used when calling {@code /merge-stack}
+     * @param sml optional grid columns, rows and zero-based required tile indices
+     * @param fusion method used to create the cached result
      * @return the merged PNG image, or 404 if no result is cached for this job
      */
     @GetMapping(&quot;/merge-result/{jobId}&quot;)
     @Operation(summary = &quot;Get cached merged PNG by job id&quot;)
-    public ResponseEntity&lt;?&gt; getMergeResult(@PathVariable String jobId) {
-<span class="fc" id="L152">        CachedMerge cached = mergeResultCache.getIfPresent(new CacheKey(jobId, true));</span>
-<span class="pc bpc" id="L153" title="1 of 2 branches missed.">        if (cached == null) {</span>
-<span class="nc" id="L154">            cached = mergeResultCache.getIfPresent(new CacheKey(jobId, false));</span>
+    public ResponseEntity&lt;?&gt; getMergeResult(@PathVariable String jobId,
+            @RequestParam(value = &quot;fusion&quot;, defaultValue = &quot;PIXEL&quot;) FocusFusion fusion,
+            @RequestParam(value = &quot;sml&quot;, required = false) List&lt;Integer&gt; sml) {
+<span class="fc" id="L191">        FocusRegions regions = FocusRegions.parse(sml);</span>
+<span class="fc" id="L192">        CachedMerge cached = mergeResultCache.getIfPresent(new CacheKey(jobId, true, fusion, regions));</span>
+<span class="fc bfc" id="L193" title="All 2 branches covered.">        if (cached == null) {</span>
+<span class="fc" id="L194">            cached = mergeResultCache.getIfPresent(new CacheKey(jobId, false, fusion, regions));</span>
         }
-<span class="pc bpc" id="L156" title="1 of 2 branches missed.">        if (cached == null) {</span>
-<span class="nc" id="L157">            return ResponseEntity.notFound().build();</span>
+<span class="fc bfc" id="L196" title="All 2 branches covered.">        if (cached == null) {</span>
+<span class="fc" id="L197">            return ResponseEntity.notFound().build();</span>
         }
-<span class="fc" id="L159">        return pngResponse(cached);</span>
+<span class="fc" id="L199">        return pngResponse(cached, fusion);</span>
     }
 
-    private static ResponseEntity&lt;byte[]&gt; pngResponse(CachedMerge merged) {
-<span class="fc" id="L163">        var response = ResponseEntity.ok().contentType(MediaType.IMAGE_PNG);</span>
-<span class="pc bpc" id="L164" title="1 of 2 branches missed.">        if (merged.source() != null) {</span>
-<span class="fc" id="L165">            response.header(&quot;X-Photographer-Stack-Source&quot;, merged.source().name())</span>
-<span class="fc" id="L166">                    .header(&quot;X-Photographer-Stack-Frame-Count&quot;, Integer.toString(merged.frameCount()));</span>
+    private static ResponseEntity&lt;byte[]&gt; pngResponse(CachedMerge merged, FocusFusion fusion) {
+<span class="fc" id="L203">        var response = ResponseEntity.ok().contentType(MediaType.IMAGE_PNG)</span>
+<span class="fc" id="L204">                .header(&quot;X-Photographer-Stack-Fusion&quot;, fusion.name())</span>
+<span class="fc" id="L205">                .header(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS, &quot;X-Photographer-Stack-Fusion&quot;,</span>
+                        &quot;X-Photographer-Stack-Source&quot;, &quot;X-Photographer-Stack-Frame-Count&quot;,
+                        &quot;X-Photographer-Stack-Adjusted&quot;, &quot;X-Photographer-Stack-Local&quot;,
+                        &quot;X-Photographer-Stack-Selection&quot;, &quot;X-Photographer-Stack-Indices&quot;);
+<span class="fc bfc" id="L209" title="All 2 branches covered.">        if (merged.selection() != null) {</span>
+<span class="fc" id="L210">            response.header(&quot;X-Photographer-Stack-Selection&quot;, merged.selection().status().name());</span>
+<span class="fc" id="L211">            response.header(&quot;X-Photographer-Stack-Indices&quot;, merged.selection().indices().stream()</span>
+<span class="fc" id="L212">                    .map(String::valueOf).collect(Collectors.joining(&quot;,&quot;)));</span>
         }
-<span class="fc" id="L168">        return response.body(merged.png());</span>
+<span class="fc bfc" id="L214" title="All 2 branches covered.">        if (fusion.adaptive()) {</span>
+<span class="fc" id="L215">            response.header(&quot;X-Photographer-Stack-Adjusted&quot;, Integer.toString(merged.adjustedFrames()));</span>
+<span class="fc" id="L216">            response.header(&quot;X-Photographer-Stack-Local&quot;, Integer.toString(merged.locallyAdjustedFrames()));</span>
+        }
+<span class="pc bpc" id="L218" title="1 of 2 branches missed.">        if (merged.source() != null) {</span>
+<span class="fc" id="L219">            response.header(&quot;X-Photographer-Stack-Source&quot;, merged.source().name())</span>
+<span class="fc" id="L220">                    .header(&quot;X-Photographer-Stack-Frame-Count&quot;, Integer.toString(merged.frameCount()));</span>
+        }
+<span class="fc" id="L222">        return response.body(merged.png());</span>
     }
 
-<span class="fc" id="L171">    private record CacheKey(String jobId, boolean storedOriginals) {}</span>
+<span class="fc" id="L225">    private record CacheKey(String jobId, boolean storedOriginals, FocusFusion fusion, FocusRegions regions) {}</span>
 
-<span class="fc" id="L173">    private record CachedMerge(List&lt;String&gt; frameIds, byte[] png, StackFileProcessor.Source source, int frameCount) {}</span>
+<span class="fc" id="L227">    private record CachedMerge(List&lt;String&gt; frameIds, byte[] png, StackFileProcessor.Source source,</span>
+                               int frameCount, int adjustedFrames, int locallyAdjustedFrames,
+                               FocusRegions.Selection selection) {}
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

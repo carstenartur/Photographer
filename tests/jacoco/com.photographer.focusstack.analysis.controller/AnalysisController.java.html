@@ -130,27 +130,28 @@ public class AnalysisController {
     public ResponseEntity&lt;?&gt; focusCoverage(@RequestPart(&quot;images&quot;) List&lt;MultipartFile&gt; images,
             @RequestParam double threshold, @RequestParam(defaultValue = &quot;64&quot;) int blockSize,
             @RequestParam(required = false) List&lt;Integer&gt; tiles,
-            @RequestParam(defaultValue = &quot;10000&quot;) int maxSearchNodes) throws IOException {
-<span class="pc bpc" id="L134" title="2 of 4 branches missed.">        if (images.isEmpty() || images.size() &gt; FocusStackCoverage.MAX_FRAMES)</span>
-<span class="nc" id="L135">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, &quot;Supply 1 to 48 registered images in acquisition order&quot;));</span>
-<span class="pc bpc" id="L136" title="1 of 2 branches missed.">        if (images.stream().mapToLong(MultipartFile::getSize).sum() &gt; 256L * 1024 * 1024)</span>
-<span class="nc" id="L137">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, &quot;Stack exceeds 256 MiB; crop or use fewer frames&quot;));</span>
+            @RequestParam(defaultValue = &quot;10000&quot;) int maxSearchNodes,
+            @RequestParam(defaultValue = &quot;ANY&quot;) ImageJProcessor.LineOrientation lineOrientation) throws IOException {
+<span class="pc bpc" id="L135" title="2 of 4 branches missed.">        if (images.isEmpty() || images.size() &gt; FocusStackCoverage.MAX_FRAMES)</span>
+<span class="nc" id="L136">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, &quot;Supply 1 to 48 registered images in acquisition order&quot;));</span>
+<span class="pc bpc" id="L137" title="1 of 2 branches missed.">        if (images.stream().mapToLong(MultipartFile::getSize).sum() &gt; 256L * 1024 * 1024)</span>
+<span class="nc" id="L138">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, &quot;Stack exceeds 256 MiB; crop or use fewer frames&quot;));</span>
         try {
-<span class="fc" id="L139">            var maps = new ArrayList&lt;FocusStackCoverage.FrameMap&gt;(images.size());</span>
-<span class="fc bfc" id="L140" title="All 2 branches covered.">            for (MultipartFile image : images) maps.add(imageJProcessor.coverageMap(image.getBytes(), blockSize));</span>
-<span class="fc" id="L141">            return ResponseEntity.ok(FocusStackCoverage.evaluate(maps, threshold, tiles, maxSearchNodes));</span>
-<span class="fc" id="L142">        } catch (IllegalArgumentException e) {</span>
-<span class="fc" id="L143">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, e.getMessage()));</span>
+<span class="fc" id="L140">            var maps = new ArrayList&lt;FocusStackCoverage.FrameMap&gt;(images.size());</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            for (MultipartFile image : images) maps.add(imageJProcessor.coverageMap(image.getBytes(), blockSize, lineOrientation));</span>
+<span class="fc" id="L142">            return ResponseEntity.ok(FocusStackCoverage.evaluate(maps, threshold, tiles, maxSearchNodes));</span>
+<span class="fc" id="L143">        } catch (IllegalArgumentException e) {</span>
+<span class="fc" id="L144">            return ResponseEntity.badRequest().body(Map.of(&quot;error&quot;, e.getMessage()));</span>
         }
     }
 
     @GetMapping(&quot;/health&quot;)
     @Operation(summary = &quot;Get analysis service health&quot;)
     public ResponseEntity&lt;Map&lt;String, String&gt;&gt; health() {
-<span class="fc" id="L150">        return ResponseEntity.ok(Map.of(</span>
+<span class="fc" id="L151">        return ResponseEntity.ok(Map.of(</span>
                 &quot;status&quot;, &quot;UP&quot;,
                 &quot;service&quot;, &quot;analysis-service&quot;,
-<span class="fc" id="L153">                &quot;imageJVersion&quot;, imageJProcessor.getVersion(),</span>
+<span class="fc" id="L154">                &quot;imageJVersion&quot;, imageJProcessor.getVersion(),</span>
                 &quot;engine&quot;, &quot;ImageJ&quot;));
     }
 }

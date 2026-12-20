@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusGradients.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusGradients.java</span></div><h1>FocusGradients.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+/** Colour-aware contrast along a row, with the same scalar rule at clipped edges and SIMD tails. */
+<span class="fc" id="L4">class FocusGradients {</span>
+<span class="fc" id="L5">    static final FocusGradients INSTANCE = load();</span>
+
+    private static FocusGradients load() {
+<span class="pc bpc" id="L8" title="2 of 4 branches missed.">        if (Runtime.version().feature() == 25 &amp;&amp; ModuleLayer.boot().findModule(&quot;jdk.incubator.vector&quot;).isPresent()) {</span>
+            try {
+<span class="nc" id="L10">                return Class.forName(&quot;com.photographer.focusstack.analysis.service.FocusGradientVectors&quot;)</span>
+<span class="nc" id="L11">                        .asSubclass(FocusGradients.class).getDeclaredConstructor().newInstance();</span>
+<span class="nc" id="L12">            } catch (ClassNotFoundException | LinkageError unavailable) {</span>
+                // A build without the optional Java 25 kernel still supports adaptive fusion.
+<span class="nc" id="L14">            } catch (ReflectiveOperationException error) {</span>
+<span class="nc" id="L15">                throw new ExceptionInInitializerError(error);</span>
+<span class="nc" id="L16">            }</span>
+        }
+<span class="fc" id="L18">        return new FocusGradients();</span>
+    }
+
+    /** Optional kernel for full windows. The strength pass replaces the window sums in place. */
+    interface Blend {
+        int lanes();
+        void strength(int from, int end, int[] above, int[] below, float[] values,
+                      float area, float noise, float variance);
+        void accumulate(int from, int end, int offset, int[] rgb, float[] strengths, byte[] ageRow,
+                        AdaptiveFocusFusion target);
+    }
+
+    Blend blend() {
+<span class="fc" id="L31">        return null;</span>
+    }
+
+    final void horizontal(int[] rgb, int[] narrow, int[] wide, int left, int right) {
+<span class="fc bfc" id="L35" title="All 2 branches covered.">        if (right &lt;= left) return;</span>
+<span class="fc" id="L36">        fill(rgb, rgb, narrow, left, right, 0, 1);</span>
+<span class="fc" id="L37">        wide[left] = contrast(rgb[left], rgb[Math.min(left + 2, right)]);</span>
+<span class="fc" id="L38">        wide[right - 1] = contrast(rgb[Math.max(right - 2, left)], rgb[right]);</span>
+<span class="fc" id="L39">        fill(rgb, rgb, wide, left + 1, right - 1, -1, 2);</span>
+<span class="fc" id="L40">    }</span>
+
+    void fill(int[] a, int[] b, int[] result, int start, int end, int offsetA, int offsetB) {
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        for (int x = start; x &lt; end; x++) {</span>
+<span class="fc" id="L44">            result[x] = contrast(a[x + offsetA], b[x + offsetB]);</span>
+        }
+<span class="fc" id="L46">    }</span>
+
+    // Keep an isoluminant edge visible, but attenuate colour-only noise.
+    static int contrast(int a, int b) {
+<span class="fc" id="L50">        int r = (a &gt;&gt; 16 &amp; 255) - (b &gt;&gt; 16 &amp; 255);</span>
+<span class="fc" id="L51">        int g = (a &gt;&gt; 8 &amp; 255) - (b &gt;&gt; 8 &amp; 255);</span>
+<span class="fc" id="L52">        int blue = (a &amp; 255) - (b &amp; 255);</span>
+<span class="fc" id="L53">        int luminance = (Math.abs(54 * r + 183 * g + 19 * blue) + 128) &gt;&gt; 8;</span>
+<span class="fc" id="L54">        int colour = Math.max(Math.abs(r), Math.max(Math.abs(g), Math.abs(blue)));</span>
+<span class="fc" id="L55">        return Math.max(luminance, (colour - 6) / 2);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

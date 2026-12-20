@@ -19,8 +19,8 @@ public final class FocusStackCoverage {
             List&lt;Integer&gt; selectedFrames, String subsetStatus, int searchNodes) {}
 
     public static Report evaluate(List&lt;FrameMap&gt; frames, double threshold, List&lt;Integer&gt; tiles, int maxSearchNodes) {
-<span class="pc bpc" id="L22" title="3 of 6 branches missed.">        if (frames == null || frames.isEmpty() || frames.size() &gt; MAX_FRAMES)</span>
-<span class="nc" id="L23">            throw new IllegalArgumentException(&quot;Supply 1 to &quot; + MAX_FRAMES + &quot; registered frames&quot;);</span>
+<span class="pc bpc" id="L22" title="2 of 6 branches missed.">        if (frames == null || frames.isEmpty() || frames.size() &gt; MAX_FRAMES)</span>
+<span class="fc" id="L23">            throw new IllegalArgumentException(&quot;Supply 1 to &quot; + MAX_FRAMES + &quot; registered frames&quot;);</span>
 <span class="pc bpc" id="L24" title="1 of 4 branches missed.">        if (!(threshold &gt; 0 &amp;&amp; threshold &lt;= 1)) throw new IllegalArgumentException(&quot;threshold must be in (0,1]&quot;);</span>
 <span class="pc bpc" id="L25" title="2 of 4 branches missed.">        if (maxSearchNodes &lt; 1 || maxSearchNodes &gt; 100_000)</span>
 <span class="nc" id="L26">            throw new IllegalArgumentException(&quot;maxSearchNodes must be in 1..100000&quot;);</span>
@@ -60,7 +60,7 @@ public final class FocusStackCoverage {
 <span class="fc bfc" id="L60" title="All 2 branches covered.">                for (int x = 0; x &lt; cols; x++) {</span>
 <span class="fc" id="L61">                    double score = m.scores()[y][x];</span>
 <span class="pc bpc" id="L62" title="2 of 4 branches missed.">                    if (!(score &gt;= 0 &amp;&amp; score &lt;= 1)) throw new IllegalArgumentException(&quot;Scores must be in [0,1]&quot;);</span>
-<span class="pc bpc" id="L63" title="1 of 4 branches missed.">                    if (score &gt;= threshold &amp;&amp; target.get(y * cols + x)) passes.set(y * cols + x);</span>
+<span class="fc bfc" id="L63" title="All 4 branches covered.">                    if (score &gt;= threshold &amp;&amp; target.get(y * cols + x)) passes.set(y * cols + x);</span>
                 }
             }
 <span class="fc" id="L66">            sets.add(passes);</span>
