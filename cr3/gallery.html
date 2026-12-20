@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CR3 direkt vom Server · Photographer</title>
+<style>
+:root{color-scheme:dark;font:16px/1.5 system-ui;background:#101718;color:#f2f6f5}
+body{max-width:1120px;margin:4vh auto;padding:0 5vw}
+header,a,small{color:#92d9c5}
+header{letter-spacing:.15em;font-size:.8rem}
+h1{font-size:clamp(1.7rem,5vw,3rem);margin:.4em 0;letter-spacing:-.04em}
+h2{font-size:1.2rem;margin:.5rem 0 1rem}
+p{max-width:70ch;color:#c5d5d5}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:2rem;margin:2rem 0}
+article{min-width:0;border-top:1px solid #46615f;padding-top:1rem}
+table{width:100%;margin:1rem 0;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}
+th,td{text-align:right;border-bottom:1px solid #304040;padding:.4em 0}
+th:first-child,td:first-child{text-align:left}
+summary{cursor:pointer;color:#92d9c5}
+button{color:inherit;background:transparent;padding:.65rem;border:1px solid;border-radius:6px;cursor:pointer}
+</style>
+<header>PHOTOGRAPHER / CR3</header>
+<h1>RAW direkt vom Webserver</h1>
+<p>Diese beiden Innenaufnahmen zeigen, was bei wenig Licht in den Schatten steckt.
+Zuerst siehst du das eingebettete Kamera-JPEG. Mit „RAW-Vorschau“ lädst du die restlichen Sensordaten und entwickelst das Bild lokal. Ein weiterer Klick zeigt wieder das JPEG.</p>
+<main>
+<article><small>01 &nbsp; / &nbsp; 22,9 MB</small><h2>Canon PowerShot G5 X Mark II</h2>
+<cr3-image loading="lazy" controls src="./sample.cr3" alt="Wandecke in schwachem Licht"></cr3-image></article>
+<article><small>02 &nbsp; / &nbsp; 40,3 MB</small><h2>Canon EOS R</h2>
+<cr3-image loading="lazy" controls src="./eosr-iso-low.cr3" alt="Dunkles Zimmer mit Licht am Vorhang"></cr3-image></article>
+</main>
+<p>Die Messung zählt CR3-Nutzdaten ohne HTTP-Header und Programmdateien. Zeiten bis zum JPEG gelten ab Sichtbarkeit, RAW ab Klick. Der Browser-Cache kann die Werte beeinflussen.</p>
+<p><a href="./demo.html">Eigene Datei öffnen</a> · <a href="https://github.com/carstenartur/Photographer/pull/545">Quellcode und Messverfahren</a></p>
+<script type="module">
+for (const image of document.querySelectorAll('cr3-image')) {
+  const panel = document.createElement('div');
+  panel.innerHTML = `<table><thead><tr><th>Stufe</th><th>Zeit</th><th>CR3 gesamt</th></tr></thead><tbody></tbody></table>
+  <details><summary>Volle Auflösung</summary><p>RGB16 in voller Auflösung benötigt mehrere hundert MB Speicher. Auf Mobilgeräten kann der Tab geschlossen werden.</p>
+  <button disabled>RGB16 entwickeln</button></details>`;
+  image.after(panel);
+  const button = panel.querySelector('button');
+  button.onclick = () => image.develop(true).catch(() => {});
+  const rows = new Map();
+  image.addEventListener('cr3stage', ({detail:{stage,ms,bytes}}) => {
+    if (stage !== 'thumbnail') button.disabled = false;
+    if (rows.has(stage)) return;
+    const row = panel.querySelector('tbody').insertRow();
+    rows.set(stage,row);
+    const label = {thumbnail:'Miniatur',preview:'Kamera-JPEG',raw:'RAW-Vorschau',full:'RGB16'}[stage];
+    for (const value of [label, ms+' ms', bytes.toLocaleString('de-DE')+' B']) row.insertCell().textContent = value;
+  });
+}
+await import('./viewer.js');
+</script>
+</html>
