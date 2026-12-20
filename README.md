@@ -106,9 +106,9 @@ Find the Maven modules, dependency layers and supported library interfaces in th
 
 [Try the gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) · [Open a local file](https://carstenartur.github.io/Photographer/cr3/) · [npm package](https://www.npmjs.com/package/@carstenhammer/cr3-decoder) · [Browser API](cr3-browser/README.md)
 
-[![Photographer gallery showing the EOS R7 close-up, the camera JPEG and the measured CR3 data transfer](docs/screenshots/cr3-gallery.webp)](https://carstenartur.github.io/Photographer/cr3/gallery.html)
+[![Photographer gallery showing the EOS R5 still life, the camera JPEG and the measured CR3 data transfer](docs/screenshots/cr3-gallery.webp)](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696)
 
-Choose a photograph and compare its camera JPEG with a RAW preview developed in your browser. The [EOS R7 close-up](https://carstenartur.github.io/Photographer/cr3/gallery.html#5634) displays the embedded JPEG after reading 373,772 bytes of the 13,509,466-byte original. The viewer fetches the remaining bytes only when you request RAW. For full resolution, it processes RGB16 in strips of up to 64 rows.
+Choose a photograph and compare its camera JPEG with a RAW preview developed in your browser. The [EOS R5 still life](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696) displays the embedded JPEG after reading 355,810 bytes of the 6,975,574-byte original. The viewer fetches the remaining bytes only when you request RAW. For full resolution, it processes RGB16 in strips of up to 64 rows.
 
 ### Embed a photograph
 
