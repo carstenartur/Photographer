@@ -4,9 +4,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
 import re
 import time
+import sys
 from pathlib import Path
 from queue import Queue
-from subprocess import check_output, run
+from subprocess import check_output, run, TimeoutExpired
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -19,16 +20,45 @@ peaks = {}
 stage = 'idle'
 
 
+excluded = set()
+darwin = sys.platform == 'darwin'
+
+
+def renderers():
+    # On a Mac use only executable names. Simulator processes can have
+    # very long argument lists. Discard Safari PIDs from earlier tests.
+    column = 'comm' if darwin else 'command'
+    rows = run(['ps', '-axww', '-o', 'pid=,rss=,' + column + '='],
+               capture_output=True, timeout=5).stdout.decode(errors='replace').splitlines()
+    result = {}
+    for row in rows:
+        fields = row.split(None, 2)
+        if len(fields) != 3 or not fields[1].isdigit():
+            continue
+        pid, rss, command = fields
+        if 'sandbox-policy' not in command and re.search(
+                r'WebKit[.]WebContent|WebKitWebProcess|WPEWebProcess|--type=renderer', command):
+            result[pid] = int(rss)
+    return result
+
+
+def record():
+    key = stage
+    if key == 'idle':
+        return
+    try:
+        samples = renderers()
+    except (OSError, TimeoutExpired) as error:
+        print('RSS sample unavailable', error, flush=True)
+        return
+    rss = max((value for pid, value in samples.items() if pid not in excluded), default=0)
+    if stage == key:
+        peaks[key] = max(peaks.get(key, 0), rss)
+
+
 def sample_memory():
-    # Report the largest renderer RSS, including the browser baseline.
     while True:
-        key = stage
-        if key != 'idle':
-            rows = check_output(['ps', '-axo', 'rss=,command='], text=True).splitlines()
-            rss = max((int(row.split()[0]) for row in rows
-                       if 'sandbox-policy' not in row and re.search(r'WebKit[.]WebContent|WebKitWebProcess|WPEWebProcess|--type=renderer', row)), default=0)
-            if stage == key:
-                peaks[key] = max(peaks.get(key, 0), rss)
+        record()
         time.sleep(0.05)
 
 
@@ -67,6 +97,8 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         global stage
         if self.path == '/mark':
+            if darwin:
+                record()
             stage = self.rfile.read(min(64, int(self.headers['Content-Length']))).decode()
             self.send_response(204)
             self.end_headers()
@@ -105,6 +137,7 @@ if __name__ == '__main__':
         check('macOS Safari', 'open', '-a', 'Safari')
         for device in devices():
             udid = device['udid']
+            excluded.update(renderers())
             run(['xcrun', 'simctl', 'boot', udid], check=True)
             try:
                 run(['xcrun', 'simctl', 'bootstatus', udid], check=True, timeout=180)

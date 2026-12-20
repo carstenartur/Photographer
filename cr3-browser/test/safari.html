@@ -8,7 +8,9 @@ const report = {userAgent:navigator.userAgent, images:[]};
 try {
   await import('../viewer.js');
   const mark = stage => fetch('/mark', {method:'POST', body:stage});
-  const selected = new URLSearchParams(location.search).get('file');
+  const params = new URLSearchParams(location.search);
+  const selected = params.get('file');
+  const full = params.has('full');
   for (const name of ['sample','eosr-iso-low']) {
     if (selected && name !== selected) continue;
     const image = document.createElement('cr3-image');
@@ -37,10 +39,10 @@ try {
       draw(image, x, y);
       pixels = image.data;
     };
-    await mark(name + '/raw');
-    await image.develop();
+    await mark(name + (full ? '/full' : '/raw'));
+    await image.develop(full);
     await mark('idle');
-    if (stages[2].bytes !== stages[2].size || c.width < 500 ||
+    if (stages[2].bytes !== stages[2].size || c.width < (full ? 5000 : 500) ||
         !image.shadowRoot.querySelector('output').textContent.includes('Optik korrigiert') ||
         !pixels?.some((v,i)=>i%4!==3 && v>0))
       throw Error('Invalid RAW');
