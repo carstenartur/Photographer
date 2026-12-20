@@ -355,3 +355,25 @@ assertions. No camera metadata validation is implied. The optional application/j
 multipart part named metric uses mode DEPTH and returns gzip-compressed CSV with
 zero-based x,y and axial z_m,lower_m,upper_m. Each invalid sample remains NaN.
 The numbers shown in the placeholder are illustrative only.
+
+### Low-contrast stress test
+
+After compiling the tests, run from the project root on Java 25 with
+`java -cp app/target/classes:app/target/test-classes com.photographer.focusstack.analysis.service.DepthProbe`.
+Eight seeded scenes each contain three random grayscale patches (levels 118–137)
+at 1.0, 1.2 and 1.4 m. Five frames use a disk blur radius equal to the focus step
+offset and independent Gaussian noise before rounding. The default focus estimator
+uses the inner regions for evaluation, excluding 8 pixels at patch boundaries.
+The assumed errors are 0.25 steps and 0.01 m. Each row has 129,024 eligible pixels.
+
+| Noise σ (8-bit levels) | Valid pixels | Mean absolute error on valid pixels | Truth inside interval on valid pixels |
+|---:|---:|---:|---:|
+| 0 | 129024 | 0 mm | 100% |
+| 2 | 128937 | 0 mm | 100% |
+| 5 | 92944 | 9.42 mm | 96.11% |
+| 10 | 45978 | 90.58 mm | 65.17% |
+
+Targets coincide with the calibration planes. This tests focus selection under noise,
+not interpolation accuracy, real optics or calibrated probability coverage. Wrong
+focus peaks can pass the mask. Verify errors on independent scenes at the actual
+noise and texture levels before using these bounds for measurement.

@@ -61,7 +61,7 @@ export default function Series() {
         <option value="CONFIDENCE">Focus confidence</option>
         <option value="REFOCUS">Refocus</option>
       </select></label>
-      {metric ? <p>Use a measured calibration for this exact camera, lens, zoom and sweep. The profile match is user supplied. Out-of-range and weak evidence produce NaN.</p>
+      {metric ? <p>Use a measured calibration for this exact camera, lens, zoom and sweep. The profile match is user supplied. Out-of-range and weak evidence produce NaN. Noise can still cause false peaks. The limits reflect your supplied errors only.</p>
         : mode === 'BURST'
         ? <p>Use 2–48 CR3 or RGB16 frames at the same focus and exposure. The first frame fixes alignment and motion.</p>
         : <p>Use an aligned focus sweep in capture order. Dark to light follows the frame order. Black marks unknown depth.</p>}
