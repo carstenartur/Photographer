@@ -55,3 +55,17 @@ export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,
   options?: Omit<Development, 'crop'> & { maxEdge?: number }): Promise<RGB16>;
+
+export interface RGB16Strip {
+  width: number;
+  height: number;
+  y: number;
+  imageHeight: number;
+  /** Borrowed until the callback settles. Copy with slice() to retain. */
+  data: Uint16Array;
+}
+/** Full RGB16 in alternating top and bottom strips, each in increasing row order. */
+export function decodeStrips(file: ArrayBuffer | Blob,
+  onStrip: (strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & { signal?: AbortSignal }): Promise<Omit<RGB16, 'data'>>;
+export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;

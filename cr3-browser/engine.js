@@ -1,5 +1,5 @@
 import { load } from './dist/classes.wasm-runtime.js';
-import { developRaw, developCells } from './develop.js';
+import { developRaw, developCells, developStrips } from './develop.js';
 
 let runtime;
 async function initialize() {
@@ -10,7 +10,7 @@ async function initialize() {
   return (await load(bytes)).exports;
 }
 
-export async function execute(operation, input, options) {
+export async function execute(operation, input, options, consume) {
   const api = await (runtime ??= initialize());
   const file = new Int8Array(input);
   if (operation === 'preview') {
@@ -35,6 +35,7 @@ export async function execute(operation, input, options) {
     profile: fields.length === 37 ? fields.slice(28).map(Number) : null };
   if (operation === 'metadata') return metadata;
   const raw = { ...metadata, data: new Uint16Array(pixels.buffer, pixels.byteOffset, pixels.length) };
+  if (operation === 'strips') return developStrips(raw, consume, options);
   if (grid) {
     const [cols, rows] = grid.split(',').map(Number);
     return developCells(raw, cols, rows, options);

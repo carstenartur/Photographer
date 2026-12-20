@@ -1,10 +1,10 @@
 # Photographer CR3 for the browser
 
-Develop a local Canon RAW file in a module worker. The package includes a
+Display Canon CR3 files from a URL or develop local RAW files in browser workers. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
-Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.4.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.4.tgz`.
+Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.5.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.5.tgz`.
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
 types for the ES modules. A bundler must preserve the worker and Wasm assets.
@@ -33,13 +33,44 @@ async function show(file, canvas) {
 | `extractPreview(buffer)` | Embedded JPEG bytes, independent of RAW development |
 
 File operations accept File, Blob or ArrayBuffer. Prefer a File to read bytes inside the worker. They return promises and preserve the input ArrayBuffer.
-A browser module worker is created per call and released on completion.
+Browser module workers are released on completion. Strip decoding uses two sequential workers.
 Node 24 runs decoding on the calling thread. ImageData needs a browser.
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
 and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
 peak memory. The alpha caps input at 128 MiB and sensor output at 55 MP
 with at most 16384 pixels per side. These limits do not guarantee that a
 particular device has enough memory.
+
+## Full resolution with bounded RGB storage
+
+Starting with alpha.5 the viewer renders full-resolution images in strips.
+For a custom canvas use the same path directly.
+
+```js
+import { decodeStrips, canvasWriter } from '@carstenhammer/cr3-decoder';
+
+const controller = new AbortController();
+const info = await decodeStrips(file, canvasWriter(canvas), {
+  signal: controller.signal
+});
+console.log(info.width, info.height, info.corrected);
+```
+
+For RGB16 processing supply your own callback instead of canvasWriter. It receives
+`{ data, width, height, imageHeight, y }` with up to 64 rows of interleaved
+unsigned RGB16. Place each strip at row `y`. Strips alternate between the top
+and bottom of the image. Within each strip rows run downwards. The decoder
+awaits each callback before reusing its buffer. Do not detach it. Use
+`data.slice()` if you must retain a strip after the callback completes.
+The returned promise resolves to the same metadata and development flags as
+decodeCR3, without a data array. Callback failures and cancellation reject it.
+
+The browser transfers the Bayer mosaic from the Wasm worker to a fresh
+development worker. Demosaicing and optical correction retain the source rows
+needed for lens displacement and interpolation. The canvas writer reuses one
+RGBA strip. The compressed input, full Bayer mosaic and final canvas still
+require memory. Full-size canvas limits vary across browsers. Use decodePreview
+for constrained devices. The strip API reads the entire file.
 
 ## Display CR3 files from a web server
 

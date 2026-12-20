@@ -119,10 +119,10 @@ def devices():
                    if device['name'].startswith(family) and device['state'] == 'Shutdown')
 
 
-def check(label, *command):
+def check(label, *command, query=''):
     peaks.clear()
-    run([*command, f'http://127.0.0.1:{server.server_port}/test/safari.html'], check=True)
-    report = results.get(timeout=150)
+    run([*command, f'http://127.0.0.1:{server.server_port}/test/safari.html{query}'], check=True)
+    report = results.get(timeout=240)
     report["rendererKiB"] = peaks.copy()
     print(label, report, flush=True)
     if not report.get('ok'):
@@ -135,6 +135,7 @@ if __name__ == '__main__':
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         check('macOS Safari', 'open', '-a', 'Safari')
+        check('macOS full', 'open', '-a', 'Safari', query='?full')
         for device in devices():
             udid = device['udid']
             excluded.update(renderers())
@@ -142,6 +143,7 @@ if __name__ == '__main__':
             try:
                 run(['xcrun', 'simctl', 'bootstatus', udid], check=True, timeout=180)
                 check(device['name'], 'xcrun', 'simctl', 'openurl', udid)
+                check(device['name'] + ' full', 'xcrun', 'simctl', 'openurl', udid, query='?full')
             finally:
                 run(['xcrun', 'simctl', 'shutdown', udid], check=True)
     finally:

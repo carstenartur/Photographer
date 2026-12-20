@@ -35,13 +35,23 @@ try {
     const context = c.getContext('2d');
     const draw = context.putImageData.bind(context);
     let pixels;
-    context.putImageData = (image, x, y) => {
-      draw(image, x, y);
+    const submitted = new Set();
+    context.putImageData = (image, ...args) => {
+      draw(image, ...args);
       pixels = image.data;
+      if (full) {
+        if (image.height > 64) throw Error('Oversized strip');
+        const [, y, , , , rows] = args;
+        for (let row = y; row < y + rows; row++) {
+          if (submitted.has(row)) throw Error('Duplicate output row');
+          submitted.add(row);
+        }
+      }
     };
     await mark(name + (full ? '/full' : '/raw'));
     await image.develop(full);
     await mark('idle');
+    if (full && submitted.size !== c.height) throw Error('Missing output rows');
     if (stages[2].bytes !== stages[2].size || c.width < (full ? 5000 : 500) ||
         !image.shadowRoot.querySelector('output').textContent.includes('Optik korrigiert') ||
         !pixels?.some((v,i)=>i%4!==3 && v>0))

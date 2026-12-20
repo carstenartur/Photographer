@@ -1,4 +1,4 @@
-import { correct, tone } from './optics.js';
+import { correct, correctedPairs, tone } from './optics.js';
 
 const patterns = ['RGGB', 'GRBG', 'GBRG', 'BGGR'];
 const clip = x => Math.max(0, Math.min(65535, x + 0.5));
@@ -21,16 +21,21 @@ function calibration(raw, { exposure = 0, black = raw.black, white = raw.white,
   return { m: matrix.map((v, i) => v * gains[i % 3] * scale), black, metadata };
 }
 
-function finish(rgb, w, h, metadata, options) {
+function settings(w, h, metadata, options) {
   const { optics = true, cameraTone = true, shading = 1, crop = true } = options;
   if (!Number.isFinite(shading) || shading < 0 || shading > 1) throw RangeError('Invalid shading');
   const corrected = Boolean(crop && optics && metadata.profile && w >= 2 && h >= 2);
   if (corrected) {
     if (metadata.profile.length !== 9 || !metadata.profile.every(Number.isFinite))
       throw RangeError('Invalid optical profile');
-    correct(rgb, w, h, metadata.profile, shading);
   }
   const toned = Boolean(cameraTone && metadata.toneSupported);
+  return {corrected, toned, shading};
+}
+
+function finish(rgb, w, h, metadata, options) {
+  const {corrected, toned, shading} = settings(w, h, metadata, options);
+  if (corrected) correct(rgb, w, h, metadata.profile, shading);
   if (toned) tone(rgb);
   return { width: w, height: h, data: rgb, bitDepth: 16, metadata, corrected, toned };
 }
@@ -53,7 +58,7 @@ export function developCells(raw, w, h, options = {}) {
   return finish(rgb, w, h, metadata, options);
 }
 
-export function developRaw(raw, options = {}) {
+function sensorRows(raw, options) {
   const { m, black, metadata } = calibration(raw, options);
   const { data, width: stride, height, pattern } = raw;
   const [left,top,w,h] = options.crop === false || !raw.activeArea
@@ -61,10 +66,8 @@ export function developRaw(raw, options = {}) {
   if (data.length !== stride*height || ![left,top,w,h].every(Number.isInteger) ||
       left < 0 || top < 0 || w < 2 || h < 2 || left+w > stride || top+h > height)
     throw RangeError('Invalid sensor area');
-  const rgb = new Uint16Array(3*w*h);
   const redSite = pattern.indexOf('R');
-  let j = 0;
-  for (let y = 0; y < h; y++) {
+  function demosaic(y, rgb, j) {
     const up = y === 0 ? stride : -stride;
     const down = y === h - 1 ? -stride : stride;
     const phase = 2 * ((y+top) & 1);
@@ -94,7 +97,51 @@ export function developRaw(raw, options = {}) {
       rgb[j+2] = clip(m[6]*red + m[7]*green + m[8]*blue);
     }
   }
+  return {w, h, metadata, demosaic};
+}
+
+export function developRaw(raw, options = {}) {
+  const {w, h, metadata, demosaic} = sensorRows(raw, options);
+  const rgb = new Uint16Array(3*w*h);
+  for (let y = 0; y < h; y++) demosaic(y, rgb, y*3*w);
   return finish(rgb, w, h, metadata, options);
+}
+
+// Deliver alternating upper and lower strips in display coordinates. Await
+// each consumer before reusing storage, including across worker transfers.
+export async function developStrips(raw, consume, options = {}) {
+  const {w, h, metadata, demosaic} = sensorRows(raw, options);
+  const {corrected, toned, shading} = settings(w, h, metadata, options);
+  const info = {width:w, height:h, bitDepth:16, metadata, corrected, toned};
+  const remap = corrected && correctedPairs(w, h, metadata.profile, shading, demosaic);
+  const rows = Math.min(64, Math.ceil(h/2));
+  const stride = 3*w;
+  let pair = new Uint16Array(2*rows*stride);
+  for (let y = 0; y < h-y; y += rows) {
+    const count = Math.min(rows, Math.ceil(h/2)-y);
+    const lower = Math.min(count, Math.floor(h/2)-y);
+    const length = (count+lower)*stride;
+    for (let dy = 0; dy < count; dy++) {
+      const top = dy*stride, bottom = length-stride-top;
+      if (remap) remap(y+dy, pair, top, bottom);
+      else {
+        demosaic(y+dy, pair, top);
+        if (top !== bottom) demosaic(h-1-y-dy, pair, bottom);
+      }
+    }
+    if (toned) tone(pair.subarray(0,length));
+    // The worker gets its transferred buffer back from the consumer.
+    pair = await consume({pair, y, count, lower, width:w, height:h});
+  }
+  return info;
+}
+
+let srgb;
+function srgbTable() {
+  return srgb ??= Uint8ClampedArray.from({length:65536}, (_, i) => {
+    const v = i / 65535;
+    return 255 * (v <= 0.0031308 ? 12.92*v : 1.055*v**(1/2.4)-0.055);
+  });
 }
 
 export function renderPreview({ width, height, data }, maxEdge = 1600) {
@@ -102,15 +149,38 @@ export function renderPreview({ width, height, data }, maxEdge = 1600) {
     throw RangeError('Invalid preview dimensions');
   const step = Math.max(1, Math.ceil(Math.max(width, height) / maxEdge));
   const result = new ImageData(Math.ceil(width / step), Math.ceil(height / step));
+  const lut = srgbTable();
   let j = 0;
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       for (let c = 0; c < 3; c++) {
-        const v = data[3*(y*width+x)+c] / 65535;
-        result.data[j++] = 255 * (v <= 0.0031308 ? 12.92*v : 1.055*v**(1/2.4)-0.055);
+        result.data[j++] = lut[data[3*(y*width+x)+c]];
       }
       result.data[j++] = 255;
     }
   }
   return result;
+}
+
+// Keep one reusable display buffer, including for the short center strips.
+export function canvasWriter(canvas) {
+  let scratch, context;
+  const table = srgbTable();
+  return ({data, width, height, imageHeight, y}) => {
+    if (!scratch) {
+      canvas.width = width;
+      canvas.height = imageHeight;
+      context = canvas.getContext('2d', {willReadFrequently:true});
+      if (!context) throw Error('Canvas unavailable');
+      scratch = new ImageData(width, height);
+    }
+    const pixels = scratch.data;
+    for (let i=0, j=0; i<data.length; i+=3, j+=4) {
+      pixels[j] = table[data[i]];
+      pixels[j+1] = table[data[i+1]];
+      pixels[j+2] = table[data[i+2]];
+      pixels[j+3] = 255;
+    }
+    context.putImageData(scratch, 0, y, 0, 0, width, height);
+  };
 }

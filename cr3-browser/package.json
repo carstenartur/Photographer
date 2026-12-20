@@ -1,6 +1,6 @@
 {
   "name": "@carstenhammer/cr3-decoder",
-  "version": "0.1.0-alpha.4",
+  "version": "0.1.0-alpha.5",
   "description": "Local Canon CR3 sensor decoding with Photographer and TeaVM WebAssembly GC",
   "license": "MIT",
   "publishConfig": {
