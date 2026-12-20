@@ -2,7 +2,7 @@
 <pmd-cpd xmlns="https://pmd-code.org/schema/cpd-report"
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          pmdVersion="7.17.0"
-         timestamp="2026-12-06T02:24:53.885767488Z"
+         timestamp="2026-12-20T02:21:40.635457165Z"
          version="1.0.0"
          xsi:schemaLocation="https://pmd-code.org/schema/cpd-report https://pmd.github.io/schema/cpd-report_1_0_0.xsd">
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/ProviderConfig.java"
@@ -18,11 +18,13 @@
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/gemini/GeminiVisionProvider.java"
          totalNumberOfTokens="1864"/>
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/local/LocalBirdVisionProvider.java"
-         totalNumberOfTokens="1372"/>
+         totalNumberOfTokens="1332"/>
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/local/YoloXInput.java"
          totalNumberOfTokens="673"/>
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/local/YoloXOutput.java"
          totalNumberOfTokens="832"/>
+   <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/local/YuNet.java"
+         totalNumberOfTokens="940"/>
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/mock/MockVisionProvider.java"
          totalNumberOfTokens="505"/>
    <file path="/home/runner/work/Photographer/Photographer/ai-vision/src/main/java/com/photographer/focusstack/ai/permission/AIAccessLevel.java"
@@ -40,11 +42,15 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/ai/registry/VisionProviderRegistry.java"
          totalNumberOfTokens="269"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/controller/AnalysisController.java"
-         totalNumberOfTokens="918"/>
+         totalNumberOfTokens="932"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/controller/PluginController.java"
          totalNumberOfTokens="259"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/controller/PortraitController.java"
+         totalNumberOfTokens="921"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/controller/SeriesController.java"
+         totalNumberOfTokens="538"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/controller/StackMergeController.java"
-         totalNumberOfTokens="894"/>
+         totalNumberOfTokens="1435"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/dto/AnalyzeRequest.java"
          totalNumberOfTokens="15"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/dto/MotionResponse.java"
@@ -55,22 +61,48 @@
          totalNumberOfTokens="442"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/plugin/DefaultSharpnessPlugin.java"
          totalNumberOfTokens="132"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/AdaptiveFocusFusion.java"
+         totalNumberOfTokens="3496"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/BurstAverage.java"
+         totalNumberOfTokens="712"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/DepthRefocus.java"
+         totalNumberOfTokens="1325"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/DoubleContours.java"
+         totalNumberOfTokens="1196"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusFusion.java"
+         totalNumberOfTokens="250"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusGradients.java"
+         totalNumberOfTokens="514"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusPlanes.java"
+         totalNumberOfTokens="3013"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusRegions.java"
+         totalNumberOfTokens="1023"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusRegistration.java"
+         totalNumberOfTokens="3046"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/FocusStackCoverage.java"
          totalNumberOfTokens="787"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/ImageJProcessor.java"
-         totalNumberOfTokens="2362"/>
+         totalNumberOfTokens="2596"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/ImageJStackMerger.java"
-         totalNumberOfTokens="1435"/>
+         totalNumberOfTokens="1445"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/InformationGainEstimator.java"
          totalNumberOfTokens="190"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/LocalFocusRegistration.java"
+         totalNumberOfTokens="1527"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/MotionDetector.java"
          totalNumberOfTokens="202"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/PortraitProcessor.java"
+         totalNumberOfTokens="3549"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/RawDecodeBudget.java"
          totalNumberOfTokens="573"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/RegionalFocusFusion.java"
+         totalNumberOfTokens="1148"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/SeriesProcessor.java"
+         totalNumberOfTokens="689"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/SharpnessAnalyzer.java"
          totalNumberOfTokens="295"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/StackFileProcessor.java"
-         totalNumberOfTokens="1878"/>
+         totalNumberOfTokens="2815"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/StackMerger.java"
          totalNumberOfTokens="31"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/StackingAdvisor.java"
@@ -134,9 +166,9 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/app/security/UserRole.java"
          totalNumberOfTokens="8"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/app/web/BrowserRoutes.java"
-         totalNumberOfTokens="97"/>
+         totalNumberOfTokens="99"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/app/web/exception/GlobalExceptionHandler.java"
-         totalNumberOfTokens="1049"/>
+         totalNumberOfTokens="1082"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/astro/config/AstroConfig.java"
          totalNumberOfTokens="7"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/astro/controller/AstroController.java"
@@ -156,21 +188,23 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CameraBackendTypes.java"
          totalNumberOfTokens="66"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiBackend.java"
-         totalNumberOfTokens="6631"/>
+         totalNumberOfTokens="6644"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiCapabilitySnapshotFactory.java"
          totalNumberOfTokens="2034"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiDeferredSequence.java"
+         totalNumberOfTokens="990"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiExposureClient.java"
          totalNumberOfTokens="962"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiMediaClient.java"
-         totalNumberOfTokens="4563"/>
+         totalNumberOfTokens="4802"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiMonitoringClient.java"
          totalNumberOfTokens="1687"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiNativeFocusBracketingBackend.java"
-         totalNumberOfTokens="2009"/>
+         totalNumberOfTokens="2123"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiNativeSequenceTrigger.java"
          totalNumberOfTokens="96"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiProductionBackend.java"
-         totalNumberOfTokens="1746"/>
+         totalNumberOfTokens="1901"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiScrollLiveViewReader.java"
          totalNumberOfTokens="2290"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiStatusBackend.java"
@@ -298,7 +332,15 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/CaptureRecipeController.java"
          totalNumberOfTokens="752"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/CaptureRecipeService.java"
-         totalNumberOfTokens="3472"/>
+         totalNumberOfTokens="3994"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/PortraitCaptureController.java"
+         totalNumberOfTokens="1135"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/PortraitPlanner.java"
+         totalNumberOfTokens="1916"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/PortraitPreview.java"
+         totalNumberOfTokens="726"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/recipes/PortraitSequence.java"
+         totalNumberOfTokens="1549"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/repository/CameraProfileInsert.java"
          totalNumberOfTokens="11"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/repository/CameraProfileInsertImpl.java"
@@ -418,13 +460,15 @@
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/BirdCaptureStore.java"
          totalNumberOfTokens="511"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/BirdFrameAnalyzer.java"
-         totalNumberOfTokens="1181"/>
+         totalNumberOfTokens="1380"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/LocalBirdObserverService.java"
-         totalNumberOfTokens="2352"/>
+         totalNumberOfTokens="2390"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/ObserverService.java"
          totalNumberOfTokens="1459"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/ReplayService.java"
          totalNumberOfTokens="1018"/>
+   <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/SpeciesGallery.java"
+         totalNumberOfTokens="742"/>
    <file path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/observer/service/SpeciesNormalizationService.java"
          totalNumberOfTokens="1221"/>
    <file path="/home/runner/work/Photographer/Photographer/astro-core/src/main/java/com/photographer/focusstack/astro/AstroCapturePipeline.java"
@@ -528,13 +572,13 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/Cr3Workers.java"
          totalNumberOfTokens="376"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/BitReader.java"
-         totalNumberOfTokens="917"/>
+         totalNumberOfTokens="990"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxAdaptiveLossyDecoder.java"
-         totalNumberOfTokens="1317"/>
+         totalNumberOfTokens="1320"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxAdaptiveQuantization.java"
-         totalNumberOfTokens="956"/>
+         totalNumberOfTokens="1191"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxEntropyState.java"
-         totalNumberOfTokens="450"/>
+         totalNumberOfTokens="572"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxHeader.java"
          totalNumberOfTokens="1328"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLosslessEncoder.java"
@@ -544,13 +588,13 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLosslessRawDecoder.java"
          totalNumberOfTokens="1945"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxLossyDecoder.java"
-         totalNumberOfTokens="1435"/>
+         totalNumberOfTokens="1453"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxMedPredictor.java"
          totalNumberOfTokens="243"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxNativeLosslessImage.java"
-         totalNumberOfTokens="795"/>
+         totalNumberOfTokens="799"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxNativeLosslessPlane.java"
-         totalNumberOfTokens="956"/>
+         totalNumberOfTokens="1170"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxPlaneAssembler.java"
          totalNumberOfTokens="599"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxResidualSignMapper.java"
@@ -566,7 +610,7 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxTrackInput.java"
          totalNumberOfTokens="954"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletDetail.java"
-         totalNumberOfTokens="605"/>
+         totalNumberOfTokens="1035"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/CrxWaveletTile.java"
          totalNumberOfTokens="2056"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-codec/src/main/java/com/photographer/focusstack/cr3/raw/codec/InverseWaveletTransform.java"
@@ -630,7 +674,7 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3DecodeOptions.java"
          totalNumberOfTokens="866"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3Decoder.java"
-         totalNumberOfTokens="8675"/>
+         totalNumberOfTokens="8832"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3MemoryPolicy.java"
          totalNumberOfTokens="1164"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-core/src/main/java/com/photographer/focusstack/cr3/decode/Cr3PreparedRaw.java"
@@ -726,7 +770,7 @@
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/ObBlackLevelEstimator.java"
          totalNumberOfTokens="509"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"
-         totalNumberOfTokens="3213"/>
+         totalNumberOfTokens="5863"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Pixels.java"
          totalNumberOfTokens="921"/>
    <file path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Rgb16Developer.java"
@@ -795,6 +839,8 @@
          totalNumberOfTokens="104"/>
    <file path="/home/runner/work/Photographer/Photographer/common-api/src/main/java/com/photographer/focusstack/common/camera/CapturedImageFormat.java"
          totalNumberOfTokens="307"/>
+   <file path="/home/runner/work/Photographer/Photographer/common-api/src/main/java/com/photographer/focusstack/common/camera/DeferredCaptureProvider.java"
+         totalNumberOfTokens="39"/>
    <file path="/home/runner/work/Photographer/Photographer/common-api/src/main/java/com/photographer/focusstack/common/camera/ExposureAssessment.java"
          totalNumberOfTokens="69"/>
    <file path="/home/runner/work/Photographer/Photographer/common-api/src/main/java/com/photographer/focusstack/common/camera/ExposureCompensationProvider.java"
@@ -963,6 +1009,18 @@
          totalNumberOfTokens="41"/>
    <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/MockFaceAnalysisEngine.java"
          totalNumberOfTokens="273"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitExposure.java"
+         totalNumberOfTokens="1662"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitFace.java"
+         totalNumberOfTokens="960"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitFocusStack.java"
+         totalNumberOfTokens="5090"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitFusion.java"
+         totalNumberOfTokens="2845"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitMotion.java"
+         totalNumberOfTokens="1699"/>
+   <file path="/home/runner/work/Photographer/Photographer/face-analysis-core/src/main/java/com/photographer/focusstack/face/analysis/PortraitSamples.java"
+         totalNumberOfTokens="485"/>
    <file path="/home/runner/work/Photographer/Photographer/face-profile-core/src/main/java/com/photographer/focusstack/face/profile/FaceProfileEngine.java"
          totalNumberOfTokens="56"/>
    <file path="/home/runner/work/Photographer/Photographer/face-profile-core/src/main/java/com/photographer/focusstack/face/profile/MockFaceProfileEngine.java"
@@ -978,7 +1036,7 @@
    <file path="/home/runner/work/Photographer/Photographer/observer-core/src/main/java/com/photographer/focusstack/observer/bird/BirdTriggerPolicy.java"
          totalNumberOfTokens="250"/>
    <file path="/home/runner/work/Photographer/Photographer/observer-core/src/main/java/com/photographer/focusstack/observer/bird/BirdTriggerSettings.java"
-         totalNumberOfTokens="272"/>
+         totalNumberOfTokens="343"/>
    <file path="/home/runner/work/Photographer/Photographer/observer-core/src/main/java/com/photographer/focusstack/observer/capture/CaptureOrchestrator.java"
          totalNumberOfTokens="808"/>
    <file path="/home/runner/work/Photographer/Photographer/observer-core/src/main/java/com/photographer/focusstack/observer/capture/CaptureSeriesResult.java"
@@ -1084,18 +1142,18 @@
    <file path="/home/runner/work/Photographer/Photographer/video-core/src/main/java/com/photographer/focusstack/video/VideoEncoder.java"
          totalNumberOfTokens="35"/>
    <duplication lines="72" tokens="427">
-      <file begintoken="48090"
+      <file begintoken="74967"
             column="5"
             endcolumn="41"
-            endline="617"
-            endtoken="48516"
-            line="546"
+            endline="643"
+            endtoken="75393"
+            line="572"
             path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiMediaClient.java"/>
-      <file begintoken="50302"
+      <file begintoken="77179"
             column="5"
             endcolumn="41"
             endline="279"
-            endtoken="50728"
+            endtoken="77605"
             line="208"
             path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/camera/backend/CanonCcapiMonitoringClient.java"/>
       <codefragment><![CDATA[    }
@@ -1173,18 +1231,18 @@
 ]]></codefragment>
    </duplication>
    <duplication lines="25" tokens="172">
-      <file begintoken="13503"
+      <file begintoken="31238"
             column="63"
             endcolumn="6"
-            endline="322"
-            endtoken="13674"
-            line="298"
+            endline="346"
+            endtoken="31409"
+            line="322"
             path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/service/ImageJProcessor.java"/>
-      <file begintoken="20449"
+      <file begintoken="46048"
             column="64"
             endcolumn="6"
             endline="151"
-            endtoken="20620"
+            endtoken="46219"
             line="125"
             path="/home/runner/work/Photographer/Photographer/app/src/main/java/com/photographer/focusstack/analysis/strategy/StructuralSimilarityStrategy.java"/>
       <codefragment><![CDATA[    private double normalizedCrossCorrelation(float[] a, float[] b) {
@@ -1214,23 +1272,22 @@
     }
 ]]></codefragment>
    </duplication>
-   <duplication lines="13" tokens="128">
-      <file begintoken="271234"
-            column="21"
+   <duplication lines="12" tokens="100">
+      <file begintoken="309107"
+            column="77"
             endcolumn="14"
-            endline="346"
-            endtoken="271361"
-            line="334"
+            endline="604"
+            endtoken="309206"
+            line="593"
             path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
-      <file begintoken="271590"
-            column="17"
+      <file begintoken="309280"
+            column="76"
             endcolumn="10"
-            endline="374"
-            endtoken="271717"
-            line="362"
+            endline="622"
+            endtoken="309379"
+            line="611"
             path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
-      <codefragment><![CDATA[                    double upper = tl + fx * (tr - tl);
-                    double value = upper + fy * (bl + fx * (br - bl) - upper);
+      <codefragment><![CDATA[                    double value = upper + fy * (bl + fx * (br - bl) - upper);
                     int code;
                     if (decode == null) {
                         code = (int) Math.round(Math.clamp(value, 0, max));
@@ -1239,31 +1296,9 @@
                         code = high == null ? (encoded + 128) / 257 : encoded;
                     }
                     if (high == null) low[y * width + x] = (byte) code;
-                    else high[y * width + x] = (short) code;
+                    else high[rowStart(y, high) + x] = (short) code;
                 }
             }
-]]></codefragment>
-   </duplication>
-   <duplication lines="5" tokens="100">
-      <file begintoken="270806"
-            column="54"
-            endcolumn="99"
-            endline="300"
-            endtoken="270905"
-            line="296"
-            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
-      <file begintoken="271418"
-            column="45"
-            endcolumn="95"
-            endline="356"
-            endtoken="271517"
-            line="352"
-            path="/home/runner/work/Photographer/Photographer/canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java"/>
-      <codefragment><![CDATA[                for (int x = firstX; x < endX; x++, i++) {
-                    double scale = colorScale * lookup(geometry, xSquare[x] + ySquare[y]);
-                    double sx = Math.clamp(cx + (x - cx) * scale, 0, width - 1);
-                    double sy = Math.clamp(cy + (y - cy) * scale, 0, height - 1);
-                    int left = Math.min((int) sx, width - 2), top = Math.min((int) sy, height - 2);
 ]]></codefragment>
    </duplication>
 </pmd-cpd>
