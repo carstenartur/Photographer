@@ -78,7 +78,7 @@ const locale = new URLSearchParams(location.search).get('lang') || navigator.lan
 const de = locale.startsWith('de');
 document.documentElement.lang = de ? 'de' : 'en';
 const t = (en, german) => de ? german : en;
-const sources = {'3506': 'https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3', '5634': 'https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3', '7897': 'https://raw.pixls.us/getfile.php/7897/nice/Canon%20-%20EOS%20R100%20-%20CRAW%20(3:2).CR3', '4654': 'https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3'};
+const sources = {'3506': 'https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3', '5634': 'https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3', '4696': 'https://raw.pixls.us/getfile.php/4696/nice/Canon%20-%20EOS%20R5%20-%203:2.CR3', '4654': 'https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3'};
 const shots = [
   [5634,'EOS R7',150,100,t('Close-up','Nahaufnahme'),t('Wild mallow','Wilde Malve'),
     t('Compare the fine veins in the petals and the softness of the green background.','Vergleiche die feinen Adern der Blütenblätter und das weiche Grün im Hintergrund.')],
@@ -86,8 +86,8 @@ const shots = [
     t('Look for detail in the distant shore and the autumn foliage. This frame uses a calibrated lens profile.','Achte auf die Details am anderen Ufer und im Herbstlaub. Für diese Aufnahme ist ein Objektivprofil hinterlegt.')],
   [4654,'EOS-1D X Mark III',35,100,t('Portrait','Porträt'),t('Quiet morning','Morgenruhe'),
     t('Compare the shadows in the dark fur with the saturated colours of the quilt.','Vergleiche die Schatten im dunklen Fell mit den kräftigen Farben der Decke.')],
-  [7897,'EOS R100',18,640,t('Backlight','Gegenlicht'),t('Window light','Fensterlicht'),
-    t('Watch the bright window and the detail in the shaded red petals.','Achte auf das helle Fenster und die Zeichnung in den roten Blüten im Schatten.')]
+  [4696,'EOS R5',50,100,t('Still life','Stillleben'),t('Kitchen colours','Küchenfarben'),
+    t('Compare the highlights on the tomatoes and the texture of the avocado.','Vergleiche die Glanzlichter der Tomaten und die Struktur der Avocadoschale.')]
 ];
 const labels = {thumbnail:t('Thumbnail','Miniatur'),preview:t('Camera JPEG','Kamera-JPEG'),raw:t('RAW preview','RAW-Vorschau'),full:'RGB16'};
 const texts = {

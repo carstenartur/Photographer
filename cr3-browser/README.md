@@ -145,7 +145,7 @@ for the selected image, excluding the small separate navigation thumbnails.
 | [Wild mallow](https://carstenartur.github.io/Photographer/cr3/gallery.html#5634) | EOS R7 | 373,772 | 13,509,466 |
 | [Across the lake](https://carstenartur.github.io/Photographer/cr3/gallery.html#3506) | PowerShot G5 X Mark II | 658,962 | 16,665,658 |
 | [Quiet morning](https://carstenartur.github.io/Photographer/cr3/gallery.html#4654) | EOS-1D X Mark III | 562,909 | 10,173,528 |
-| [Window light](https://carstenartur.github.io/Photographer/cr3/gallery.html#7897) | EOS R100 | 331,383 | 15,714,631 |
+| [Kitchen colours](https://carstenartur.github.io/Photographer/cr3/gallery.html#4696) | EOS R5 | 355,810 | 6,975,574 |
 
 The original CR3s and extracted thumbnails are hosted on GitHub Pages separately
 from npm. See [CC0 source URLs and SHA-256 checksums](https://carstenartur.github.io/Photographer/cr3/photos/SOURCES.txt).
@@ -154,13 +154,13 @@ For the current repository gallery, serve the files under `photos/<id>.cr3` and
 keeps the original two indoor scenes for comparisons.
 
 To reproduce the hosted gallery from a built checkout on Linux, run the following
-in `cr3-browser`. This downloads about 56 MB to the ignored photo directory.
+in `cr3-browser`. This downloads about 47 MB to the ignored photo directory.
 Serve the directory with byte ranges enabled.
 
 ```sh
 set -e
 base=https://carstenartur.github.io/Photographer/cr3/photos
-for id in 5634 3506 4654 7897; do
+for id in 5634 3506 4654 4696; do
   for ext in cr3 jpg; do
     curl -fsSL "$base/$id.$ext" -o "photos/$id.$ext"
   done
