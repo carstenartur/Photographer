@@ -136,14 +136,16 @@ async function processFrame(operation, file, options, module) {
       const a = bottom ? h-split(j+1) : split(j);
       const b = bottom ? h-split(j) : split(j+1);
       const offset = bottom ? 2*span-h+first : -first;
-      return {task:'render',module,memory,args:[
+      // Lossless jobs already installed this frame's kernel on every worker.
+      const init = !planes && first === 0 ? {module,memory} : {};
+      return {task:'render',...init,args:[
         src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
         a,b,corrected ? 0 : lut,table instanceof Float64Array]};
     });
     if (corrected) {
       await Promise.all(chroma.slice(0,parts).map(async (_,worker) => {
         for (let c=worker; c<3; c+=parts)
-          await send(worker,{task:'correct',module,memory,args:[
+          await send(worker,{task:'correct',args:[
             dst+2*c,w,h,chroma[c],cache+c*cacheBytes,...maps,future,first,end,span]});
       }));
     }
@@ -152,7 +154,7 @@ async function processFrame(operation, file, options, module) {
       const bottom = i >= parts/2;
       const split = j => (bottom ? 2*span-lower : 0)+Math.floor((bottom ? lower : count)*j*2/parts);
       const j = i%(parts/2);
-      return {task:'tone',module,memory,args:[
+      return {task:'tone',args:[
         dst+6*w*split(j),dst+6*w*split(j+1),lut,table instanceof Float64Array]};
     });
     data.set(band.subarray(0,3*w*count),3*w*first);

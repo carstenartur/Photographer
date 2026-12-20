@@ -95,8 +95,10 @@ function lookup(table: i32, index: f64): f64 {
 
 @inline
 function line(a: i32, b: i32, fx: v128): v128 {
-  let left = pair(load<f32>(a),load<f32>(b));
-  let right = pair(load<f32>(a+4),load<f32>(b+4));
+  let ab = f64x2.promote_low_f32x4(v128.load64_zero(a));
+  let cd = f64x2.promote_low_f32x4(v128.load64_zero(b));
+  let left = i64x2.shuffle(ab,cd,0,2);
+  let right = i64x2.shuffle(ab,cd,1,3);
   return f64x2.add(left,f64x2.mul(fx,f64x2.sub(right,left)));
 }
 
@@ -106,9 +108,10 @@ function samplePair(cache: i32, rows: i32, l: i32, r: i32, y: i32, fx: v128, fy:
   let a = cache+4*load<i32>(rows+y*4), b = cache+4*load<i32>(rows+y*4+4);
   let upper = line(a+4*l,a+4*r,fx), lower = line(b+4*l,b+4*r,fx);
   let value = f64x2.add(upper,f64x2.mul(f64x2.splat(fy),f64x2.sub(lower,upper)));
-  let rounded = f64x2.min(f64x2.splat(65535),f64x2.add(value,f64x2.splat(0.5)));
-  store<u16>(dst+6*x,<u16>f64x2.extract_lane(rounded,0));
-  store<u16>(dst+6*j,<u16>f64x2.extract_lane(rounded,1));
+  let codes = i32x4.trunc_sat_f64x2_u_zero(f64x2.add(value,f64x2.splat(0.5)));
+  codes = i32x4.min_u(codes,i32x4.splat(65535));
+  v128.store16_lane(dst+6*x,codes,0);
+  v128.store16_lane(dst+6*j,codes,2);
 }
 
 // A worker owns one channel at a time, including its private rolling cache.

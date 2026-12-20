@@ -2,6 +2,10 @@ import {execute} from './engine.js';
 
 const port = typeof self === 'undefined' ? (await import('node:worker_threads')).parentPort : self;
 
+// One frame owns the pool. Reuse its Wasm instance for all strip tasks.
+// The module only retains the pool's shared scratch memory.
+let kernel;
+
 async function executeTask({input, memory, part, parts, module, task, args}) {
   if (task === 'directory') return execute('directory', input);
   if (task === 'decode') {
@@ -9,7 +13,7 @@ async function executeTask({input, memory, part, parts, module, task, args}) {
     await execute('partition', input, {part, parts, output});
     return;
   }
-  const kernel = new WebAssembly.Instance(module, {env:{memory}}).exports;
+  if (module) kernel = new WebAssembly.Instance(module, {env:{memory}}).exports;
   switch (task) {
     case 'lossless':
       for (const plane of args) kernel.lossless(...plane);
