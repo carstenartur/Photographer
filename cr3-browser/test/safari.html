@@ -8,7 +8,9 @@ const report = {userAgent:navigator.userAgent, images:[]};
 try {
   await import('../viewer.js');
   const mark = stage => fetch('/mark', {method:'POST', body:stage});
+  const selected = new URLSearchParams(location.search).get('file');
   for (const name of ['sample','eosr-iso-low']) {
+    if (selected && name !== selected) continue;
     const image = document.createElement('cr3-image');
     image.setAttribute('controls', '');
     image.setAttribute('loading', 'lazy');
@@ -26,18 +28,28 @@ try {
     await ready;
     const c = image.shadowRoot.querySelector('canvas');
     if (stages.length !== 2 || stages[1].bytes > 300000 || c.width < 1000) throw Error('Expected partial JPEG');
+    // Inspect the actual ImageData submitted for drawing. Safari can disallow
+    // canvas readback even after a successful putImageData.
+    const context = c.getContext('2d');
+    const draw = context.putImageData.bind(context);
+    let pixels;
+    context.putImageData = (image, x, y) => {
+      draw(image, x, y);
+      pixels = image.data;
+    };
     await mark(name + '/raw');
     await image.develop();
     await mark('idle');
     if (stages[2].bytes !== stages[2].size || c.width < 500 ||
         !image.shadowRoot.querySelector('output').textContent.includes('Optik korrigiert') ||
-        !c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4!==3 && v>0))
+        !pixels?.some((v,i)=>i%4!==3 && v>0))
       throw Error('Invalid RAW');
     report.images.push({name,stages});
+    pixels = null;
     image.remove();
   }
   report.ok = true;
-} catch (error) { report.error = String(error); }
+} catch (error) { report.error = String(error) + String(error.stack).slice(0, 900); }
 document.querySelector('#status').textContent = JSON.stringify(report);
 await fetch('/result', {method:'POST', body:JSON.stringify(report)});
 </script>

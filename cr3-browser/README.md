@@ -4,7 +4,7 @@ Develop a local Canon RAW file in a module worker. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
-Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.3.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.3.tgz`.
+Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.4.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.4.tgz`.
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
 types for the ES modules. A bundler must preserve the worker and Wasm assets.
@@ -40,6 +40,60 @@ and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
 peak memory. The alpha caps input at 128 MiB and sensor output at 55 MP
 with at most 16384 pixels per side. These limits do not guarantee that a
 particular device has enough memory.
+
+## Display CR3 files from a web server
+
+[Open the live gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html).
+The HTTP and viewer entry points require alpha.4 or newer. Copy the complete
+package to your static server under /cr3/ or import
+`@carstenhammer/cr3-decoder/viewer` in a browser bundle.
+
+```html
+<script type="module" src="/cr3/viewer.js"></script>
+<cr3-image src="/photos/IMG_1234.CR3" width="800" loading="lazy"
+           alt="A heron at the river" controls></cr3-image>
+```
+
+By default the component displays the embedded thumbnail followed by the
+larger camera JPEG. It defers Wasm, the sensor data and RAW development until
+requested. The controls switch between the camera JPEG and the corrected RAW
+preview and provide fullscreen and original file access. When ready, call
+`await element.develop(true)` to render a full-size canvas. This has a high
+memory cost. Use the decoder directly to retain all 16 bits per channel.
+
+```js
+import { openCR3 } from '@carstenhammer/cr3-decoder/http';
+import { decodeCR3 } from '@carstenhammer/cr3-decoder';
+
+const request = new AbortController();
+const photo = openCR3('/photos/IMG_1234.CR3', { signal: request.signal });
+const jpeg = await photo.preview(); // Blob or null
+console.log(photo.bytes, photo.size);
+const rgb = await decodeCR3(await photo.file());
+```
+
+- Serve immutable, uncompressed CR3 files with byte ranges (206 and Content-Range).
+  Across origins allow CORS and expose Content-Range and ETag. The reader
+  compares visible validators and size between responses. Prefer versioned URLs.
+  Anyone with access to the URL can obtain the original including private metadata.
+- Each reader serializes requests and retains one contiguous prefix in memory.
+  A successful range sequence fetches every byte at most once. Drop the reader
+  after use. Removing the element aborts outstanding downloads.
+- A server ignoring Range stops automatic loading by default. Opt into the
+  full download with `allow-full` or `{allowFull:true}`. An explicit `file()`
+  accepts a full response. The reader bounds the box search to 512 KiB, JPEGs
+  to 8 MiB each and input to 128 MiB. It recognizes Canon THMB and PRVW
+  in standard 32-bit boxes before mdat. Unrecognized layouts can still use RAW.
+- Listen on the element for `cr3error` and `cr3stage`. Stage detail includes
+  `stage`, elapsed `ms`, cumulative CR3 payload `bytes` and total file `size`.
+  JPEG timings start at load, RAW timings at activation. Measurements use
+  two animation frames after drawing as a paint approximation. They exclude
+  initial page setup. Bytes exclude headers, scripts and Wasm and can include
+  cached responses. Use the browser network panel for wire traffic.
+- Run `python3 bench/mobile.py` from cr3-browser with Playwright, Chromium
+  and WebKit installed. Each preset and file gets three fresh processes.
+  Host renderer RSS includes browser overhead and excludes other processes.
+  See [measurements](https://github.com/carstenartur/Photographer/pull/545).
 
 ## Development and scope
 
