@@ -138,4 +138,29 @@ class CrxNativeLosslessPlaneTest {
                     }
                 });
     }
+
+    @Test
+    void workerReusesStorageButNeverReadsThePreviousPlaneOrItsTail() throws IOException {
+        byte[] source = HexFormat.of().parseHex("000000000020305f800933da800000000000200000");
+        try (var in = new javax.imageio.stream.MemoryCacheImageInputStream(new java.io.ByteArrayInputStream(source))) {
+            var track = CrxTrackInput.fromStream(in, 0, source.length);
+            var buffer = track.losslessBuffer();
+            var scratch = new CrxNativeLosslessPlane.Rows();
+            var seen = new java.util.ArrayList<int[]>();
+            for (int i = 0; i < 2; i++) {
+                var bits = new BitReader(track.losslessWindow(0, 13, buffer));
+                CrxNativeLosslessPlane.decodeSensor(bits, 5, 2, 0, 0, (x, y, row) -> {
+                    assertThat(row).containsExactly(y == 0 ? new int[]{2000, 2000, 2009, 2004, 2003}
+                            : new int[]{2000, 2000, 2000, 2005, 2003});
+                    seen.add(row);
+                }, scratch);
+            }
+            assertThat(seen.get(2)).isSameAs(seen.get(0));
+            assertThat(seen.get(3)).isSameAs(seen.get(1));
+            var tail = new BitReader(track.losslessWindow(13, 8, buffer));
+            CrxNativeLosslessPlane.decodeSensor(tail, 1, 1, 0, 0,
+                    (x, y, row) -> assertThat(row).containsExactly(8192), scratch);
+            assertThatThrownBy(tail::readBit).isInstanceOf(IOException.class);
+        }
+    }
 }
