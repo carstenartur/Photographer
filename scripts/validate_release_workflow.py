@@ -25,12 +25,15 @@ def validate(workflow: str) -> list[str]:
             failures.append('Missing release source check: ' + condition)
     if 'ref: ${{ github.sha }}' not in prepare or 'fetch-depth: 0' not in prepare:
         failures.append('Prepare must use the selected commit and its Git history.')
-    for name in ('docker', 'central', 'fiji'):
+    for name in ('docker', 'central', 'fiji', 'npm'):
         publisher = job.get(name, '')
         if 'needs: release' not in publisher or 'if: ${{ !inputs.dry_run }}' not in publisher:
             failures.append(f'{name} must depend on successful preparation and skip previews.')
         if 'needs.release.outputs.stable_sha' not in publisher:
             failures.append(f'{name} must use the prepared stable commit.')
+    for check in ('id-token: write', 'needs.release.outputs.npm_sha256', 'scripts/npm_release.py'):
+        if check not in job.get('npm', ''):
+            failures.append('Missing npm handoff check: ' + check)
     return failures
 
 

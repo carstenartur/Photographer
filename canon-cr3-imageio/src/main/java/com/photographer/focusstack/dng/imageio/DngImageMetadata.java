@@ -38,7 +38,7 @@ public final class DngImageMetadata extends IIOMetadata {
             51109, 51110);
     private final TIFFDirectory directory;
 
-    private DngImageMetadata(TIFFDirectory directory) {
+    DngImageMetadata(TIFFDirectory directory) {
         super(false, NATIVE_FORMAT_NAME, null, null, null);
         this.directory = directory;
     }

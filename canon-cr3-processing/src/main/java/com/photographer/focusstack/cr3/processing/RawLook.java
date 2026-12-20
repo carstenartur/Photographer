@@ -1,0 +1,54 @@
+package com.photographer.focusstack.cr3.processing;
+
+import java.awt.image.BufferedImage;
+
+/** Explicit display choices. DEFAULT preserves the original Java rendering. */
+public enum RawLook {
+    DEFAULT, CAMERA, NATURAL, LINEAR;
+
+    public boolean fitted(String model, int style) {
+        return this == CAMERA && ToneModel.supports(model, style) &&
+                ("Canon EOS R5".equalsIgnoreCase(model) || "Canon EOS R7".equalsIgnoreCase(model)
+                        || "Canon EOS-1D X Mark III".equalsIgnoreCase(model));
+    }
+
+    /** Joint fit with the CAMERA curve on gallery samples 4696, 5634 and 4654. */
+    public static double[][] displayMatrix() {
+        return new double[][]{{1.77, -.97, .20}, {-.24, 1.53, -.29}, {-.04, -.53, 1.57}};
+    }
+
+    public void apply(BufferedImage image, String model, int style, int workers) {
+        if (this == LINEAR) return;
+        if (this != NATURAL && !fitted(model, style)) {
+            CameraToneCurve.apply(image, model, style, workers);
+            return;
+        }
+        var raster = image.getRaster();
+        int max = raster.getSampleModel().getSampleSize(0) == 16 ? 65535 : 255;
+        int[] row = new int[image.getWidth() * 3];
+        int[] lut = this == NATURAL ? Tables.NATURAL : Tables.CAMERA;
+        for (int y = 0; y < image.getHeight(); y++) {
+            raster.getPixels(0, y, image.getWidth(), 1, row);
+            for (int i = 0; i < row.length; i++) {
+                row[i] = max == 255 ? (lut[row[i] * 257] + 128) / 257 : lut[row[i]];
+            }
+            raster.setPixels(0, y, image.getWidth(), 1, row);
+        }
+    }
+
+    private static final class Tables {
+        static final int[] NATURAL = new int[65536], CAMERA = new int[65536];
+        static {
+            for (int i = 0; i < NATURAL.length; i++) {
+                double code = i / 65535.0;
+                double x = code <= .04045 ? code / 12.92 : Math.pow((code + .055) / 1.055, 2.4);
+                NATURAL[i] = encode(2 * x / (1 + x));
+                CAMERA[i] = encode(.1 * x + .9 / (1 + Math.exp(-2.215) * Math.pow((1 - x) / x, 1.508)));
+            }
+        }
+
+        static int encode(double value) {
+            return (int) Math.round(65535 * SrgbConverter.linearToSrgb(value));
+        }
+    }
+}

@@ -3,10 +3,7 @@ package com.photographer.focusstack.cr3.raw.codec;
 import javax.imageio.stream.ImageInputStream;
 import java.io.EOFException;
 import java.io.IOException;
-import java.lang.invoke.MethodHandles;
-import java.lang.invoke.VarHandle;
 import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.nio.channels.FileChannel;
 import java.util.Objects;
 
@@ -17,11 +14,6 @@ import java.util.Objects;
  */
 final class CrxTrackInput {
     private static final int READ_AHEAD = 32 * 1024;
-    private static final VarHandle BIG_ENDIAN_INT =
-            MethodHandles.byteArrayViewVarHandle(int[].class, ByteOrder.BIG_ENDIAN);
-    private static final VarHandle BIG_ENDIAN_LONG =
-            MethodHandles.byteArrayViewVarHandle(long[].class, ByteOrder.BIG_ENDIAN);
-
     @FunctionalInterface
     private interface Reader {
         void readFully(long position, ByteBuffer target) throws IOException;
@@ -140,11 +132,11 @@ final class CrxTrackInput {
         }
 
         int word(int pos) throws IOException {
-            return (int) BIG_ENDIAN_INT.get(data, index(pos, Integer.BYTES));
+            return CodecPlatform.word(data, index(pos, Integer.BYTES));
         }
 
         long longWord(int pos) throws IOException {
-            return (long) BIG_ENDIAN_LONG.get(data, index(pos, Long.BYTES));
+            return CodecPlatform.longWord(data, index(pos, Long.BYTES));
         }
 
         private int index(int pos, int count) throws IOException {

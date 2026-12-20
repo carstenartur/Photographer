@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 import cr3_repository
+import npm_release
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location('release_version_plan', ROOT / '.github/scripts/release-version-plan.py')
@@ -232,7 +233,7 @@ def run(root, source, release_override, development_override, dry_run):
     git(root, 'config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com')
     timestamp = git(root, 'show', '-s', '--format=%cI', source)
     os.environ.update(GIT_AUTHOR_DATE=timestamp, GIT_COMMITTER_DATE=timestamp)
-    maven(root, '-Pbenchmarks', 'release:prepare', '-Dresume=false', '-DpushChanges=false',
+    maven(root, '-Pbenchmarks,browser', 'release:prepare', '-Dresume=false', '-DpushChanges=false',
           '-DreleaseVersion=' + release, '-DdevelopmentVersion=' + development, '-Dtag=' + tag)
     successor = git(root, 'rev-parse', 'HEAD')
     stable = verify_history(root, source, tag, successor, current, release, development)
@@ -262,11 +263,11 @@ def run(root, source, release_override, development_override, dry_run):
         require(git(checkout, 'rev-parse', 'HEAD') == stable, 'release:perform checked out a different commit')
         cr3_repository.validate_stage(stage, release)
         cr3_repository.verify_consumer(checkout, stage, release)
-        maven(checkout, '-Dproject.build.outputTimestamp=' + timestamp, 'clean', 'verify')
+        maven(checkout, '-Pbrowser', '-Dproject.build.outputTimestamp=' + timestamp, 'clean', 'verify')
         jar = checkout / 'app/target/focusstack.jar'
         digest = artifact_hash(jar)
         result = dict(stable_sha=stable, release_tag=tag, development_version=development, snapshot_branch=branch,
-                      app_sha256=digest)
+                      app_sha256=digest, npm_sha256=npm_release.stage(checkout, root, release))
         if dry_run:
             return result
         repo = os.environ['GITHUB_REPOSITORY']

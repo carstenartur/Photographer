@@ -70,6 +70,15 @@ public final class DngImageReaderSpi extends ImageReaderSpi {
         if (!(source instanceof ImageInputStream input)) {
             return false;
         }
+        if (legacy(input)) return true;
+        try {
+            return DngLayout.find(input) != null;
+        } catch (javax.imageio.IIOException malformed) {
+            return false;
+        }
+    }
+
+    static boolean legacy(ImageInputStream input) throws IOException {
         ByteOrder savedOrder = input.getByteOrder();
         input.mark();
         try {
@@ -109,6 +118,7 @@ public final class DngImageReaderSpi extends ImageReaderSpi {
             int tag = input.readUnsignedShort();
             int type = input.readUnsignedShort();
             long elements = input.readUnsignedInt();
+            if (tag == 50712) return false;
             if (type == TIFFTag.TIFF_SHORT && elements == 1) {
                 int number = input.readUnsignedShort();
                 input.readUnsignedShort();
@@ -142,6 +152,6 @@ public final class DngImageReaderSpi extends ImageReaderSpi {
 
     @Override
     public String getDescription(Locale locale) {
-        return "Uncompressed 16-bit Bayer DNG sensor mosaics";
+        return "Bayer and LinearRaw DNG, packed or lossless JPEG";
     }
 }

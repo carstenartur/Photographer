@@ -3,7 +3,15 @@ on:
   pull_request:
     paths:
       - 'cr3-browser/**'
-      - 'canon-cr3-*/src/main/**'
+      - 'canon-cr3-*/**'
+      - 'pom.xml'
+      - '.github/workflows/cr3-browser.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'cr3-browser/**'
+      - 'canon-cr3-*/**'
+      - 'pom.xml'
       - '.github/workflows/cr3-browser.yml'
   workflow_dispatch:
 permissions:
@@ -14,7 +22,7 @@ concurrency:
 jobs:
   safari:
     runs-on: macos-15
-    timeout-minutes: 20
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: cr3-browser
@@ -25,12 +33,11 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '25'
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '24'
           package-manager-cache: false
-      - run: npm run build
-      - run: npm pack
+      - run: mvn -B -ntp -f ../pom.xml -Pbrowser -pl cr3-browser -am clean verify
       - name: Test Safari on macOS and iPhone and iPad simulators
         run: python3 test/safari.py

@@ -5,12 +5,13 @@ import com.photographer.focusstack.cr3.container.Cr3Track;
 import com.photographer.focusstack.cr3.raw.codec.CrxHeader;
 import com.photographer.focusstack.cr3.raw.codec.CrxLosslessRawDecoder;
 import com.photographer.focusstack.cr3.raw.codec.CrxSensorDecoder;
+import com.photographer.focusstack.cr3.raw.codec.BayerCells;
 import com.photographer.focusstack.cr3.metadata.Cr3ColorData;
 import com.photographer.focusstack.cr3.metadata.Cr3MetadataReader;
 import com.photographer.focusstack.cr3.processing.CameraColorMatrixRegistry;
-import com.photographer.focusstack.cr3.processing.CameraToneCurve;
+import com.photographer.focusstack.cr3.processing.ToneModel;
 import com.photographer.focusstack.cr3.processing.DualIlluminantColorMatrix;
-import com.photographer.focusstack.cr3.processing.LensProfiles;
+import com.photographer.focusstack.cr3.processing.LensCalibration;
 import org.teavm.jso.JSExport;
 import org.teavm.jso.typedarrays.Int8Array;
 import org.teavm.jso.typedarrays.Int16Array;
@@ -72,8 +73,8 @@ public final class Decoder {
             }
             int width = right - left, height = bottom - top;
             metadata += "," + left + "," + top + "," + width + "," + height + "," + info.pictureStyle()
-                    + "," + CameraToneCurve.supports(model, info.pictureStyle()) + "," + info.focalLengthMm();
-            var profile = LensProfiles.find(model, lens, info.focalLengthMm(), info.fNumber(),
+                    + "," + ToneModel.supports(model, info.pictureStyle()) + "," + info.focalLengthMm();
+            var profile = LensCalibration.find(model, lens, info.focalLengthMm(), info.fNumber(),
                     info.focusDistanceMetres(), width, height).orElse(null);
             if (profile != null) {
                 metadata += "," + profile.a() + "," + profile.b() + "," + profile.c()
@@ -87,24 +88,9 @@ public final class Decoder {
             var decoder = CrxSensorDecoder.prepare(input, frame.offset(), Math.toIntExact(frame.size()),
                     w, h, depth, version, cmp);
             if (maxEdge > 0) {
-                // A preview retains one complete Bayer cell per even sampling step.
-                int step = 2 * Math.max(1, (Math.max(width, height) + 2 * maxEdge - 1) / (2 * maxEdge));
-                int cols = 1 + (width - 2) / step, rows = 1 + (height - 2) / step;
-                int x0 = left, y0 = top;
-                short[] cells = new short[cols * rows * 4];
-                decoder.decodeRows((x, y, row) -> {
-                    int dy = y - y0;
-                    if (dy < 0 || dy % step > 1 || dy / step >= rows) return;
-                    int phase = (x - x0) & 1;
-                    int start = (x0 + phase - x) / 2;
-                    int stride = step / 2;
-                    int first = Math.max(0, Math.floorDiv(-start + stride - 1, stride));
-                    int out = 4 * (dy / step * cols + first) + 2 * (dy & 1) + phase;
-                    for (int j = first, i = start + first * stride; j < cols && i < row.length;
-                            j++, i += stride, out += 4) cells[out] = (short) row[i];
-                });
-                metadata += ";" + cols + "," + rows;
-                return Int16Array.copyFromJavaArray(cells);
+                var cells = BayerCells.read(decoder, left, top, width, height, maxEdge, 1);
+                metadata += ";" + cells.width() + "," + cells.height();
+                return Int16Array.copyFromJavaArray(cells.samples());
             }
             short[] mosaic = new short[w * h];
             decoder.decodeRows((x, y, row) -> {

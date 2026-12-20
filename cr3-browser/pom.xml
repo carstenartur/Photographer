@@ -1,10 +1,18 @@
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>com.photographer.focusstack</groupId>
+    <artifactId>canon-focus-stack-parent</artifactId>
+    <version>0.1.11-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
   <groupId>io.github.carstenartur</groupId>
   <artifactId>cr3-browser</artifactId>
-  <version>0.1.0-SNAPSHOT</version>
+  <version>${revision}</version>
   <properties>
-    <maven.compiler.release>21</maven.compiler.release>
+    <java.version>${cr3.java.version}</java.version>
+    <maven.deploy.skip>true</maven.deploy.skip>
+    <maven.install.skip>true</maven.install.skip>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <teavm.version>0.17.1</teavm.version>
   </properties>
@@ -18,6 +26,40 @@
   <build>
     <sourceDirectory>target/browser-src</sourceDirectory>
     <plugins>
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>2.0.2</version>
+        <configuration>
+          <installDirectory>${project.build.directory}</installDirectory>
+          <nodeVersion>v24.18.0</nodeVersion>
+        </configuration>
+        <executions>
+          <execution>
+            <id>browser-initialize</id>
+            <phase>initialize</phase>
+            <goals><goal>install-node-and-npm</goal></goals>
+          </execution>
+          <execution>
+            <id>browser-generate-sources</id>
+            <phase>generate-sources</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>run sources</arguments></configuration>
+          </execution>
+          <execution>
+            <id>browser-test</id>
+            <phase>test</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>test</arguments></configuration>
+          </execution>
+          <execution>
+            <id>browser-package</id>
+            <phase>package</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>run stage -- ${project.version} ${project.parent.version}</arguments></configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>org.teavm</groupId>
         <artifactId>teavm-maven-plugin</artifactId>
@@ -36,4 +78,49 @@
       </plugin>
     </plugins>
   </build>
+  <profiles>
+    <profile>
+      <id>browser</id>
+      <dependencies>
+        <dependency>
+          <groupId>io.github.carstenartur</groupId>
+          <artifactId>cr3-imageio</artifactId>
+          <version>${project.version}</version>
+          <scope>test</scope>
+        </dependency>
+      </dependencies>
+      <build>
+        <plugins>
+          <plugin>
+            <artifactId>maven-dependency-plugin</artifactId>
+            <version>3.11.0</version>
+            <executions>
+              <execution>
+                <id>isolated-jvm-reference</id>
+                <phase>prepare-package</phase>
+                <goals><goal>build-classpath</goal></goals>
+                <configuration>
+                  <includeGroupIds>io.github.carstenartur,org.slf4j</includeGroupIds>
+                  <outputFile>${project.build.directory}/jvm-classpath</outputFile>
+                  <regenerateFile>true</regenerateFile>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>com.github.eirslett</groupId>
+            <artifactId>frontend-maven-plugin</artifactId>
+            <executions>
+              <execution>
+                <id>compare-jvm-and-wasm</id>
+                <phase>verify</phase>
+                <goals><goal>npm</goal></goals>
+                <configuration><arguments>run parity</arguments></configuration>
+              </execution>
+            </executions>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

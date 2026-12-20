@@ -376,6 +376,40 @@ All four formats have been checked with Photographer and DNGLab 0.8.0. The full 
 codes round-trip exactly. Preview rendering and entropy encoding use Photographer's
 algorithms. Canon Digital Photo Professional compatibility remains unverified.
 
+## Developing a preview and RGB16 strips
+
+The following APIs are available in the development checkout. ImageIO retains its
+existing RGB16 default. Choose a look explicitly on the decoder for other renderings.
+
+```java
+import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
+import com.photographer.focusstack.cr3.decode.Cr3Decoder;
+import com.photographer.focusstack.cr3.processing.RawLook;
+import com.photographer.focusstack.cr3.imageio.HttpRangeImageInputStream;
+
+try (var input = new HttpRangeImageInputStream(uri, 128L << 20);
+     var decoder = new Cr3Decoder()) {
+    decoder.setInput(input);
+    var options = Cr3DecodeOptions.cameraRendered().look(RawLook.NATURAL).exposureEv(-0.5);
+    var preview = decoder.decodeCellPreview(options, 1600);
+    decoder.decodeRgb16Strips(options, 256, (firstRow, strip) -> {
+        // Consume this strip synchronously. Throw IOException to cancel.
+    });
+}
+```
+
+For local files use `decoder.setInput(path)`. The preview samples Bayer cells without
+full-resolution demosaicing. Strips retain a sensor mosaic and a window for optical
+correction. Release each strip after use to bound RGB memory. CAMERA uses a fitted
+display transform for supported EOS R5, R7 and 1D X Mark III styles and the existing
+camera curve elsewhere. NATURAL applies a gentler display curve. LINEAR bypasses the
+display curve and sRGB transfer. Exposure compensation accepts −16 to +16 EV.
+
+Use a trusted, immutable HTTP(S) URI serving identity-encoded byte ranges. The stream
+requires 206 responses, caches up to 2 MiB and pins a strong ETag when present. Its
+budget counts transferred payload bytes, including refetches. It refuses redirects
+and whole-file responses. Full sensor development can require the entire CRX payload.
+
 ## Write and read a Bayer DNG
 
 The same `io.github.carstenartur:cr3-imageio` dependency registers a DNG writer and reader. Keep the ImageReaderSpi and ImageWriterSpi service entries when shading the JAR.
@@ -437,13 +471,19 @@ var sensor = ImageIO.read(dngFile);
 int code = sensor.getRaster().getSample(x, y, 0);
 ```
 
-The DNG reader returns a single-band Bayer mosaic. Its supported layout is classic TIFF with an
-uncompressed, unsigned 16-bit CFA mosaic in the first image directory (IFD0). DNGs with a
-JPEG preview in IFD0 and the raw image in a SubIFD, packed 12/14-bit samples, compressed DNGs,
-and developed LinearRaw RGB DNGs are outside this reader's scope. Use
-`ImageIO.getImageReadersByFormatName("DNG")` to select the provider explicitly. Generic TIFF
-providers may also recognize the container. Re-export preserves supported calibration and sensor
-samples. The output does not embed the original CR3, JPEG preview, or proprietary MakerNotes.
+The reader supports classic TIFF DNG in either byte order, including a preview in IFD0
+and a raw SubIFD. It reads unsigned 10, 12, 14 and 16-bit samples in strips or tiles,
+uncompressed or in the supported single-scan SOF3 lossless JPEG layout. A Bayer CFA
+returns one band and interleaved LinearRaw returns three. Read the unsigned 16-bit
+raster directly for sample codes, including any linearization table. These values
+are not a display rendering. BigTIFF, lossy JPEG and arbitrary DNG processing
+opcodes are outside this subset.
+
+Use `ImageIO.getImageReadersByFormatName("DNG")` to select the provider explicitly.
+Generic TIFF providers may also recognize the container. Calibration round trips
+apply to the original uncompressed 16-bit IFD0 Bayer layout. Extended layouts expose
+basic sensor geometry. The writer emits uncompressed Bayer DNG and omits the original
+CR3, JPEG preview and proprietary MakerNotes.
 
 With an explicit DNG reader, `read(0, param)` supports a source region, subsampling and a
 destination offset. If you supply a destination image, select an unsigned 16-bit band.

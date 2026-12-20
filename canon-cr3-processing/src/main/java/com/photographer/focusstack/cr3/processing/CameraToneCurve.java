@@ -13,8 +13,6 @@ import java.util.Arrays;
  */
 public final class CameraToneCurve {
     private static final int MAX = 65535;
-    private static final double SLOPE = 1.523;
-    private static final double OFFSET = 2.0;
     private static final double SRGB_OFFSET = .055 * MAX;
 
     private CameraToneCurve() {}
@@ -30,15 +28,7 @@ public final class CameraToneCurve {
 
     /** Returns whether this camera and recorded Canon Picture Style have been evaluated. */
     public static boolean supports(String cameraModel, int pictureStyle) {
-        if (cameraModel == null) return false;
-        String model = cameraModel.strip();
-        return ("Canon PowerShot G5 X Mark II".equalsIgnoreCase(model)
-                && (pictureStyle == 0x84 || pictureStyle == 0x85))
-                || ("Canon EOS R5".equalsIgnoreCase(model) && pictureStyle == 0x81)
-                || ("Canon EOS-1D X Mark III".equalsIgnoreCase(model) && pictureStyle == 0x81)
-                || ("Canon EOS R7".equalsIgnoreCase(model) && pictureStyle == 0x87)
-                || ("Canon EOS R".equalsIgnoreCase(model)
-                && (pictureStyle == 0x81 || pictureStyle == 0x83 || pictureStyle == 0x87));
+        return ToneModel.supports(cameraModel, pictureStyle);
     }
 
     /**
@@ -115,9 +105,7 @@ public final class CameraToneCurve {
     }
 
     static double mapPeak(double x) {
-        if (x == 0 || x == 1) return x;
-        double odds = Math.pow(x / (1 - x), SLOPE) * Math.exp(OFFSET);
-        return .1 * x + .9 * odds / (1 + odds);
+        return ToneModel.mapPeak(x);
     }
 
     /** Initialized only for supported display tone; coverage queries and explicit neutral imports allocate none. */

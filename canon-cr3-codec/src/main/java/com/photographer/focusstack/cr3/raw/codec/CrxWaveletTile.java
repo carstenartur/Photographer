@@ -194,22 +194,7 @@ final class CrxWaveletTile {
     }
 
     private static final class VectorSupport {
-        private static final VectorKernel KERNEL = load();
-
-        private static VectorKernel load() {
-            if (Runtime.version().feature() != 25
-                    || ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
-                return null;
-            }
-            try {
-                Class<?> implementation = Class.forName("com.photographer.focusstack.cr3.raw.codec.CrxWaveletVectors");
-                return (VectorKernel) implementation.getDeclaredConstructor().newInstance();
-            } catch (ClassNotFoundException | LinkageError e) {
-                return null;
-            } catch (ReflectiveOperationException e) {
-                throw new ExceptionInInitializerError(e);
-            }
-        }
+        private static final VectorKernel KERNEL = CodecPlatform.load();
     }
 
     /** One even row above and below the odd row suffice for the vertical inverse 5/3 lift. */
