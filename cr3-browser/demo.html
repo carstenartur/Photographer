@@ -16,12 +16,12 @@ canvas{display:block;max-width:100%;max-height:70vh;margin:auto}
 </style>
 <header>PHOTOGRAPHER / CR3</header>
 <h1>Canon RAW lokal entwickeln</h1>
-<p>Die Aufnahme bleibt im Browser. Die Vorschau zeigt das entwickelte RGB16-Bild in sRGB.</p>
+<p>Die Aufnahme bleibt im Browser. Die Vorschau entsteht aus ausgewählten RAW-Sensorwerten und wird in sRGB angezeigt.</p>
 <label>CR3-Datei wählen<input type="file" accept=".cr3"></label>
 <output aria-live="polite">Für große Bilder werden mehrere hundert MB Arbeitsspeicher benötigt.</output>
 <canvas width="0" height="0"></canvas>
 <script type="module">
-import { decodeCR3, renderPreview } from './index.js';
+import { decodePreview, renderPreview } from './index.js';
 const input = document.querySelector('input');
 const status = document.querySelector('output');
 const canvas = document.querySelector('canvas');
@@ -34,14 +34,14 @@ input.onchange = async () => {
   try {
     if (file.size > 128 * 1024 * 1024) throw Error('Datei größer als 128 MiB');
     const start = performance.now();
-    const image = await decodeCR3(await file.arrayBuffer());
+    const image = await decodePreview(file);
     const preview = renderPreview(image);
     canvas.width = preview.width;
     canvas.height = preview.height;
     canvas.getContext('2d').putImageData(preview, 0, 0);
     const seconds = ((performance.now() - start) / 1000).toFixed(2);
-    status.textContent = [image.metadata.cameraModel, image.width + ' × ' + image.height,
-      'ISO ' + image.metadata.iso, 'RGB16', seconds + ' s'].join(' · ');
+    status.textContent = [image.metadata.cameraModel, image.metadata.width + ' × ' + image.metadata.height,
+      'ISO ' + image.metadata.iso, 'RGB16-Vorschau', image.corrected ? 'Optik korrigiert' : 'Ohne Profil', seconds + ' s'].join(' · ');
   } catch (error) {
     status.textContent = 'Fehler beim Lesen – ' + error.message;
   } finally {

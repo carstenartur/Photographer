@@ -4,16 +4,16 @@ Develop a local Canon RAW file in a module worker. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
-Install the alpha with `npm install ./carstenartur-cr3-decoder-0.1.0-alpha.1.tgz`.
+Install the alpha with `npm install ./carstenartur-cr3-decoder-0.1.0-alpha.2.tgz`.
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
 types for the ES modules. A bundler must preserve the worker and Wasm assets.
 
 ```js
-import { decodeCR3, renderPreview } from '@carstenartur/cr3-decoder';
+import { decodePreview, renderPreview } from '@carstenartur/cr3-decoder';
 
 async function show(file, canvas) {
-  const rgb = await decodeCR3(await file.arrayBuffer(), { exposure: 0 });
+  const rgb = await decodePreview(file, { maxEdge: 1600, exposure: 0 });
   const image = renderPreview(rgb, 1400);
   canvas.width = image.width;
   canvas.height = image.height;
@@ -26,12 +26,13 @@ async function show(file, canvas) {
 | --- | --- |
 | `readMetadata(buffer)` | Camera model, ISO, orientation, dimensions, Bayer phase, sensor depth, frame count and calibration |
 | `decodeRaw(buffer)` | First full sensor frame as an unsigned 16-bit array in row order, including masked borders |
-| `decodeCR3(buffer, options?)` | Linear RGB16, interleaved R, G, B, plus original metadata |
+| `decodeCR3(file, options?)` | Full active area RGB16, interleaved R, G, B, plus original metadata |
+| `decodePreview(file, options?)` | Reduced RGB16 from one complete Bayer cell per sampling step, longest edge at most maxEdge (default 1600) |
 | `developRaw(raw, options?)` | Synchronous RGB16 development for repeated adjustments |
 | `renderPreview(rgb, maxEdge?)` | Subsampled sRGB ImageData, default longest edge at most 1600 pixels |
 | `extractPreview(buffer)` | Embedded JPEG bytes, independent of RAW development |
 
-File operations return promises and preserve the input ArrayBuffer.
+File operations accept File, Blob or ArrayBuffer. Prefer a File to read bytes inside the worker. They return promises and preserve the input ArrayBuffer.
 A browser module worker is created per call and released on completion.
 Node 24 runs decoding on the calling thread. ImageData needs a browser.
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
@@ -42,16 +43,27 @@ particular device has enough memory.
 
 ## Development and scope
 
-The browser uses bilinear demosaicing with reflected edges, a single averaged
-CTMD black level, as-shot gains and the Photographer camera matrix. Missing
-calibration falls back to zero black, sensor maximum, unit gains and the
-generic matrix where applicable. Override black, white, gains, matrix and
-exposure in stops via the options in index.d.ts. Orientation is reported,
-not applied. This version omits active-area cropping, optical corrections,
-dual-illuminant interpolation and camera tone curves. Desktop RGB output
-can differ. Only the first frame of an unambiguous primary CRX track with
-CMP1 is selected. Tested with G5 X Mark II and EOS R fixtures. Safari and
-mobile memory limits remain unverified.
+Full development uses bilinear demosaicing with reflected edges, a single
+averaged CTMD black level, as-shot gains and the Photographer camera matrix.
+The preview decodes the same CRX stream but keeps selected 2×2 cells only.
+It can alias fine detail. Use decodeCR3 for exports. The JPEG preview is
+a separate operation. Use decodeRaw when sensor borders must be preserved.
+
+By default, the developer crops to the active sensor area and uses the Java
+LensProfiles calibration and crop solver for the G5 X Mark II and the EOS R
+with RF 24–105 mm F4 L or RF 85 mm F2 Macro. The renderer corrects radial
+distortion, lateral chromatic aberration and vignetting with a bounded row
+cache. The CameraToneCurve peak mapping runs in linear light for supported
+camera and Picture Style combinations. renderPreview applies the sRGB transfer.
+The corrected and toned flags report which steps ran. The source orientation
+is reported but not applied. Desktop output can differ due to black level,
+sampling and quantization. No bit-exact RGB match is claimed.
+
+Use {optics:false, cameraTone:false, crop:false} with decodeCR3 for a full
+sensor development without those adjustments. Disabling crop also disables
+calibrated optics. Set shading between 0 and 1 to control vignetting separately.
+Only the first sample of an unambiguous primary CRX track is developed.
+The repository includes reproducible measurements in cr3-browser/bench.
 
 ## Build and verification in the Photographer checkout
 
@@ -85,4 +97,11 @@ LC_ALL=C; export LC_ALL
 java -cp "target/reference:$SLF4J_API" Reference "$s"/*.cr3 "$s"/research/*.cr3 | diff -u test/hashes.txt -
 ```
 
-The project sources are MIT licensed. See NOTICE for the bundled TeaVM runtime.
+Run `python3 test/browser.py` with Playwright, Chromium and WebKit installed.
+The mobile device presets exercise layout and touch settings on the host engine.
+On macOS with Xcode and available iOS runtimes, `python3 test/safari.py` opens
+Safari and boots one idle iPhone and one idle iPad simulator in sequence.
+Simulator results do not establish device memory limits.
+
+The project sources are MIT licensed. See NOTICE for TeaVM and the Lensfun
+calibration data under CC BY-SA 3.0. Preserve dist/lensfun when redistributing.

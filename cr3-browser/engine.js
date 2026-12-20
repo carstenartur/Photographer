@@ -1,5 +1,5 @@
 import { load } from './dist/classes.wasm-runtime.js';
-import { developRaw } from './develop.js';
+import { developRaw, developCells } from './develop.js';
 
 let runtime;
 async function initialize() {
@@ -17,16 +17,27 @@ export async function execute(operation, input, options) {
     const jpeg = api.preview(file);
     if (api.error()) throw Error(api.error());
     if (jpeg[0] !== -1 || jpeg[1] !== -40) throw Error('Invalid embedded JPEG');
-    return new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.length);
+    return new Uint8Array(jpeg);
   }
-  const pixels = api.sensor(file, operation === 'metadata');
+  const edge = operation === 'quick' ? (options?.maxEdge ?? 1600) : 0;
+  if (operation === 'quick' && (!Number.isInteger(edge) || edge < 1 || edge > 8192))
+    throw RangeError('maxEdge must be between 1 and 8192');
+  const pixels = api.sensor(file, operation === 'metadata', edge);
   if (api.error()) throw Error(api.error());
-  const fields = api.metadata().split(',');
+  const [header, grid] = api.metadata().split(';');
+  const fields = header.split(',');
   const [width, height, bitDepth, , frames, iso, orientation, black, white] = fields.map(Number);
   const metadata = { width, height, bitDepth, pattern: fields[3], frames, iso, orientation,
     cameraModel: api.model(), black, white, gains: fields.slice(9,12).map(Number),
-    matrix: fields.slice(12).map(Number) };
+    matrix: fields.slice(12,21).map(Number), activeArea: fields.slice(21,25).map(Number),
+    pictureStyle: Number(fields[25]), toneSupported: fields[26] === 'true',
+    focalLengthMm: Number(fields[27]), lensModel: api.lens(),
+    profile: fields.length === 37 ? fields.slice(28).map(Number) : null };
   if (operation === 'metadata') return metadata;
   const raw = { ...metadata, data: new Uint16Array(pixels.buffer, pixels.byteOffset, pixels.length) };
+  if (grid) {
+    const [cols, rows] = grid.split(',').map(Number);
+    return developCells(raw, cols, rows, options);
+  }
   return operation === 'raw' ? raw : developRaw(raw, options);
 }

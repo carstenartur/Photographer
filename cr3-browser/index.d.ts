@@ -11,6 +11,13 @@ export interface Metadata {
   white: number;
   gains: number[];
   matrix: number[];
+  activeArea: [number, number, number, number];
+  lensModel: string | null;
+  focalLengthMm: number;
+  pictureStyle: number;
+  toneSupported: boolean;
+  /** PTLens a/b/c, red/blue scales, PA k1/k2/k3 and crop factor. */
+  profile: number[] | null;
 }
 export interface RawImage extends Metadata {
   data: Uint16Array;
@@ -21,8 +28,16 @@ export interface RGB16 {
   bitDepth: 16;
   data: Uint16Array;
   metadata: Metadata;
+  corrected: boolean;
+  toned: boolean;
 }
 export interface Development {
+  /** Use the active area. Setting false disables calibrated optics. */
+  crop?: boolean;
+  optics?: boolean;
+  cameraTone?: boolean;
+  /** Vignetting correction strength from 0 to 1. */
+  shading?: number;
   /** Exposure compensation in stops, from -16 to 16. */
   exposure?: number;
   black?: number;
@@ -32,9 +47,11 @@ export interface Development {
   /** Row-major 3 by 3 color matrix. */
   matrix?: number[];
 }
-export function readMetadata(file: ArrayBuffer): Promise<Metadata>;
-export function extractPreview(file: ArrayBuffer): Promise<Uint8Array>;
-export function decodeRaw(file: ArrayBuffer): Promise<RawImage>;
-export function decodeCR3(file: ArrayBuffer, options?: Development): Promise<RGB16>;
+export function readMetadata(file: ArrayBuffer | Blob): Promise<Metadata>;
+export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
+export function decodeRaw(file: ArrayBuffer | Blob): Promise<RawImage>;
+export function decodeCR3(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16, maxEdge?: number): ImageData;
+export function decodePreview(file: ArrayBuffer | Blob,
+  options?: Omit<Development, 'crop'> & { maxEdge?: number }): Promise<RGB16>;

@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Photographer Safari test</title>
+<pre id="status">Decoding…</pre>
+<script type="module">
+const report = { userAgent: navigator.userAgent, images: [] };
+try {
+  const {decodePreview, renderPreview} = await import('../index.js');
+  for (const name of ['sample', 'eosr-iso-low']) {
+    const file = await (await fetch('/' + name + '.cr3')).blob();
+    const frame = await decodePreview(file);
+    const preview = renderPreview(frame);
+    if (!frame.corrected || !frame.toned || preview.width < 500 ||
+        !preview.data.some((value, i) => i%4 !== 3 && value > 0)) throw Error('Invalid preview');
+    report.images.push([frame.metadata.cameraModel, frame.width, frame.height]);
+  }
+  report.ok = true;
+} catch (error) {
+  report.error = String(error);
+}
+document.querySelector('#status').textContent = JSON.stringify(report);
+await fetch('/result', {method:'POST', body:JSON.stringify(report)});
+</script>

@@ -6,3 +6,6 @@ compiled portions of the TeaVM class library (TeaVM 0.17.1).
 Copyright Alexey Andreev and TeaVM contributors.
 https://github.com/konsoletyper/teavm
 Apache License, Version 2.0, see Apache-2.0.txt.
+
+The compiled module embeds Lensfun profile data. The source tables, credits
+and Creative Commons Attribution-ShareAlike 3.0 license are in dist/lensfun.

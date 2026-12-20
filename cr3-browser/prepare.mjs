@@ -17,13 +17,38 @@ for (const module of ['container', 'codec', 'metadata', 'processing']) {
   const root = '../canon-cr3-' + module + '/src/main/java';
   for (const path of readdirSync(root, { recursive: true })) {
     const name = path.split(/[\\/]/).pop();
-    if (module === 'processing' && name !== 'CameraColorMatrixRegistry.java') continue;
+    if (module === 'processing' && !['CameraColorMatrixRegistry.java', 'DualIlluminantColorMatrix.java',
+      'LensProfiles.java', 'OpticalCorrection.java', 'CameraToneCurve.java'].includes(name)) continue;
     if (!name.endsWith('.java') || skip.has(name)) continue;
     let code = readFileSync(root + '/' + path, 'utf8').replaceAll('\r\n', '\n')
       .replaceAll('javax.imageio.stream.ImageInputStream', 'browser.ImageInputStream')
       .replaceAll('import org.slf4j.Logger;', 'import browser.Log;')
       .replaceAll('import org.slf4j.LoggerFactory;', '')
       .replace(/Logger LOG = LoggerFactory.getLogger\(.*?\);/g, 'Log LOG = new Log();');
+    if (name === 'LensProfiles.java') {
+      // TeaVM cannot discover resources selected dynamically by camera metadata.
+      const dir = '../canon-cr3-processing/src/main/resources/META-INF/lensfun';
+      cpSync(dir, 'dist/lensfun', { recursive: true });
+      const choices = readdirSync(dir).filter(n => n.endsWith('.tsv')).sort().map(n =>
+        'case "' + n + '" -> ' + JSON.stringify(readFileSync(dir + '/' + n, 'utf8')) + ';');
+      code = replaceOnce(code, /var stream = LensProfiles.class.getResourceAsStream.*;/g,
+        'String data = switch (name) { ' + choices.join(' ') +
+        ' default -> throw new IllegalStateException(name); };' +
+        'var stream = new java.io.ByteArrayInputStream(data.getBytes(StandardCharsets.UTF_8));');
+    }
+    if (name === 'OpticalCorrection.java') {
+      // Keep the original frame and crop solver, omit AWT raster rendering.
+      code = code.slice(0, code.indexOf('import ')) +
+        code.slice(code.indexOf('public record OpticalCorrection'), code.indexOf('    /**', code.indexOf('public record OpticalCorrection'))) +
+        code.slice(code.indexOf('    private double distortionScale'), code.indexOf('        // A 28-pixel')) +
+        '    } public double crop(int w, int h) { return new Frame(w, h, 1).cropScale(); } }';
+    }
+    if (name === 'CameraToneCurve.java') {
+      code = code.slice(0, code.indexOf('import ')) +
+        code.slice(code.indexOf('public final class CameraToneCurve'), code.indexOf('    private CameraToneCurve')) +
+        code.slice(code.indexOf('    public static boolean supports'), code.indexOf('    /**', code.indexOf('    public static boolean supports'))) +
+        code.slice(code.indexOf('    static double mapPeak'), code.indexOf('    /**', code.indexOf('    static double mapPeak'))) + '}';
+    }
     if (name === 'CrxWaveletTile.java') {
       code = replaceOnce(code, /private static VectorKernel load\(\) \{[\s\S]*?\n        \}/g,
         'private static VectorKernel load() { return null; }');
