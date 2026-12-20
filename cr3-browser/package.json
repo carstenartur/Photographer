@@ -44,7 +44,8 @@
     "http.d.ts",
     "viewer.js",
     "viewer.d.ts",
-    "gallery.html"
+    "gallery.html",
+    "dng.js"
   ],
   "scripts": {
     "build": "node prepare.mjs && mvn process-classes",

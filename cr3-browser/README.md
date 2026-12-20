@@ -251,3 +251,28 @@ Simulator results do not establish device memory limits.
 
 The project sources are MIT licensed. See NOTICE for TeaVM and the Lensfun
 calibration data under CC BY-SA 3.0. Preserve dist/lensfun when redistributing.
+
+## DNG
+
+Use `readDNGMetadata(file)`, `extractDNGPreview(file)` (JPEG Blob or null),
+`decodeDNGRaw(file)` (sensor), `decodeDNGPreview(file)`, `decodeDNG(file)`
+or `decodeDNGStrips(file, onStrip)` with a Blob or ArrayBuffer. Development
+defaults to Natural. Select `look: 'linear'` for untone-mapped RGB16.
+
+```js
+import {openDNG, decodeDNGPreview, renderPreview} from '@carstenhammer/cr3-decoder';
+const remote = openDNG('/photos/example.dng');
+const metadata = await remote.metadata();
+const jpeg = await remote.preview(); // null if no directly usable JPEG
+// On demand, fetch the remaining ranges and render from sensor samples.
+const pixels = renderPreview(await decodeDNGPreview(await remote.file()));
+```
+
+The HTTP reader requires byte ranges and exposed Content-Range across origins.
+It limits metadata and preview requests to 16 MiB in total. Decoding requires
+the entire file (128 MiB maximum) and a sensor buffer (up to 64 MP).
+Classic TIFF directories and SubIFDs, strips and tiles, little and big endian,
+and uncompressed 10/12/14/16-bit Bayer are supported. Colour is approximate.
+The developer uses AsShotNeutral and a single inverted ColorMatrix (preferring
+Matrix2), mean black, WhiteLevel and default crop. No dual-illuminant blending,
+opcode processing, lens shading maps, automatic orientation or DCP look tables.

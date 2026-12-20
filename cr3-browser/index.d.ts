@@ -70,3 +70,27 @@ export function decodeStrips(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & { signal?: AbortSignal }): Promise<Omit<RGB16, 'data'>>;
 export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;
+
+export interface DNGMetadata {
+  cameraModel: string | null;
+  width: number;
+  height: number;
+  bitDepth: number;
+  compression: number;
+  orientation: number;
+  bayer: boolean;
+  version: string;
+}
+export function readDNGMetadata(file: ArrayBuffer | Blob): Promise<DNGMetadata>;
+export function extractDNGPreview(file: ArrayBuffer | Blob): Promise<Blob | null>;
+export function openDNG(src: string | URL, options?: {signal?: AbortSignal}): {
+  readonly bytes: number;
+  readonly size: number | undefined;
+  metadata(): Promise<DNGMetadata>;
+  preview(): Promise<Blob | null>;
+  file(): Promise<Blob>;
+};
+export const decodeDNGRaw: typeof decodeRaw;
+export const decodeDNG: typeof decodeCR3;
+export const decodeDNGPreview: typeof decodePreview;
+export const decodeDNGStrips: typeof decodeStrips;
