@@ -24,6 +24,8 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Isolated) as server:
         with sync_playwright() as pw:
             browser = pw.chromium.launch(executable_path=environ.get('CHROMIUM_BIN'))
             page = browser.new_page()
+            requests = []
+            page.on('request', lambda request: requests.append(request.url))
             page.goto(f'http://127.0.0.1:{server.server_port}/target/npm/demo.html')
             result = page.evaluate("""async () => {
                 if (!crossOriginIsolated) throw Error('Isolation unavailable');
@@ -36,6 +38,7 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Isolated) as server:
                 };
                 return [await digest(1), await digest(4)];
             }""")
+            assert any(url.endswith('/partition.js') for url in requests)
             assert result[0] == result[1]
             print('Chromium RGB16 parity', browser.version, flush=True)
             browser.close()

@@ -257,6 +257,14 @@ are excluded. For first-read timings pass `--warmup 0 --iterations 1`. Set `--wo
 to change the common CPU budget. The output reports medians of process medians,
 process CPU time, and peak RSS. The raw records are in `target/imports.jsonl`.
 
+For the common npm panel, run `mvn -B -ntp -f cr3-browser/pom.xml package` first
+and append `--npm` to the Python command with Node 24 on PATH. It adds the staged
+package with one worker and the largest supported pool within the worker budget
+(two or four). The workflow uses two rounds, two warmups and three timed reads
+per process for this panel. Node reads the file again inside each timed interval.
+Its process RSS includes worker heaps and shared storage. A zero-warmup first
+read includes lazy Wasm initialization and worker startup.
+
 Use `--isolated` separately to study single-image memory demand. This uses Serial GC
 with a 128–768 MiB Java heap and requests collection between reads outside the timer.
 The normal run uses a 64–1024 MiB heap and lets the VM schedule collections.
@@ -267,6 +275,6 @@ The sensor comparison includes materializing a caller-owned mosaic. The default
 Java path uses ImageIO with normal camera and lens processing. LibRaw uses bilinear
 RGB16 with camera white balance, sRGB transfer, orientation and no automatic
 brightening. Bounds, color and optical corrections can differ. The script checks
-full sample fingerprints outside the timed interval across all three sensor outputs
-and between both Java RGB outputs. The run fails on mismatches. Timing differences
+full sample fingerprints outside the timed interval across all sensor outputs,
+between both Java RGB outputs and separately between npm RGB outputs. The run fails on mismatches. Timing differences
 are observations and depend on processor, available cores, VM and file.
