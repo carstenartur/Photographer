@@ -39,6 +39,28 @@ public final class SeriesProcessor {
     public enum Mode { BURST, DEPTH, CONFIDENCE, REFOCUS }
 
     public void process(List<OriginalFrame> originals, Path output, Mode mode, int plane) throws IOException {
+        process(originals, output, mode, plane, null);
+    }
+
+    public record CalibrationInput(String profile, List<Double> metres, Double errorMetres) {
+        MetricDepth.Calibration checked() {
+            if (profile == null || metres == null || metres.stream().anyMatch(java.util.Objects::isNull) || errorMetres == null) {
+                throw new IllegalArgumentException("Provide profile, distances and calibration error");
+            }
+            return new MetricDepth.Calibration(profile, metres, errorMetres);
+        }
+    }
+
+    public record MetricRequest(CalibrationInput calibration, String captureProfile, Double planeError) {}
+
+    public void process(List<OriginalFrame> originals, Path output, Mode mode, int plane, MetricRequest metric)
+            throws IOException {
+        if (metric != null && (mode != Mode.DEPTH || metric.calibration() == null
+                || metric.planeError() == null || metric.calibration().checked().metres().size() != originals.size()
+                || !metric.calibration().profile().equals(metric.captureProfile())
+                || !Double.isFinite(metric.planeError()) || metric.planeError() < 0)) {
+            throw new IllegalArgumentException("Match profile and frame count to calibration");
+        }
         if (originals.size() < 2 || originals.size() > 48 || plane < 1 || plane > originals.size()) {
             throw new IllegalArgumentException("Check series length and selected frame");
         }
@@ -65,6 +87,7 @@ public final class SeriesProcessor {
                     + OpticalCorrection.estimatedWorkspaceBytes(size.width, size.height, 16, budget.capacityWorkers());
         }
         long workspace = mode == Mode.BURST ? 30 * pixels : FocusPlanes.workingBytes(size.width, size.height);
+        if (metric != null) workspace += 32L * pixels;
         long cost = largest + workspace + (24L << 20);
         if (cost > budget.capacityBytes()) {
             throw new IllegalArgumentException("Series exceeds the processing budget");
@@ -73,6 +96,19 @@ public final class SeriesProcessor {
             if (mode != Mode.BURST) {
                 var planes = new FocusPlanes(size.width, size.height, multiscaleDepth, smoothDepth, registerDepth);
                 for (var input : inputs) planes.add(StackFileProcessor.read(input, lease.workers(), null, true));
+                if (metric != null) {
+                    var map = planes.metricDepth(metric.calibration().checked(), metric.captureProfile(), metric.planeError());
+                    try (var stream = new java.util.zip.GZIPOutputStream(java.nio.file.Files.newOutputStream(output), 65536);
+                         var writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(stream,
+                                 java.nio.charset.StandardCharsets.UTF_8))) {
+                        writer.write("x,y,z_m,lower_m,upper_m\n");
+                        for (int i = 0; i < map.z().length; i++) {
+                            writer.write(i % map.width() + "," + i / map.width() + "," + map.z()[i] + ","
+                                    + map.lower()[i] + "," + map.upper()[i] + "\n");
+                        }
+                    }
+                    return;
+                }
                 if (!ImageIO.write(planes.render(mode, plane), "PNG", output.toFile())) throw new IOException("Missing PNG writer");
                 return;
             }

@@ -42,6 +42,28 @@ class SeriesControllerTest {
         var mvc = MockMvcBuilders.standaloneSetup(new SeriesController(service,
                 mock(StackingJobService.class), mock(FrameDataStore.class))).build();
         String url = "/api/v1/analysis/series";
+        String calibration = """
+                {"calibration":{"profile":"lens","metres":[1,2],"errorMetres":0.01},
+                 "captureProfile":"lens","planeError":0.0}
+                """;
+        var part = new MockMultipartFile("metric", "profile.json", "application/json",
+                calibration.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var exported = mvc.perform(multipart(url).file(frame(65535)).file(frame(1)).file(part).param("mode", "DEPTH"))
+                .andExpect(status().isOk()).andReturn().getResponse();
+        try (var gzip = new java.util.zip.GZIPInputStream(new ByteArrayInputStream(exported.getContentAsByteArray()))) {
+            var rows = new String(gzip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).lines().toList();
+            assertEquals(4097, rows.size());
+            assertEquals("x,y,z_m,lower_m,upper_m", rows.getFirst());
+            assertEquals("63,63,NaN,NaN,NaN", rows.getLast());
+            org.junit.jupiter.api.Assertions.assertTrue(rows.stream().anyMatch(row -> row.endsWith(",1.0,0.99,1.01")));
+        }
+        mvc.perform(multipart(url).file(frame(1)).file(frame(2)).file(part)).andExpect(status().isBadRequest());
+        for (String field : java.util.List.of("planeError", "errorMetres")) {
+            var missing = new MockMultipartFile("metric", "profile.json", "application/json",
+                    calibration.replace(field, "unknown").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            mvc.perform(multipart(url).file(frame(1)).file(frame(2)).file(missing).param("mode", "DEPTH"))
+                    .andExpect(status().isBadRequest());
+        }
         for (var mode : SeriesProcessor.Mode.values()) {
             var response = mvc.perform(multipart(url).file(frame(21001)).file(frame(21005)).param("mode", mode.name()))
                     .andExpect(status().isOk()).andReturn().getResponse();

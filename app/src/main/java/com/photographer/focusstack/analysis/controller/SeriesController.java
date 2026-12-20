@@ -44,14 +44,16 @@ public final class SeriesController {
     @Operation(summary = "Process 2–48 uploaded frames or one stored job",
             description = "Choose BURST for RGB16 noise reduction, DEPTH or CONFIDENCE for relative focus maps, "
                     + "or REFOCUS with a one-based plane for an aligned sweep. Provide frames or jobId.")
-    @ApiResponse(responseCode = "200", description = "Processed PNG",
+    @ApiResponse(responseCode = "200", description = "Processed PNG or gzipped metric CSV with a metric request",
             content = @Content(mediaType = "image/png", schema = @Schema(type = "string", format = "binary")))
     @ApiResponse(responseCode = "400", description = "Invalid source, frame count, plane or processing budget")
     @ApiResponse(responseCode = "422", description = "Unable to process the supplied images")
     public void process(@RequestPart(value = "frames", required = false) List<MultipartFile> upload,
                         @RequestParam(required = false) String jobId,
                         @RequestParam(defaultValue = "BURST") SeriesProcessor.Mode mode,
-                        @RequestParam(defaultValue = "1") int plane, HttpServletResponse response) throws IOException {
+                        @RequestParam(defaultValue = "1") int plane,
+                        @RequestPart(value = "metric", required = false) SeriesProcessor.MetricRequest metric,
+                        HttpServletResponse response) throws IOException {
         boolean stored = jobId != null && !jobId.isBlank();
         if (stored == (upload != null && !upload.isEmpty())) {
             response.sendError(400, "Provide one stored job or uploaded frames");
@@ -80,13 +82,14 @@ public final class SeriesController {
             }
             var output = directory.resolve("result.png");
             try {
-                processor.process(originals, output, mode, plane);
+                processor.process(originals, output, mode, plane, metric);
             } catch (IOException badImage) {
                 response.sendError(422, "Unable to process series");
                 return;
             }
             response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-            response.setContentType(MediaType.IMAGE_PNG_VALUE);
+            response.setContentType(metric == null ? MediaType.IMAGE_PNG_VALUE : "application/gzip");
+            if (metric != null) response.setHeader(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=depth.csv.gz");
             response.setContentLengthLong(Files.size(output));
             Files.copy(output, response.getOutputStream());
         } catch (IllegalArgumentException invalid) {
