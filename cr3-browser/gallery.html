@@ -31,6 +31,7 @@ small,.metric{font:600 .75rem/1.4 ui-monospace,monospace;text-transform:uppercas
 h1{font:normal clamp(2.2rem,4vw,3.8rem)/1.06 Georgia,serif;letter-spacing:-.045em;margin:16px 0}
 p,details,footer{color:var(--muted);font-size:.92rem}
 #spec{color:var(--ink);margin:0}
+select{background:#242823;color:inherit;font:inherit;border:1px solid var(--line);border-radius:6px;padding:4px 8px;margin-bottom:6px}
 #switch{width:100%;background:var(--accent);color:#182111;font-weight:650;margin-top:5px}
 #status{display:block;margin:10px 0 18px;font-size:.85rem;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.87rem}
@@ -62,6 +63,9 @@ footer div{display:flex;gap:1rem;flex-wrap:wrap}
   <h1></h1>
   <p id="spec"></p>
   <p id="tip"></p>
+  <label class="row"><span id="lookLabel"></span><select id="look">
+    <option value="camera">Camera Look</option><option value="natural">Natural</option>
+    <option value="linear">Linear RGB16</option></select></label>
   <button id="switch" disabled></button>
   <output id="status" aria-live="polite"></output>
   <table><thead><tr><th id="stage"></th><th id="time"></th><th id="total"></th></tr></thead><tbody></tbody></table>
@@ -70,7 +74,7 @@ footer div{display:flex;gap:1rem;flex-wrap:wrap}
 </section>
 </main>
 <footer><span id="credit"></span><div><a href="https://www.npmjs.com/package/@carstenhammer/cr3-decoder">npm</a>
-<a href="https://github.com/carstenartur/Photographer/pull/545">GitHub</a>
+<a href="https://github.com/carstenartur/Photographer/tree/main/cr3-browser">GitHub</a>
 <a id="bench" href="./benchmark.html"></a><a id="lang"></a></div></footer>
 <script type="module">
 const $ = selector => document.querySelector(selector);
@@ -95,7 +99,7 @@ const texts = {
   total:t('CR3 received','CR3 gesamt'),more:t('Full resolution','Volle Auflösung'),
   warning:t('Full RGB16 development can use several hundred MiB. On phones the browser may close this tab.','RGB16 benötigt mehrere hundert MiB. Auf Mobilgeräten kann der Browser den Tab schließen.'),
   full:t('Develop RGB16','RGB16 entwickeln'),source:'raw.pixls.us',
-  credit:t('CC0 photographs from raw.pixls.us · Local RAW processing · Alpha 6','CC0-Aufnahmen von raw.pixls.us · Lokale RAW-Entwicklung · Alpha 6'),
+  credit:t('CC0 photographs from raw.pixls.us · Local RAW processing','CC0-Aufnahmen von raw.pixls.us · Lokale RAW-Entwicklung'),
   bench:t('Benchmarks','Messbilder'), lang:t('Deutsch','English')
 };
 for (const [id,label] of Object.entries(texts)) $('#'+id).textContent = label;
@@ -104,9 +108,11 @@ $('#zoom').ariaLabel=t('Toggle large view','Großansicht umschalten');
 const toggle = $('#switch'), full = $('#full'), status = $('#status');
 const number = n => n.toLocaleString(de ? 'de-DE' : 'en-US',{maximumFractionDigits:2});
 const size = n => number(n/1e6)+' MB';
+const look = $('#look');
+$('#lookLabel').textContent=t('RAW rendering','RAW-Darstellung');
 let image, ready = false;
 function busy(working) {
-  toggle.disabled = full.disabled = working;
+  look.disabled = toggle.disabled = full.disabled = working;
   if (working) status.textContent = t('Processing locally…','Wird lokal verarbeitet …');
 }
 function select(i) {
@@ -168,8 +174,16 @@ for (const [i,[id,,,,genre]] of shots.entries()) {
   button.onclick=()=>select(i);
   $('nav').append(button);
 }
-toggle.onclick=()=>image.develop().catch(()=>{});
-full.onclick=()=>image.develop(true).catch(()=>{});
+function render(fullSize=false) {
+  busy(true);
+  image.develop(fullSize,look.value).catch(()=>busy(!ready));
+}
+toggle.onclick=()=>render();
+look.onchange=()=>{
+  if ($('#mode').textContent===labels.raw || $('#mode').textContent===labels.full)
+    render();
+};
+full.onclick=()=>render(true);
 $('#zoom').onclick=()=>$('#frame').classList.toggle('large');
 document.addEventListener('keydown',event=>{if(event.key==='Escape') $('#frame').classList.remove('large')});
 select(Math.max(0,shots.findIndex(([id])=>'#'+id===location.hash)));

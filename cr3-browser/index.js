@@ -5,13 +5,14 @@ async function run(operation, input, options, consume, signal) {
   const blob = typeof Blob !== 'undefined' && input instanceof Blob;
   if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
   const size = blob ? input.size : input.byteLength;
-  if (size < 16 || size > 128 * 1024 * 1024) throw RangeError('Invalid CR3 size');
+  if (size < 16 || size > 128 * 1024 * 1024) throw RangeError('Invalid RAW size');
   if (typeof Worker === 'undefined') {
     return (await import('./engine.js')).execute(operation, blob ? await input.arrayBuffer() : input, options, consume);
   }
   // Release the Wasm heap and compressed input before allocating lens
   // rows and the output canvas. Transfer only the Bayer mosaic.
-  const raw = operation === 'strips' ? await run('raw', input, undefined, undefined, signal) : null;
+  const raw = operation === 'strips' || operation === 'dngStrips'
+    ? await run(operation==='strips'?'raw':'dngRaw', input, undefined, undefined, signal) : null;
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   let cancel;
@@ -46,9 +47,17 @@ export const decodePreview = (file, options) => run('quick', file, options);
 
 // onStrip borrows a view until its promise settles. The bottom strip has
 // increasing row order within it, and can be shorter at an odd center row.
-export async function decodeStrips(file, onStrip, {signal, ...options} = {}) {
+export {readDNGMetadata, extractDNGPreview, openDNG} from './dng.js';
+export const decodeDNGRaw = file => run('dngRaw',file);
+export const decodeDNG = (file, options) => run('dngRGB',file,options);
+export const decodeDNGPreview = (file, options) => run('dngQuick',file,options);
+export const decodeDNGStrips = (file, onStrip, options) =>
+  strips('dngStrips',file,onStrip,{look:'natural',...options});
+export const decodeStrips = (file, onStrip, options) => strips('strips',file,onStrip,options);
+
+async function strips(operation, file, onStrip, {signal, ...options} = {}) {
   if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
-  return run('strips', file, options, async ({pair, y, count, lower, width, height}) => {
+  return run(operation, file, options, async ({pair, y, count, lower, width, height}) => {
     const split = count*width*3;
     signal?.throwIfAborted();
     await onStrip({width, height:count, y, imageHeight:height, data:pair.subarray(0, split)});

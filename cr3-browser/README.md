@@ -10,6 +10,9 @@ decoder. No camera software, server or Java installation is needed at runtime.
 npm install @carstenhammer/cr3-decoder@alpha
 ```
 
+The three rendering modes and DNG API below are development features. To try
+them, build this checkout. The published alpha.6 includes CR3 colour fixes.
+
 For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.6`.
 
 For a static site, serve the contents of the installed package together,
@@ -168,6 +171,20 @@ done
 awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ".cr3"}' photos/SOURCES.txt | sha256sum --check
 ```
 
+## RAW rendering
+
+Choose `look: 'camera'` (default), `'natural'` or `'linear'` with decodePreview,
+decodeCR3, decodeStrips or developRaw. The gallery applies the selection to
+both preview and full resolution. The canvas always applies sRGB encoding.
+Use the RGB16 arrays for linear work. Setting cameraTone to false also bypasses
+display transforms. Natural uses a mild shoulder without a camera style.
+
+Camera Look approximates the embedded JPEG. For the three supported EOS gallery
+styles the display matrix and curve were fitted together on samples 4696,
+5634 and 4654 using downsampled RGB pairs, a robust loss and neutral row sums.
+This small set does not establish accuracy on unseen scenes. Other supported
+styles retain the peak curve. Unsupported styles retain linear RGB.
+
 ## Development and scope
 
 Alpha 6 reads as-shot white balance and sensor levels from Canon ColorData
@@ -185,7 +202,7 @@ By default, the developer crops to the active sensor area and uses the Java
 LensProfiles calibration and crop solver for the G5 X Mark II and the EOS R
 with RF 24–105 mm F4 L or RF 85 mm F2 Macro. The renderer corrects radial
 distortion, lateral chromatic aberration and vignetting with a bounded row
-cache. The CameraToneCurve peak mapping runs in linear light for supported
+cache. The fallback CameraToneCurve peak mapping runs in linear light for supported
 camera and Picture Style combinations. renderPreview applies the sRGB transfer.
 The corrected and toned flags report which steps ran. The source orientation
 is reported but not applied. Desktop output can differ due to black level,
@@ -237,3 +254,42 @@ Simulator results do not establish device memory limits.
 
 The project sources are MIT licensed. See NOTICE for TeaVM and the Lensfun
 calibration data under CC BY-SA 3.0. Preserve dist/lensfun when redistributing.
+
+## DNG
+
+Use `readDNGMetadata(file)`, `extractDNGPreview(file)` (JPEG Blob or null),
+`decodeDNGRaw(file)` (sensor), `decodeDNGPreview(file)`, `decodeDNG(file)`
+or `decodeDNGStrips(file, onStrip)` with a Blob or ArrayBuffer. Development
+defaults to Natural. Select `look: 'linear'` for untone-mapped RGB16.
+
+```js
+import {openDNG, decodeDNGPreview, renderPreview} from '@carstenhammer/cr3-decoder';
+const remote = openDNG('/photos/example.dng');
+const metadata = await remote.metadata();
+const jpeg = await remote.preview(); // null if no directly usable JPEG
+// On demand, fetch the remaining ranges and render from sensor samples.
+const pixels = renderPreview(await decodeDNGPreview(await remote.file()));
+```
+
+The HTTP reader requires byte ranges and exposed Content-Range across origins.
+It limits metadata and preview requests to 16 MiB in total. Decoding requires
+the entire file (128 MiB maximum) and a sensor buffer (up to 64 MP).
+Classic TIFF directories and SubIFDs, strips and tiles, little and big endian,
+and uncompressed 10/12/14/16-bit Bayer are supported. Colour is approximate.
+The developer uses AsShotNeutral and a single inverted ColorMatrix (preferring
+Matrix2), mean black, WhiteLevel and default crop. No dual-illuminant blending,
+opcode processing, lens shading maps, automatic orientation or DCP look tables.
+
+Lossless JPEG (compression 7, SOF3) supports predictors 1–7, one interleaved
+scan, equal sampling and self-contained Huffman tables. Restart markers,
+lossy JPEG and JPEG XL are unsupported. The decoder rejects unknown encodings.
+The complete mosaics matched independent LibRaw output on raw.pixls.us
+samples 752, 827, 873, 882, 915, 1052, 2206 and 3496. This compares sensor
+values before colour processing.
+
+Three-channel chunky LinearRaw DNG is also accepted, including the SOF3 and
+LinearizationTable layout in iPhone 12 Pro sample 4264. Its three linearized
+channels matched LibRaw. This is basic ProRAW import, without Apple's gain
+maps, semantic masks or proprietary rendering. `decodeDNGRaw` returns interleaved
+camera RGB with pattern `RGB` for this layout. A LinearRaw input is limited
+to 32 MP. Full development may consume several hundred MiB on mobile devices.
