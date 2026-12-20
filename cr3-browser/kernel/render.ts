@@ -1,4 +1,4 @@
-export {lossless} from "./plane";
+export {lossless, initializeRice, ricePrefix} from "./plane";
 // Memory is allocated by the coordinator. All addresses are byte offsets.
 // No managed allocations or writes to the module's static storage.
 @inline

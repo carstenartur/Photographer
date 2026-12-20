@@ -69,3 +69,18 @@ test('lossless planes reject bad prefixes, short tails, invalid quotients and ou
   read(10,4,2);
   for (let i=0; i<16; i+=2) assert.equal(output[i],8192);
 });
+
+test('Rice byte prefixes cover the Regelsuche design and the entire table', () => {
+  const memory = new WebAssembly.Memory({initial:2,maximum:16384,shared:true});
+  const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
+  const {initializeRice,ricePrefix} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  initializeRice();
+  const design = [128,0,96,254,1,2,4,8,16,32,255];
+  for (const prefix of new Set([...design,...Array.from({length:256},(_,i)=>i)])) {
+    for (let k=0;k<16;k++) {
+      const q = Math.clz32(prefix)-24, size = q+1+k;
+      const symbol = (q<<k) | ((prefix>>>(8-size))&((1<<k)-1));
+      assert.equal(ricePrefix(k,BigInt(prefix)<<56n),size>8?0:(symbol<<4)|size);
+    }
+  }
+});

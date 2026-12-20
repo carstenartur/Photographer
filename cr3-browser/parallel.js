@@ -66,7 +66,9 @@ async function processFrame(operation, file, options, module) {
   for (const worker of pool) worker.ref?.();
   const fileStart = 65536; // reserve the module's static page
   const pages = bytes => Math.ceil(bytes/65536);
+  const fresh = !scratch;
   const memory = scratch ??= new WebAssembly.Memory({shared:true,initial:1,maximum:16384});
+  if (fresh) new WebAssembly.Instance(module,{env:{memory}}).exports.initializeRice();
   function ensure(bytes) {
     const extra = pages(bytes)-memory.buffer.byteLength/65536;
     if (extra > 0) memory.grow(extra);

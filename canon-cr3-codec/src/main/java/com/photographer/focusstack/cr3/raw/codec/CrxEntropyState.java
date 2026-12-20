@@ -26,6 +26,25 @@ final class CrxEntropyState {
         }
     }
 
+    // Packed symbol and length for codes wholly contained in the next byte.
+    // Zero entries need more bits and must go through the bounded reader.
+    private static final short[] PREFIX = new short[8 * 256];
+    static {
+        for (int k = 0; k < 8; k++) {
+            for (int prefix = 1; prefix < 256; prefix++) {
+                int zeros = Integer.numberOfLeadingZeros(prefix) - 24;
+                int size = zeros + 1 + k;
+                if (size > 8) continue;
+                int symbol = ((zeros - 1) << k) + (prefix >>> (8 - size));
+                PREFIX[(k << 8) + prefix] = (short) ((symbol << 4) | size);
+            }
+        }
+    }
+
+    static int prefix(int k, long word) {
+        return k < 8 ? PREFIX[(k << 8) + (int) (word >>> 56)] : 0;
+    }
+
     private final BitReader bits;
     private int k;
     private int runIndex;
@@ -45,6 +64,16 @@ final class CrxEntropyState {
 
     // Prediction planes commonly encode a complete symbol in the bit reservoir.
     int readPredictionResidual() throws IOException {
+        return readPredictionResidual(k);
+    }
+
+    int readPredictionResidual(int k) throws IOException {
+        bits.refillRiceWord();
+        int entry = prefix(k, bits.bufferedWord());
+        if (entry != 0 && bits.bufferedCount() >= 8) {
+            bits.commitBufferedWord(bits.bufferedCount() - (entry & 15));
+            return entry >>> 4;
+        }
         return bits.readRice(k, ESCAPE_QUOTIENT, LITERAL_BITS);
     }
 

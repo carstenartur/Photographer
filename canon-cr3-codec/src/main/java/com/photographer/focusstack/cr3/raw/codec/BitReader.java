@@ -177,7 +177,7 @@ public final class BitReader {
         consume(available - remaining);
     }
 
-    boolean refillDetailWord() throws IOException {
+    boolean refillRiceWord() throws IOException {
         if (available < Integer.SIZE && data.length - nextByte >= Long.BYTES) {
             refill();
             return true;

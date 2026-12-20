@@ -137,7 +137,7 @@ final class CrxNativeLosslessPlane {
                 word <<= size;
             } else {
                 bits.commitBufferedWord(remaining);
-                unsigned = bits.readRice(k, CrxEntropyState.ESCAPE_QUOTIENT, CrxEntropyState.LITERAL_BITS);
+                unsigned = state.readPredictionResidual(k);
                 word = bits.bufferedWord();
                 remaining = bits.bufferedCount();
             }
