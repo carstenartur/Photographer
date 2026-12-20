@@ -1,0 +1,99 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SeriesController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.controller</a> &gt; <span class="el_source">SeriesController.java</span></div><h1>SeriesController.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.controller;
+
+import com.photographer.focusstack.analysis.service.SeriesProcessor;
+import com.photographer.focusstack.app.api.ApiPaths;
+import com.photographer.focusstack.camera.service.FrameDataStore;
+import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
+import com.photographer.focusstack.camera.service.StackingJobService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.util.FileSystemUtils;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+
+@RestController
+@Tag(name = &quot;Image series&quot;, description = &quot;Local burst averaging and focus-plane analysis.&quot;)
+@RequestMapping(ApiPaths.V1 + &quot;/analysis&quot;)
+public final class SeriesController {
+    private final SeriesProcessor processor;
+    private final StackingJobService jobs;
+    private final FrameDataStore frames;
+
+<span class="fc" id="L37">    public SeriesController(SeriesProcessor processor, StackingJobService jobs, FrameDataStore frames) {</span>
+<span class="fc" id="L38">        this.processor = processor;</span>
+<span class="fc" id="L39">        this.jobs = jobs;</span>
+<span class="fc" id="L40">        this.frames = frames;</span>
+<span class="fc" id="L41">    }</span>
+
+    @PostMapping(value = &quot;/series&quot;, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = &quot;Process 2–48 uploaded frames or one stored job&quot;,
+            description = &quot;Choose BURST for RGB16 noise reduction, DEPTH or CONFIDENCE for relative focus maps, &quot;
+                    + &quot;or REFOCUS with a one-based plane for an aligned sweep. Provide frames or jobId.&quot;)
+    @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Processed PNG&quot;,
+            content = @Content(mediaType = &quot;image/png&quot;, schema = @Schema(type = &quot;string&quot;, format = &quot;binary&quot;)))
+    @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Invalid source, frame count, plane or processing budget&quot;)
+    @ApiResponse(responseCode = &quot;422&quot;, description = &quot;Unable to process the supplied images&quot;)
+    public void process(@RequestPart(value = &quot;frames&quot;, required = false) List&lt;MultipartFile&gt; upload,
+                        @RequestParam(required = false) String jobId,
+                        @RequestParam(defaultValue = &quot;BURST&quot;) SeriesProcessor.Mode mode,
+                        @RequestParam(defaultValue = &quot;1&quot;) int plane, HttpServletResponse response) throws IOException {
+<span class="pc bpc" id="L55" title="3 of 4 branches missed.">        boolean stored = jobId != null &amp;&amp; !jobId.isBlank();</span>
+<span class="pc bpc" id="L56" title="3 of 6 branches missed.">        if (stored == (upload != null &amp;&amp; !upload.isEmpty())) {</span>
+<span class="nc" id="L57">            response.sendError(400, &quot;Provide one stored job or uploaded frames&quot;);</span>
+<span class="nc" id="L58">            return;</span>
+        }
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        var ids = stored ? jobs.getJob(jobId).frames() : List.&lt;String&gt;of();</span>
+<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        int count = stored ? ids.size() : upload.size();</span>
+<span class="pc bpc" id="L62" title="2 of 4 branches missed.">        if (count &lt; 2 || count &gt; 48) {</span>
+<span class="nc" id="L63">            response.sendError(400, &quot;Provide 2 to 48 frames&quot;);</span>
+<span class="nc" id="L64">            return;</span>
+        }
+<span class="fc" id="L66">        var directory = Files.createTempDirectory(&quot;series-&quot;);</span>
+        try {
+<span class="fc" id="L68">            var originals = new ArrayList&lt;OriginalFrame&gt;();</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">            for (int i = 0; i &lt; count; i++) {</span>
+<span class="pc bpc" id="L70" title="1 of 2 branches missed.">                if (stored) {</span>
+<span class="nc" id="L71">                    var original = frames.getOriginalFrame(ids.get(i));</span>
+<span class="nc bnc" id="L72" title="All 2 branches missed.">                    if (original == null) throw new IllegalArgumentException(&quot;Missing original&quot;);</span>
+<span class="nc" id="L73">                    originals.add(original);</span>
+<span class="nc" id="L74">                } else {</span>
+<span class="fc" id="L75">                    String name = &quot;frame-&quot; + i;</span>
+<span class="fc" id="L76">                    var path = directory.resolve(name);</span>
+<span class="fc" id="L77">                    upload.get(i).transferTo(path);</span>
+<span class="fc" id="L78">                    originals.add(new OriginalFrame(name, path));</span>
+                }
+            }
+<span class="fc" id="L81">            var output = directory.resolve(&quot;result.png&quot;);</span>
+            try {
+<span class="fc" id="L83">                processor.process(originals, output, mode, plane);</span>
+<span class="nc" id="L84">            } catch (IOException badImage) {</span>
+<span class="nc" id="L85">                response.sendError(422, &quot;Unable to process series&quot;);</span>
+<span class="nc" id="L86">                return;</span>
+<span class="fc" id="L87">            }</span>
+<span class="fc" id="L88">            response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;no-store&quot;);</span>
+<span class="fc" id="L89">            response.setContentType(MediaType.IMAGE_PNG_VALUE);</span>
+<span class="fc" id="L90">            response.setContentLengthLong(Files.size(output));</span>
+<span class="fc" id="L91">            Files.copy(output, response.getOutputStream());</span>
+<span class="fc" id="L92">        } catch (IllegalArgumentException invalid) {</span>
+<span class="fc" id="L93">            response.sendError(400, invalid.getMessage());</span>
+        } finally {
+<span class="fc" id="L95">            FileSystemUtils.deleteRecursively(directory);</span>
+        }
+<span class="fc" id="L97">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

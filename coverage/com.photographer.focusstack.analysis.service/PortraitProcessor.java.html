@@ -1,0 +1,344 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortraitProcessor.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">PortraitProcessor.java</span></div><h1>PortraitProcessor.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import com.photographer.focusstack.ai.local.YuNet;
+import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
+import com.photographer.focusstack.face.analysis.PortraitExposure;
+import com.photographer.focusstack.face.analysis.PortraitFace;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack.Area;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack.Assessment;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack.State;
+import com.photographer.focusstack.face.analysis.PortraitFusion;
+import com.photographer.focusstack.face.analysis.PortraitFusion.InvalidPortrait;
+import com.photographer.focusstack.face.analysis.PortraitFusion.Settings;
+import com.photographer.focusstack.face.analysis.PortraitFusion.Use;
+import org.springframework.stereotype.Service;
+import tools.jackson.databind.ObjectMapper;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Score once, then stream one donor at a time under the same reservation as the output encoder. */
+@Service
+public final class PortraitProcessor {
+    private final StackFileProcessor files;
+    private final RawDecodeBudget budget;
+
+<span class="fc" id="L36">    public PortraitProcessor(StackFileProcessor files, RawDecodeBudget budget) {</span>
+<span class="fc" id="L37">        this.files = files;</span>
+<span class="fc" id="L38">        this.budget = budget;</span>
+<span class="fc" id="L39">    }</span>
+
+<span class="fc" id="L41">    public record Frame(int position, Use use, double eyeDetail) {}</span>
+<span class="fc" id="L42">    public record Report(int reference, List&lt;Frame&gt; frames, Settings settings, String source,</span>
+                         int width, int height, long blendedPixels, long rejectedEdges, long rejectedChanges,
+                         long clippedPixels, List&lt;PortraitFocusStack.Assessment&gt; focusAreas) {}
+    @FunctionalInterface
+    public interface Output {
+        void write(BufferedImage reference, BufferedImage portrait, Report report) throws IOException;
+    }
+
+    public static void validate(int count, int reference, Settings settings) {
+<span class="pc bpc" id="L51" title="2 of 8 branches missed.">        if (count &lt; 1 || count &gt; 12 || reference &lt; 0 || reference &gt; count) {</span>
+<span class="fc" id="L52">            throw new InvalidPortrait(&quot;Use 1–12 frames and choose a reference from this series&quot;);</span>
+        }
+<span class="fc bfc" id="L54" title="All 4 branches covered.">        if (settings.focusStack() &amp;&amp; count &lt; 2) throw new InvalidPortrait(&quot;A focus stack needs at least two frames&quot;);</span>
+<span class="pc bpc" id="L55" title="1 of 4 branches missed.">        if (!settings.targets().isEmpty() &amp;&amp; reference == 0) throw new InvalidPortrait(&quot;Pin a reference for custom markers&quot;);</span>
+<span class="pc bpc" id="L56" title="1 of 4 branches missed.">        if (settings.doubleSize() &amp;&amp; count &lt; 3) {</span>
+<span class="fc" id="L57">            throw new InvalidPortrait(&quot;Use at least three distinct frames for experimental 2×&quot;);</span>
+        }
+<span class="fc" id="L59">    }</span>
+
+    public void process(List&lt;OriginalFrame&gt; originals, int reference, Settings settings, Output output)
+            throws IOException {
+<span class="fc" id="L63">        validate(originals.size(), reference, settings);</span>
+<span class="fc" id="L64">        var series = inspect(originals, settings.doubleSize());</span>
+<span class="fc" id="L65">        var inputs = series.inputs();</span>
+<span class="fc" id="L66">        var size = inputs.getFirst().size();</span>
+<span class="fc" id="L67">        long pixels = series.pixels();</span>
+<span class="fc" id="L68">        long largest = series.largest();</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">        long outputPixels = pixels * (settings.doubleSize() ? 4 : 1);</span>
+        // The final RGB output replaces the donor. Reserve anchor, packed analysis copies,
+        // extra RGB16 decoder storage and the larger of accumulation or rendering scratch.
+<span class="fc" id="L72">        long bytes = (80L &lt;&lt; 20) + largest + 18 * pixels + 16 * outputPixels;</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        if (bytes &gt; budget.capacityBytes()) throw new InvalidPortrait(&quot;Use smaller frames or native size for the decode budget&quot;);</span>
+<span class="fc" id="L74">        try (var lease = budget.acquire(bytes, budget.capacityWorkers()); var detector = new YuNet()) {</span>
+<span class="fc" id="L75">            int best = -1;</span>
+<span class="fc" id="L76">            double[] scores = new double[inputs.size()];</span>
+<span class="fc" id="L77">            PortraitFace[] faces = new PortraitFace[inputs.size()];</span>
+<span class="fc" id="L78">            BufferedImage anchor = null;</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            for (int i = 0; i &lt; inputs.size(); i++) {</span>
+<span class="fc" id="L80">                var image = read(inputs.get(i), lease.workers(), i);</span>
+<span class="fc" id="L81">                var detected = detector.detect(image);</span>
+<span class="pc bpc" id="L82" title="1 of 2 branches missed.">                if (detected.size() &gt; 1) throw new InvalidPortrait(&quot;Multiple faces detected in frame &quot; + (i + 1));</span>
+<span class="pc bpc" id="L83" title="1 of 2 branches missed.">                if (detected.isEmpty()) continue;</span>
+<span class="nc" id="L84">                var face = convert(detected.getFirst());</span>
+<span class="nc bnc" id="L85" title="All 2 branches missed.">                if (!face.usable(size.width, size.height)) continue;</span>
+<span class="nc" id="L86">                faces[i] = face;</span>
+<span class="nc" id="L87">                scores[i] = face.score(image);</span>
+<span class="nc bnc" id="L88" title="All 8 branches missed.">                if (reference == i + 1 || reference == 0 &amp;&amp; (best &lt; 0 || scores[i] &gt; scores[best])) {</span>
+<span class="nc" id="L89">                    best = i;</span>
+<span class="nc" id="L90">                    anchor = image;</span>
+                }
+            }
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">            if (best &lt; 0) throw new InvalidPortrait(&quot;No usable single face. Choose a clear, upright, frontal reference.&quot;);</span>
+<span class="nc bnc" id="L94" title="All 2 branches missed.">            var stack = settings.focusStack() ? new PortraitFocusStack(anchor, faces[best], settings, best + 1) : null;</span>
+<span class="nc bnc" id="L95" title="All 2 branches missed.">            var fusion = stack == null ? new PortraitFusion(anchor, faces[best], settings) : null;</span>
+<span class="nc" id="L96">            var results = new ArrayList&lt;Frame&gt;();</span>
+<span class="nc bnc" id="L97" title="All 2 branches missed.">            for (int i = 0; i &lt; inputs.size(); i++) {</span>
+                Use use;
+<span class="nc bnc" id="L99" title="All 2 branches missed.">                if (i == best) use = Use.REFERENCE;</span>
+<span class="nc bnc" id="L100" title="All 2 branches missed.">                else if (faces[i] == null) use = Use.NO_FACE;</span>
+<span class="nc bnc" id="L101" title="All 2 branches missed.">                else if (settings.blend() == 0) use = Use.DISABLED;</span>
+                else {
+<span class="nc" id="L103">                    var image = read(inputs.get(i), lease.workers(), i);</span>
+<span class="nc bnc" id="L104" title="All 2 branches missed.">                    use = stack != null ? stack.add(image, faces[i], i + 1) : fusion.add(image, faces[i]);</span>
+                }
+<span class="nc" id="L106">                results.add(new Frame(i + 1, use, scores[i]));</span>
+            }
+<span class="nc bnc" id="L108" title="All 2 branches missed.">            var stacked = stack == null ? null : stack.finish();</span>
+<span class="nc bnc" id="L109" title="All 2 branches missed.">            if (stacked != null) {</span>
+<span class="nc bnc" id="L110" title="All 4 branches missed.">                results.replaceAll(f -&gt; f.use() == Use.CONTRIBUTED &amp;&amp; !stacked.contributors().contains(f.position())</span>
+<span class="nc" id="L111">                        ? new Frame(f.position(), Use.NOT_SHARPER, f.eyeDetail()) : f);</span>
+            }
+<span class="nc bnc" id="L113" title="All 2 branches missed.">            var result = stacked == null ? fusion.finish() : stacked.result();</span>
+<span class="nc" id="L114">            BufferedImage portrait = result.image();</span>
+<span class="nc" id="L115">            var report = new Report(best + 1, List.copyOf(results), settings, inputs.getFirst().source().name(),</span>
+<span class="nc" id="L116">                    portrait.getWidth(), portrait.getHeight(), result.blendedPixels(), result.rejectedEdges(),</span>
+<span class="nc bnc" id="L117" title="All 2 branches missed.">                    result.rejectedChanges(), result.clippedPixels(), stacked == null ? List.of() : stacked.areas());</span>
+<span class="nc" id="L118">            output.write(anchor, portrait, report);</span>
+        }
+<span class="nc" id="L120">    }</span>
+
+<span class="fc" id="L122">    private record Series(List&lt;StackFileProcessor.Input&gt; inputs, long largest, long pixels) {}</span>
+
+    private Series inspect(List&lt;OriginalFrame&gt; originals, boolean doubleSize) {
+<span class="fc" id="L125">        var inputs = new ArrayList&lt;StackFileProcessor.Input&gt;();</span>
+<span class="fc" id="L126">        long largest = 0;</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        for (var file : originals) {</span>
+            StackFileProcessor.Input input;
+            try {
+<span class="fc" id="L130">                input = files.inspect(file, true);</span>
+<span class="fc" id="L131">            } catch (IOException | IllegalArgumentException unreadable) {</span>
+<span class="fc" id="L132">                throw new InvalidPortrait(&quot;Cannot read portrait &quot; + (inputs.size() + 1) + &quot;. Use JPEG, PNG, BMP or supported CR3.&quot;);</span>
+<span class="fc" id="L133">            }</span>
+<span class="fc bfc" id="L134" title="All 4 branches covered.">            if (!inputs.isEmpty() &amp;&amp; (!inputs.getFirst().size().equals(input.size())</span>
+<span class="pc bpc" id="L135" title="1 of 2 branches missed.">                    || inputs.getFirst().source() != input.source())) {</span>
+<span class="fc" id="L136">                throw new InvalidPortrait(&quot;Use matching dimensions and do not mix RAW and developed images&quot;);</span>
+            }
+<span class="fc" id="L138">            inputs.add(input);</span>
+<span class="fc" id="L139">            largest = Math.max(largest, input.estimatedBytes());</span>
+<span class="fc" id="L140">        }</span>
+<span class="fc" id="L141">        var size = inputs.getFirst().size();</span>
+<span class="fc" id="L142">        long pixels = (long) size.width * size.height;</span>
+<span class="pc bpc" id="L143" title="1 of 2 branches missed.">        long outputPixels = pixels * (doubleSize ? 4 : 1);</span>
+<span class="pc bpc" id="L144" title="3 of 6 branches missed.">        if (pixels &gt; 32_000_000 || outputPixels &gt; 32_000_000 || Math.min(size.width, size.height) &lt; 64) {</span>
+<span class="nc" id="L145">            throw new InvalidPortrait(&quot;Use dimensions of at least 64 px and at most 32 MP on output&quot;);</span>
+        }
+<span class="fc" id="L147">        return new Series(inputs, largest, pixels);</span>
+    }
+
+    /** Focus is a cumulative position in the calibrated drive sequence. EV is relative to the starting setting. */
+<span class="fc" id="L151">    public record Shot(OriginalFrame original, int focus, double ev) {}</span>
+<span class="fc" id="L152">    public record Format(int width, int height, String source) {}</span>
+<span class="fc" id="L153">    public record Sample(double detail, boolean shadows, boolean highlights) {}</span>
+<span class="fc" id="L154">    public record Probe(Map&lt;String, Sample&gt; areas, double eyeSpan, double centerX, double centerY, double level) {}</span>
+<span class="fc" id="L155">    private record Detection(PortraitFace face, Probe probe, double eyes) {}</span>
+<span class="fc" id="L156">    private record BurstFrame(int position, Use use, double eyeDetail, int focus, double ev) {}</span>
+<span class="fc" id="L157">    private record BurstReport(int reference, List&lt;BurstFrame&gt; frames, Settings settings, String source,</span>
+                               int width, int height, long blendedPixels, long rejectedEdges, long rejectedChanges,
+                               long clippedPixels, List&lt;PortraitFocusStack.Assessment&gt; focusAreas,
+                               List&lt;String&gt; unresolvedAreas, long shadowPixels, long liftedPixels,
+                               Map&lt;String, Double&gt; expectedPeaks) {}
+
+    private Series inspectShots(List&lt;Shot&gt; shots, int minimum) {
+<span class="pc bpc" id="L164" title="1 of 4 branches missed.">        if (shots.size() &lt; minimum || shots.size() &gt; 24) {</span>
+<span class="fc" id="L165">            throw new InvalidPortrait(&quot;Use &quot; + minimum + &quot;–24 portrait frames&quot;);</span>
+        }
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        for (Shot shot : shots) {</span>
+<span class="pc bpc" id="L168" title="3 of 8 branches missed.">            if (shot == null || shot.original() == null || !Double.isFinite(shot.ev()) || Math.abs(shot.ev()) &gt; 20) {</span>
+<span class="fc" id="L169">                throw new InvalidPortrait(&quot;Missing original or invalid exposure&quot;);</span>
+            }
+<span class="fc" id="L171">        }</span>
+<span class="fc" id="L172">        return inspect(shots.stream().map(Shot::original).toList(), false);</span>
+    }
+
+    /** Inspect dimensions and development type without decoding the full raster. */
+    public Format format(Shot shot) {
+<span class="nc" id="L177">        var input = inspectShots(List.of(shot), 1).inputs().getFirst();</span>
+<span class="nc" id="L178">        return new Format(input.size().width, input.size().height, input.source().name());</span>
+    }
+
+    /** Measurements retain no pixels, paths or filenames from the calibration photographs. */
+    public List&lt;Probe&gt; measure(List&lt;Shot&gt; shots) throws IOException {
+<span class="fc" id="L183">        var series = inspectShots(shots, 1);</span>
+<span class="fc" id="L184">        try (var lease = reserve(series); var detector = new YuNet()) {</span>
+<span class="fc" id="L185">            return detect(shots, series, lease.workers(), detector).stream().map(Detection::probe).toList();</span>
+        }
+    }
+
+    private RawDecodeBudget.Lease reserve(Series series) throws IOException {
+        // Also check the later rendering budget before accepting a calibration.
+        // Three RGB16 working rasters, original anchor, packed registration proxies,
+        // floating weights and spare space for deep decoding, in addition to the file estimate.
+<span class="fc" id="L193">        long bytes = (80L &lt;&lt; 20) + series.largest() + 38 * series.pixels();</span>
+<span class="pc bpc" id="L194" title="1 of 2 branches missed.">        if (bytes &gt; budget.capacityBytes()) throw new InvalidPortrait(&quot;Portrait frames exceed the decode budget&quot;);</span>
+<span class="fc" id="L195">        return budget.acquire(bytes, budget.capacityWorkers());</span>
+    }
+
+    private static List&lt;Detection&gt; detect(List&lt;Shot&gt; shots, Series series, int workers, YuNet detector) throws IOException {
+<span class="fc" id="L199">        var detections = new ArrayList&lt;Detection&gt;();</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">        for (int i = 0; i &lt; shots.size(); i++) {</span>
+<span class="fc" id="L201">            var image = read(series.inputs().get(i), workers, i);</span>
+<span class="fc" id="L202">            var exposure = new PortraitExposure(image, shots.get(i).ev());</span>
+<span class="fc" id="L203">            var people = detector.detect(exposure.normalized());</span>
+<span class="fc bfc" id="L204" title="All 2 branches covered.">            if (people.isEmpty()) people = detector.detect(image);</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">            var face = people.size() == 1 ? convert(people.getFirst()) : null;</span>
+<span class="pc bpc" id="L206" title="1 of 4 branches missed.">            if (face == null || !face.usable(image.getWidth(), image.getHeight())) {</span>
+<span class="fc" id="L207">                throw new InvalidPortrait(&quot;Expected one clear, nearly frontal face in frame &quot; + (i + 1));</span>
+            }
+<span class="fc" id="L209">            var measurement = exposure.measure(face);</span>
+<span class="fc" id="L210">            var areas = new LinkedHashMap&lt;String, Sample&gt;();</span>
+<span class="fc" id="L211">            measurement.areas().forEach((a, r) -&gt; areas.put(a.name(), new Sample(r.detail(), r.shadows(), r.highlights())));</span>
+<span class="fc" id="L212">            var probe = new Probe(Map.copyOf(areas), face.span(), (face.left().x() + face.right().x()) / 2,</span>
+<span class="fc" id="L213">                    (face.left().y() + face.right().y()) / 2, measurement.level());</span>
+<span class="fc" id="L214">            double eyes = Math.min(eyeDetail(measurement, Area.LEFT_EYE), eyeDetail(measurement, Area.RIGHT_EYE));</span>
+<span class="fc" id="L215">            detections.add(new Detection(face, probe, eyes));</span>
+        }
+<span class="fc" id="L217">        return detections;</span>
+    }
+
+    private static double eyeDetail(PortraitExposure.Measurement measurement, Area area) {
+<span class="fc" id="L221">        var reading = measurement.areas().get(area);</span>
+<span class="pc bpc" id="L222" title="2 of 4 branches missed.">        return reading == null ? 0 : reading.detail() * (reading.highlights() ? 1 : .5);</span>
+    }
+
+    /** Only final originals enter this operation. Registration and all quality checks run again. */
+    public void renderBurst(List&lt;Shot&gt; shots, Path bundle, ObjectMapper json) throws IOException {
+<span class="fc" id="L227">        renderBurst(shots, bundle, json, Map.of());</span>
+<span class="fc" id="L228">    }</span>
+
+    public void renderBurst(List&lt;Shot&gt; shots, Path bundle, ObjectMapper json, Map&lt;String, Double&gt; expectedPeaks)
+            throws IOException {
+<span class="fc" id="L232">        combine(shots, expectedPeaks, (anchor, portrait, report) -&gt; {</span>
+<span class="fc" id="L233">            try (var zip = new ZipOutputStream(Files.newOutputStream(bundle))) {</span>
+<span class="fc" id="L234">                zip.setLevel(0);</span>
+<span class="fc" id="L235">                write(zip, &quot;reference.png&quot;, anchor);</span>
+<span class="fc" id="L236">                write(zip, &quot;portrait.png&quot;, portrait);</span>
+<span class="fc" id="L237">                write(zip, &quot;portrait.tiff&quot;, portrait);</span>
+<span class="fc" id="L238">                zip.putNextEntry(new ZipEntry(&quot;report.json&quot;));</span>
+<span class="fc" id="L239">                zip.write(json.writeValueAsBytes(report));</span>
+<span class="fc" id="L240">                zip.closeEntry();</span>
+            }
+<span class="fc" id="L242">        });</span>
+<span class="fc" id="L243">    }</span>
+
+    /** Exercise the real alignment and blending on calibration frames, discarding the trial images. */
+    public List&lt;String&gt; checkBurst(List&lt;Shot&gt; shots, Map&lt;String, Double&gt; expectedPeaks) throws IOException {
+<span class="nc" id="L247">        return combine(shots, expectedPeaks, (anchor, portrait, report) -&gt; {});</span>
+    }
+
+    @FunctionalInterface
+    private interface BurstOutput {
+        void write(BufferedImage anchor, BufferedImage portrait, BurstReport report) throws IOException;
+    }
+
+    private List&lt;String&gt; combine(List&lt;Shot&gt; shots, Map&lt;String, Double&gt; expectedPeaks, BurstOutput outputConsumer)
+            throws IOException {
+<span class="fc" id="L257">        var series = inspectShots(shots, 2);</span>
+<span class="fc" id="L258">        try (var lease = reserve(series); var detector = new YuNet()) {</span>
+<span class="fc" id="L259">            var detected = detect(shots, series, lease.workers(), detector);</span>
+<span class="fc" id="L260">            int best = 0;</span>
+<span class="fc bfc" id="L261" title="All 2 branches covered.">            for (int i = 1; i &lt; shots.size(); i++) {</span>
+<span class="pc bpc" id="L262" title="1 of 2 branches missed.">                if (detected.get(i).eyes() &gt; detected.get(best).eyes()) best = i;</span>
+            }
+<span class="pc bpc" id="L264" title="1 of 2 branches missed.">            if (detected.get(best).eyes() &lt; 3) throw new InvalidPortrait(&quot;No reliable eye detail in the final series&quot;);</span>
+<span class="fc" id="L265">            var anchor = read(series.inputs().get(best), lease.workers(), best);</span>
+<span class="fc" id="L266">            var stack = PortraitFocusStack.burst(anchor, detected.get(best).face(), best + 1, shots.get(best).ev());</span>
+<span class="fc" id="L267">            var frames = new ArrayList&lt;BurstFrame&gt;();</span>
+<span class="fc bfc" id="L268" title="All 2 branches covered.">            for (int i = 0; i &lt; shots.size(); i++) {</span>
+<span class="fc" id="L269">                var shot = shots.get(i);</span>
+<span class="fc bfc" id="L270" title="All 2 branches covered.">                Use use = i == best ? Use.REFERENCE : stack.addExposure(</span>
+<span class="fc" id="L271">                        read(series.inputs().get(i), lease.workers(), i), detected.get(i).face(), i + 1, shot.ev());</span>
+<span class="fc" id="L272">                frames.add(new BurstFrame(i + 1, use, detected.get(i).eyes(), shot.focus(), shot.ev()));</span>
+            }
+<span class="fc" id="L274">            var output = stack.finish();</span>
+<span class="fc" id="L275">            var result = output.result();</span>
+<span class="fc" id="L276">            var areas = output.areas().stream().map(a -&gt; compare(a, stack, expectedPeaks)).toList();</span>
+<span class="fc" id="L277">            var unresolved = areas.stream()</span>
+<span class="pc bpc" id="L278" title="1 of 4 branches missed.">                    .filter(a -&gt; (a.state() != State.RETAINED &amp;&amp; a.state() != State.IMPROVED)</span>
+<span class="pc bpc" id="L279" title="1 of 2 branches missed.">                            || !stack.coversExposure(a.area(), expectedPeaks.getOrDefault(a.area().name(), 0.)))</span>
+<span class="fc" id="L280">                    .map(a -&gt; a.area().name()).toList();</span>
+<span class="fc" id="L281">            var report = new BurstReport(best + 1, frames, new Settings(0, 0, 100, false, true, Map.of()),</span>
+<span class="fc" id="L282">                    series.inputs().getFirst().source().name(), anchor.getWidth(), anchor.getHeight(),</span>
+<span class="fc" id="L283">                    result.blendedPixels(), result.rejectedEdges(), result.rejectedChanges(), result.clippedPixels(),</span>
+<span class="fc" id="L284">                    areas, unresolved, stack.shadowPixels(), stack.liftedPixels(), expectedPeaks);</span>
+<span class="fc" id="L285">            outputConsumer.write(anchor, result.image(), report);</span>
+<span class="fc" id="L286">            return unresolved;</span>
+        }
+    }
+
+    // A reduced sequence can omit the blurry samples which established the peak
+    // during calibration. Never use that exception to excuse a failed motion check.
+    private static Assessment compare(Assessment a, PortraitFocusStack stack, Map&lt;String, Double&gt; peaks) {
+<span class="fc" id="L293">        Double expected = peaks.get(a.area().name());</span>
+<span class="pc bpc" id="L294" title="2 of 6 branches missed.">        if (expected == null || a.comparableFrames() &lt; 2 || a.state() == State.MOTION</span>
+<span class="pc bpc" id="L295" title="2 of 4 branches missed.">                || a.state() == State.OUTSIDE || a.state() == State.LOW_DETAIL) return a;</span>
+<span class="fc" id="L296">        State state = a.state();</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        if (a.fusedDetail() &lt; Math.max(3, .85 * Math.max(a.peakDetail(), expected))) state = State.SOFT;</span>
+<span class="pc bpc" id="L298" title="3 of 6 branches missed.">        else if (state == State.NO_PEAK &amp;&amp; expected &gt;= 3 &amp;&amp; stack.coversExposure(a.area(), expected)) {</span>
+<span class="pc bpc" id="L299" title="1 of 2 branches missed.">            state = a.fusedDetail() &gt; 1.05 * a.referenceDetail() ? State.IMPROVED : State.RETAINED;</span>
+        }
+<span class="fc" id="L301">        return new Assessment(a.area(), a.x(), a.y(), a.radius(), state, a.peakFrame(), a.comparableFrames(),</span>
+<span class="fc" id="L302">                a.referenceDetail(), a.peakDetail(), a.fusedDetail());</span>
+    }
+
+    private static void write(ZipOutputStream zip, String name, BufferedImage image) throws IOException {
+<span class="fc" id="L306">        zip.putNextEntry(new ZipEntry(name));</span>
+<span class="pc bpc" id="L307" title="1 of 4 branches missed.">        if (!ImageIO.write(image, name.endsWith(&quot;.tiff&quot;) ? &quot;TIFF&quot; : &quot;png&quot;, zip)) {</span>
+<span class="nc" id="L308">            throw new IOException(&quot;Missing image writer&quot;);</span>
+        }
+<span class="fc" id="L310">        zip.closeEntry();</span>
+<span class="fc" id="L311">    }</span>
+
+    private static BufferedImage read(StackFileProcessor.Input input, int workers, int index) {
+        try {
+<span class="fc" id="L315">            var image = StackFileProcessor.read(input, workers, null, true);</span>
+            // ImageIO writes a grayscale PNG using its sample values while getRGB()
+            // applies a nonlinear conversion. Use the same displayed levels for both PNGs.
+<span class="pc bpc" id="L318" title="2 of 4 branches missed.">            if (image.getType() == BufferedImage.TYPE_BYTE_GRAY || image.getType() == BufferedImage.TYPE_USHORT_GRAY) {</span>
+<span class="nc" id="L319">                var rgb = new BufferedImage(image.getWidth(), image.getHeight(), BufferedImage.TYPE_INT_RGB);</span>
+<span class="nc bnc" id="L320" title="All 2 branches missed.">                int divisor = image.getType() == BufferedImage.TYPE_BYTE_GRAY ? 1 : 257;</span>
+<span class="nc bnc" id="L321" title="All 2 branches missed.">                for (int y = 0; y &lt; image.getHeight(); y++) {</span>
+<span class="nc bnc" id="L322" title="All 2 branches missed.">                    for (int x = 0; x &lt; image.getWidth(); x++) {</span>
+<span class="nc" id="L323">                        int level = (image.getRaster().getSample(x, y, 0) + divisor / 2) / divisor;</span>
+<span class="nc" id="L324">                        rgb.setRGB(x, y, level * 0x10101);</span>
+                    }
+                }
+<span class="nc" id="L327">                return rgb;</span>
+            }
+<span class="fc" id="L329">            return image;</span>
+<span class="nc" id="L330">        } catch (IOException | IllegalArgumentException unreadable) {</span>
+<span class="nc" id="L331">            throw new InvalidPortrait(&quot;Cannot develop portrait &quot; + (index + 1) + &quot;. Check the original or export a PNG.&quot;);</span>
+        }
+    }
+
+    private static PortraitFace convert(YuNet.Face face) {
+<span class="fc" id="L336">        return new PortraitFace(point(face.left()), point(face.right()), point(face.nose()),</span>
+<span class="fc" id="L337">                point(face.mouthLeft()), point(face.mouthRight()));</span>
+    }
+
+    private static PortraitFace.Point point(YuNet.Point p) {
+<span class="fc" id="L341">        return new PortraitFace.Point(p.x(), p.y());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

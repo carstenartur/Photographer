@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusRegions.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusRegions.java</span></div><h1>FocusRegions.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import de.regelsuche.measurement.MinimumCover;
+import java.awt.image.BufferedImage;
+import java.util.ArrayList;
+import java.util.BitSet;
+import java.util.List;
+import java.util.stream.IntStream;
+
+/** Optional post-capture selection. Coordinates refer to the unwarped, developed image. */
+public record FocusRegions(int columns, int rows, List&lt;Integer&gt; tiles) {
+<span class="fc" id="L12">    public FocusRegions {</span>
+<span class="pc bpc" id="L13" title="4 of 12 branches missed.">        if (columns &lt; 1 || columns &gt; 64 || rows &lt; 1 || rows &gt; 64 || tiles.isEmpty() || tiles.size() &gt; 32) {</span>
+<span class="fc" id="L14">            throw new IllegalArgumentException(&quot;Choose 1 to 32 tiles on a grid of up to 64 by 64&quot;);</span>
+        }
+<span class="fc bfc" id="L16" title="All 2 branches covered.">        for (Integer tile : tiles) {</span>
+<span class="fc bfc" id="L17" title="All 6 branches covered.">            if (tile == null || tile &lt; 0 || tile &gt;= columns * rows) {</span>
+<span class="fc" id="L18">                throw new IllegalArgumentException(&quot;Focus tile outside grid&quot;);</span>
+            }
+<span class="fc" id="L20">        }</span>
+<span class="fc" id="L21">        tiles = tiles.stream().distinct().sorted().toList();</span>
+<span class="fc" id="L22">    }</span>
+
+    public static FocusRegions parse(List&lt;Integer&gt; grid) {
+<span class="fc bfc" id="L25" title="All 2 branches covered.">        if (grid == null) return null;</span>
+<span class="pc bpc" id="L26" title="2 of 6 branches missed.">        if (grid.size() &lt; 3 || grid.get(0) == null || grid.get(1) == null) {</span>
+<span class="fc" id="L27">            throw new IllegalArgumentException(&quot;Supply columns, rows and at least one tile for sml&quot;);</span>
+        }
+<span class="fc" id="L29">        return new FocusRegions(grid.get(0), grid.get(1), grid.subList(2, grid.size()));</span>
+    }
+
+<span class="fc" id="L32">    public enum Status { REDUCED, ALL, UNRESOLVED, SEARCH_LIMIT }</span>
+<span class="fc" id="L33">    public record Selection(Status status, List&lt;Integer&gt; indices) {}</span>
+
+    /** One row per exposure. Use exactly the pilot's rise and near-peak criteria. */
+    Selection select(double[][] scores) {
+<span class="fc" id="L37">        var all = IntStream.range(0, scores.length).boxed().toList();</span>
+<span class="fc" id="L38">        var passes = new ArrayList&lt;BitSet&gt;();</span>
+<span class="fc bfc" id="L39" title="All 2 branches covered.">        for (int i = 0; i &lt; scores.length; i++) passes.add(new BitSet());</span>
+<span class="fc" id="L40">        var required = new BitSet();</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">        for (int d = 0; d &lt; tiles.size(); d++) {</span>
+<span class="fc" id="L42">            double low = Double.POSITIVE_INFINITY, high = -1, base = 0;</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">            for (double[] row : scores) {</span>
+<span class="fc" id="L44">                low = Math.min(low, row[d]);</span>
+<span class="fc bfc" id="L45" title="All 2 branches covered.">                if (row[d] &gt; high) {</span>
+<span class="fc" id="L46">                    high = row[d];</span>
+<span class="fc" id="L47">                    base = low;</span>
+                }
+            }
+            // An initial maximum has no preceding rise. Keep everything if any detail lacks evidence.
+<span class="fc bfc" id="L51" title="All 2 branches covered.">            if (high - base &lt; Math.max(.25, .20 * base)) return new Selection(Status.UNRESOLVED, all);</span>
+<span class="fc" id="L52">            required.set(d);</span>
+<span class="fc bfc" id="L53" title="All 2 branches covered.">            for (int i = 0; i &lt; scores.length; i++) {</span>
+<span class="fc bfc" id="L54" title="All 2 branches covered.">                if (scores[i][d] &gt;= high - .1 * (high - base)) passes.get(i).set(d);</span>
+            }
+        }
+<span class="fc" id="L57">        var result = MinimumCover.solve(required, passes, 10_000, false, units -&gt; {});</span>
+<span class="pc bpc" id="L58" title="1 of 2 branches missed.">        if (result.status() != MinimumCover.Status.MINIMUM) {</span>
+<span class="nc bnc" id="L59" title="All 2 branches missed.">            return new Selection(result.status() == MinimumCover.Status.SEARCH_LIMIT</span>
+<span class="nc" id="L60">                    ? Status.SEARCH_LIMIT : Status.UNRESOLVED, all);</span>
+        }
+<span class="fc" id="L62">        var selected = result.selected().stream().sorted().toList();</span>
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">        return new Selection(selected.size() == scores.length ? Status.ALL : Status.REDUCED, selected);</span>
+    }
+
+    double[] measure(BufferedImage image) {
+<span class="fc" id="L67">        int width = image.getWidth(), height = image.getHeight();</span>
+<span class="pc bpc" id="L68" title="2 of 6 branches missed.">        if (width / columns &lt; 8 || height / rows &lt; 8 || Math.ceilDiv(width, columns) &gt; 65_536) {</span>
+<span class="fc" id="L69">            throw new IllegalArgumentException(&quot;Use focus tiles at least 8 by 8 and at most 65536 pixels wide&quot;);</span>
+        }
+<span class="fc" id="L71">        var lines = new double[3][Math.ceilDiv(width, columns)];</span>
+<span class="fc" id="L72">        double[] scores = new double[tiles.size()];</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">        for (int i = 0; i &lt; tiles.size(); i++) {</span>
+<span class="fc" id="L74">            int tile = tiles.get(i), x = tile % columns, y = tile / columns;</span>
+<span class="fc" id="L75">            int left = (int) ((long) x * width / columns), top = (int) ((long) y * height / rows);</span>
+<span class="fc" id="L76">            int right = (int) ((x + 1L) * width / columns), bottom = (int) ((y + 1L) * height / rows);</span>
+<span class="fc" id="L77">            scores[i] = sml(image, left, top, right - left, bottom - top, lines);</span>
+        }
+<span class="fc" id="L79">        return scores;</span>
+    }
+
+    // Three rolling luminance rows. Do not mix in gradients from neighbouring tiles.
+    private static double sml(BufferedImage image, int left, int top, int width, int height, double[][] lines) {
+<span class="fc" id="L84">        double sum = 0;</span>
+<span class="fc bfc" id="L85" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L86">            double[] c = lines[y % 3];</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L88">                int rgb = image.getRGB(left + x, top + y);</span>
+<span class="fc" id="L89">                c[x] = .2126 * (rgb &gt;&gt; 16 &amp; 255) + .7152 * (rgb &gt;&gt; 8 &amp; 255) + .0722 * (rgb &amp; 255);</span>
+            }
+<span class="fc bfc" id="L91" title="All 2 branches covered.">            if (y &lt; 2) continue;</span>
+<span class="fc" id="L92">            double[] a = lines[(y + 1) % 3], b = lines[(y + 2) % 3];</span>
+<span class="fc bfc" id="L93" title="All 2 branches covered.">            for (int x = 1; x &lt; width - 1; x++) {</span>
+<span class="fc" id="L94">                sum += Math.abs(b[x - 1] + b[x + 1] - 2 * b[x]) + Math.abs(a[x] + c[x] - 2 * b[x]);</span>
+            }
+        }
+<span class="fc" id="L97">        return sum / ((width - 2.) * (height - 2.));</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

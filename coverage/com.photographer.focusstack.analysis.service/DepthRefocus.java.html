@@ -1,0 +1,161 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>DepthRefocus.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">DepthRefocus.java</span></div><h1>DepthRefocus.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
+import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.DataBufferUShort;
+import java.awt.image.Raster;
+
+/**
+ * Bounded, surface-aware defocus of developed sRGB16 samples on an aligned canvas.
+ * Plane distances are relative capture positions, not calibrated optical distances.
+ * Normalized gathering prevents colour leaking across separate estimated surfaces;
+ * it cannot recover a hidden background or simulate foreground occlusion and bokeh.
+ */
+final class DepthRefocus {
+    static final float MIN_CONFIDENCE = 0.1f;
+    private static final float FULL_CONFIDENCE = 0.5f;
+    private static final double SIGMA_PER_PLANE = 0.85;
+    private static final double MAX_SIGMA = 3.2;
+    private static final int MAX_RADIUS = 8;
+    private static final int KERNEL_SIDE = 2 * MAX_RADIUS + 1;
+    private static final int KERNEL_STEPS = 32;
+<span class="fc" id="L25">    private static final float[] LINEAR = linearTable();</span>
+<span class="fc" id="L26">    private static final float[][] KERNELS = kernels();</span>
+
+    private DepthRefocus() {}
+
+    /**
+     * Keeps the input arrays unchanged. RGB is interleaved, unsigned 16-bit sRGB.
+     * Unknown, invalid and low-confidence estimates retain the selected sharp sample.
+     * The selected plane and all valid depth samples use one-based capture indices.
+     */
+    static BufferedImage render(int width, int height, short[] rgb, float[] depth,
+                                float[] confidence, int selectedPlane, int planeCount) {
+<span class="fc" id="L37">        int pixels = pixelCount(width, height);</span>
+<span class="fc" id="L38">        int samples = Math.multiplyExact(pixels, 3);</span>
+<span class="pc bpc" id="L39" title="5 of 12 branches missed.">        if (rgb == null || depth == null || confidence == null || rgb.length != samples</span>
+                || depth.length != pixels || confidence.length != pixels) {
+<span class="fc" id="L41">            throw new IllegalArgumentException(&quot;RGB and depth arrays must match the canvas&quot;);</span>
+        }
+<span class="pc bpc" id="L43" title="1 of 6 branches missed.">        if (planeCount &lt; 1 || selectedPlane &lt; 1 || selectedPlane &gt; planeCount) {</span>
+<span class="fc" id="L44">            throw new IllegalArgumentException(&quot;Choose a plane in the series&quot;);</span>
+        }
+<span class="fc" id="L46">        short[] output = new short[samples];</span>
+<span class="fc bfc" id="L47" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L48" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L49">                int p = y * width + x;</span>
+<span class="fc" id="L50">                double distance = Math.abs(depth[p] - selectedPlane);</span>
+<span class="fc bfc" id="L51" title="All 6 branches covered.">                if (!known(depth[p], confidence[p], planeCount) || distance == 0</span>
+                        || confidence[p] &lt;= MIN_CONFIDENCE) {
+<span class="fc" id="L53">                    System.arraycopy(rgb, 3 * p, output, 3 * p, 3);</span>
+<span class="fc" id="L54">                    continue;</span>
+                }
+<span class="fc" id="L56">                double blend = confidenceBlend(confidence[p]);</span>
+<span class="fc" id="L57">                double position = Math.min(MAX_SIGMA, SIGMA_PER_PLANE * distance)</span>
+                        * KERNEL_STEPS / MAX_SIGMA;
+<span class="fc" id="L59">                int lower = (int) position;</span>
+<span class="fc" id="L60">                int upper = Math.min(KERNEL_STEPS, lower + 1);</span>
+<span class="fc" id="L61">                double fraction = position - lower;</span>
+<span class="fc" id="L62">                float[] a = KERNELS[lower], b = KERNELS[upper];</span>
+<span class="fc" id="L63">                int radius = Math.min(MAX_RADIUS,</span>
+<span class="fc" id="L64">                        (int) Math.ceil(2.5 * upper * MAX_SIGMA / KERNEL_STEPS));</span>
+<span class="fc" id="L65">                double red = 0, green = 0, blue = 0, total = 0;</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">                for (int v = Math.max(-radius, -y); v &lt;= Math.min(radius, height - 1 - y); v++) {</span>
+<span class="fc" id="L67">                    int row = (y + v) * width;</span>
+<span class="fc" id="L68">                    int kernelRow = (v + MAX_RADIUS) * KERNEL_SIDE + MAX_RADIUS;</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">                    for (int u = Math.max(-radius, -x); u &lt;= Math.min(radius, width - 1 - x); u++) {</span>
+<span class="fc" id="L70">                        int q = row + x + u;</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">                        if (!known(depth[q], confidence[q], planeCount)) continue;</span>
+<span class="fc" id="L72">                        double difference = depth[q] - depth[p];</span>
+                        // Compact support: adjacent discrete planes never exchange colour.
+                        // Fractional estimates on one surface receive a smooth taper.
+<span class="fc bfc" id="L75" title="All 2 branches covered.">                        if (Math.abs(difference) &gt;= 1) continue;</span>
+<span class="fc" id="L76">                        double surface = 1 - difference * difference;</span>
+<span class="fc" id="L77">                        int k = kernelRow + u;</span>
+                        // A neighbour crossing the uncertainty threshold must not suddenly
+                        // inject its entire colour into another pixel's blur support.
+<span class="fc" id="L80">                        double weight = (a[k] + fraction * (b[k] - a[k])) * surface * surface</span>
+<span class="fc" id="L81">                                * confidenceBlend(confidence[q]);</span>
+<span class="fc" id="L82">                        int source = 3 * q;</span>
+<span class="fc" id="L83">                        red += weight * LINEAR[rgb[source] &amp; 0xffff];</span>
+<span class="fc" id="L84">                        green += weight * LINEAR[rgb[source + 1] &amp; 0xffff];</span>
+<span class="fc" id="L85">                        blue += weight * LINEAR[rgb[source + 2] &amp; 0xffff];</span>
+<span class="fc" id="L86">                        total += weight;</span>
+                    }
+                }
+                // The known centre has positive confidence and supplies non-empty support.
+                // Fade the effect in linear light instead of switching from an unchanged
+                // sharp sample to a full PSF at one noisy confidence threshold.
+<span class="fc" id="L92">                int target = 3 * p;</span>
+<span class="fc" id="L93">                output[target] = encode((1 - blend) * LINEAR[rgb[target] &amp; 0xffff] + blend * red / total);</span>
+<span class="fc" id="L94">                output[target + 1] = encode((1 - blend) * LINEAR[rgb[target + 1] &amp; 0xffff] + blend * green / total);</span>
+<span class="fc" id="L95">                output[target + 2] = encode((1 - blend) * LINEAR[rgb[target + 2] &amp; 0xffff] + blend * blue / total);</span>
+            }
+        }
+<span class="fc" id="L98">        var model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB),</span>
+                false, false, Transparency.OPAQUE, DataBuffer.TYPE_USHORT);
+<span class="fc" id="L100">        var raster = Raster.createInterleavedRaster(new DataBufferUShort(output, output.length),</span>
+                width, height, 3 * width, 3, new int[] {0, 1, 2}, null);
+<span class="fc" id="L102">        return new BufferedImage(model, raster, false, null);</span>
+    }
+
+    /** Output storage plus shared lookup tables; caller-owned RGB/depth arrays are excluded. */
+    static long workingBytes(int width, int height) {
+<span class="nc" id="L107">        return 6L * pixelCount(width, height)</span>
+                + (65536L + (KERNEL_STEPS + 1L) * KERNEL_SIDE * KERNEL_SIDE) * Float.BYTES;
+    }
+
+    private static int pixelCount(int width, int height) {
+<span class="pc bpc" id="L112" title="1 of 4 branches missed.">        if (width &lt;= 0 || height &lt;= 0) throw new IllegalArgumentException(&quot;Canvas dimensions must be positive&quot;);</span>
+<span class="fc" id="L113">        return Math.multiplyExact(width, height);</span>
+    }
+
+    private static boolean known(float depth, float confidence, int count) {
+<span class="fc bfc" id="L117" title="All 6 branches covered.">        return Float.isFinite(depth) &amp;&amp; depth &gt;= 1 &amp;&amp; depth &lt;= count</span>
+<span class="fc bfc" id="L118" title="All 6 branches covered.">                &amp;&amp; Float.isFinite(confidence) &amp;&amp; confidence &gt;= MIN_CONFIDENCE &amp;&amp; confidence &lt;= 1;</span>
+    }
+
+    private static double confidenceBlend(float confidence) {
+<span class="fc bfc" id="L122" title="All 2 branches covered.">        if (confidence &lt;= MIN_CONFIDENCE) return 0;</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">        if (confidence &gt;= FULL_CONFIDENCE) return 1;</span>
+<span class="fc" id="L124">        double t = (confidence - MIN_CONFIDENCE) / (double) (FULL_CONFIDENCE - MIN_CONFIDENCE);</span>
+<span class="fc" id="L125">        return t * t * (3 - 2 * t);</span>
+    }
+
+    private static float[] linearTable() {
+<span class="fc" id="L129">        var values = new float[65536];</span>
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        for (int i = 0; i &lt; values.length; i++) {</span>
+<span class="fc" id="L131">            double encoded = i / 65535.0;</span>
+<span class="fc bfc" id="L132" title="All 2 branches covered.">            values[i] = (float) (encoded &lt;= 0.04045 ? encoded / 12.92</span>
+<span class="fc" id="L133">                    : Math.pow((encoded + 0.055) / 1.055, 2.4));</span>
+        }
+<span class="fc" id="L135">        return values;</span>
+    }
+
+    private static short encode(double linear) {
+<span class="fc" id="L139">        double value = Math.clamp(linear, 0, 1);</span>
+<span class="fc bfc" id="L140" title="All 2 branches covered.">        double encoded = value &lt;= 0.0031308 ? 12.92 * value</span>
+<span class="fc" id="L141">                : 1.055 * Math.pow(value, 1 / 2.4) - 0.055;</span>
+<span class="fc" id="L142">        return (short) Math.clamp(Math.round(65535 * encoded), 0, 65535);</span>
+    }
+
+    private static float[][] kernels() {
+<span class="fc" id="L146">        var result = new float[KERNEL_STEPS + 1][KERNEL_SIDE * KERNEL_SIDE];</span>
+<span class="fc" id="L147">        result[0][MAX_RADIUS * KERNEL_SIDE + MAX_RADIUS] = 1;</span>
+<span class="fc bfc" id="L148" title="All 2 branches covered.">        for (int i = 1; i &lt;= KERNEL_STEPS; i++) {</span>
+<span class="fc" id="L149">            double sigma = i * MAX_SIGMA / KERNEL_STEPS;</span>
+<span class="fc" id="L150">            int radius = Math.min(MAX_RADIUS, (int) Math.ceil(2.5 * sigma));</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">            for (int y = -radius; y &lt;= radius; y++) {</span>
+<span class="fc bfc" id="L152" title="All 2 branches covered.">                for (int x = -radius; x &lt;= radius; x++) {</span>
+<span class="fc" id="L153">                    result[i][(y + MAX_RADIUS) * KERNEL_SIDE + x + MAX_RADIUS]</span>
+<span class="fc" id="L154">                            = (float) Math.exp(-(x * x + y * y) / (2 * sigma * sigma));</span>
+                }
+            }
+        }
+<span class="fc" id="L158">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

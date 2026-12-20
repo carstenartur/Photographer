@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>SpeciesGallery.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.observer.service</a> &gt; <span class="el_source">SpeciesGallery.java</span></div><h1>SpeciesGallery.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.observer.service;
+
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Example-based classification for one fixed observation site. No paths come from a request. */
+final class SpeciesGallery {
+<span class="fc" id="L17">    private final Map&lt;String, List&lt;double[]&gt;&gt; samples = new TreeMap&lt;&gt;();</span>
+
+    static SpeciesGallery configured() {
+<span class="fc" id="L20">        String root = System.getenv(&quot;PHOTOGRAPHER_BIRD_EXAMPLES&quot;);</span>
+<span class="pc bpc" id="L21" title="3 of 4 branches missed.">        if (root == null || root.isBlank()) return new SpeciesGallery();</span>
+        try {
+<span class="nc" id="L23">            return new SpeciesGallery(Path.of(root));</span>
+<span class="nc" id="L24">        } catch (IOException | UncheckedIOException | IllegalArgumentException error) {</span>
+<span class="nc" id="L25">            System.getLogger(SpeciesGallery.class.getName()).log(System.Logger.Level.WARNING,</span>
+                    &quot;Unable to load local bird examples. Species filters are unavailable.&quot;);
+<span class="nc" id="L27">            return new SpeciesGallery();</span>
+        }
+    }
+
+<span class="fc" id="L31">    private SpeciesGallery() {}</span>
+
+<span class="fc" id="L33">    SpeciesGallery(Path root) throws IOException {</span>
+<span class="fc" id="L34">        try (var dirs = Files.list(root)) {</span>
+<span class="fc bfc" id="L35" title="All 2 branches covered.">            for (var dir : dirs.filter(p -&gt; Files.isDirectory(p, LinkOption.NOFOLLOW_LINKS)).limit(65).toList()) {</span>
+<span class="fc" id="L36">                var vectors = new ArrayList&lt;double[]&gt;();</span>
+<span class="fc" id="L37">                try (var files = Files.list(dir)) {</span>
+<span class="fc bfc" id="L38" title="All 2 branches covered.">                    for (var file : files.filter(p -&gt; Files.isRegularFile(p, LinkOption.NOFOLLOW_LINKS))</span>
+<span class="fc" id="L39">                            .filter(p -&gt; p.toString().toLowerCase(Locale.ROOT).matches(&quot;.*[.](png|jpg|jpeg)&quot;))</span>
+<span class="fc" id="L40">                            .limit(33).toList()) {</span>
+<span class="pc bpc" id="L41" title="2 of 4 branches missed.">                        if (vectors.size() == 32 || Files.size(file) &gt; BirdFrameAnalyzer.MAX_FRAME_BYTES) {</span>
+<span class="nc" id="L42">                            throw new IOException(&quot;Bird example limit exceeded&quot;);</span>
+                        }
+<span class="fc" id="L44">                        vectors.add(describe(BirdFrameAnalyzer.decode(Files.readAllBytes(file))));</span>
+<span class="fc" id="L45">                    }</span>
+                }
+<span class="pc bpc" id="L47" title="2 of 4 branches missed.">                if (vectors.size() &lt; 2 || samples.size() &gt;= 64) throw new IOException(&quot;Invalid species gallery&quot;);</span>
+<span class="fc" id="L48">                samples.put(dir.getFileName().toString(), List.copyOf(vectors));</span>
+<span class="fc" id="L49">            }</span>
+        }
+<span class="fc" id="L51">    }</span>
+
+    void validate(String target) {
+<span class="pc bpc" id="L54" title="2 of 6 branches missed.">        if (!target.isEmpty() &amp;&amp; (samples.size() &lt; 2 || !samples.containsKey(target))) {</span>
+<span class="fc" id="L55">            throw new IllegalArgumentException(&quot;Unknown species. Configure at least two local species and use an exact folder name.&quot;);</span>
+        }
+<span class="fc" id="L57">    }</span>
+
+    String classify(BufferedImage crop) {
+<span class="pc bpc" id="L60" title="2 of 4 branches missed.">        if (crop.getWidth() &lt; 16 || crop.getHeight() &lt; 16) return &quot;&quot;;</span>
+<span class="fc" id="L61">        double[] features = describe(crop);</span>
+<span class="fc" id="L62">        double best = Double.POSITIVE_INFINITY, runner = best;</span>
+<span class="fc" id="L63">        String label = &quot;&quot;;</span>
+<span class="fc bfc" id="L64" title="All 2 branches covered.">        for (var entry : samples.entrySet()) {</span>
+<span class="fc" id="L65">            double first = Double.POSITIVE_INFINITY, second = first;</span>
+<span class="fc bfc" id="L66" title="All 2 branches covered.">            for (var example : entry.getValue()) {</span>
+<span class="fc" id="L67">                double distance = 0;</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">                for (int i = 0; i &lt; features.length; i++) distance += Math.abs(features[i] - example[i]);</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">                if (distance &lt; first) {</span>
+<span class="fc" id="L70">                    second = first;</span>
+<span class="fc" id="L71">                    first = distance;</span>
+<span class="fc" id="L72">                } else second = Math.min(second, distance);</span>
+<span class="fc" id="L73">            }</span>
+<span class="fc" id="L74">            double score = (first + second) / 2;</span>
+<span class="fc bfc" id="L75" title="All 2 branches covered.">            if (score &lt; best) {</span>
+<span class="fc" id="L76">                runner = best;</span>
+<span class="fc" id="L77">                best = score;</span>
+<span class="fc" id="L78">                label = entry.getKey();</span>
+<span class="fc" id="L79">            } else runner = Math.min(runner, score);</span>
+<span class="fc" id="L80">        }</span>
+<span class="pc bpc" id="L81" title="2 of 6 branches missed.">        return runner &lt; Double.POSITIVE_INFINITY &amp;&amp; best &lt; .75 &amp;&amp; best &lt; .75 * runner ? label : &quot;&quot;;</span>
+    }
+
+    // Spatial colour histograms. Sample the inner crop to reduce background influence.
+    private static double[] describe(BufferedImage image) {
+<span class="fc" id="L86">        var histogram = new double[4 * 64];</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        for (int y = 0; y &lt; 32; y++) {</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">            for (int x = 0; x &lt; 32; x++) {</span>
+<span class="fc" id="L89">                int rgb = image.getRGB((x + 4) * image.getWidth() / 40, (y + 4) * image.getHeight() / 40);</span>
+<span class="fc" id="L90">                int bin = (rgb &gt;&gt; 18 &amp; 48) | (rgb &gt;&gt; 12 &amp; 12) | (rgb &gt;&gt; 6 &amp; 3);</span>
+<span class="fc" id="L91">                histogram[(y / 16 * 2 + x / 16) * 64 + bin] += 1. / 1024;</span>
+            }
+        }
+<span class="fc" id="L94">        return histogram;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -147,7 +147,7 @@ import java.util.List;
     }
 
     /** Combines one decoded image at a time using the same five-point Laplacian. */
-    static final class ColorAccumulator {
+    static final class ColorAccumulator implements FocusFusion.Accumulator {
         private final int width;
         private final int height;
         private final BufferedImage image;
@@ -168,91 +168,93 @@ import java.util.List;
 <span class="fc" id="L168">            lines = new Line[] {new Line(width), new Line(width), new Line(width)};</span>
 <span class="fc" id="L169">        }</span>
 
-        BufferedImage image() {
-<span class="fc" id="L172">            return image;</span>
+        @Override
+        public BufferedImage image() {
+<span class="fc" id="L173">            return image;</span>
         }
 
-        void add(BufferedImage frame) {
-<span class="pc bpc" id="L176" title="2 of 4 branches missed.">            if (frame.getWidth() != width || frame.getHeight() != height) {</span>
-<span class="nc" id="L177">                throw new IllegalArgumentException(&quot;All frames must have identical dimensions; frame &quot; + frames</span>
-<span class="nc" id="L178">                        + &quot; was &quot; + frame.getWidth() + &quot;×&quot; + frame.getHeight()</span>
+        @Override
+        public void add(BufferedImage frame) {
+<span class="pc bpc" id="L178" title="2 of 4 branches missed.">            if (frame.getWidth() != width || frame.getHeight() != height) {</span>
+<span class="nc" id="L179">                throw new IllegalArgumentException(&quot;All frames must have identical dimensions; frame &quot; + frames</span>
+<span class="nc" id="L180">                        + &quot; was &quot; + frame.getWidth() + &quot;×&quot; + frame.getHeight()</span>
                         + &quot; but expected &quot; + width + &quot;×&quot; + height);
             }
-<span class="fc" id="L181">            Line above = lines[0];</span>
-<span class="fc" id="L182">            Line current = lines[1];</span>
-<span class="fc" id="L183">            Line below = lines[2];</span>
-<span class="fc" id="L184">            current.load(frame, 0);</span>
-<span class="pc bpc" id="L185" title="1 of 2 branches missed.">            if (height &gt; 1) {</span>
-<span class="fc" id="L186">                below.load(frame, 1);</span>
+<span class="fc" id="L183">            Line above = lines[0];</span>
+<span class="fc" id="L184">            Line current = lines[1];</span>
+<span class="fc" id="L185">            Line below = lines[2];</span>
+<span class="fc" id="L186">            current.load(frame, 0);</span>
+<span class="pc bpc" id="L187" title="1 of 2 branches missed.">            if (height &gt; 1) {</span>
+<span class="fc" id="L188">                below.load(frame, 1);</span>
             }
-<span class="fc bfc" id="L188" title="All 2 branches covered.">            for (int y = 0; y &lt; height; y++) {</span>
-<span class="fc bfc" id="L189" title="All 2 branches covered.">                float[] north = y == 0 ? current.luminance : above.luminance;</span>
-<span class="fc bfc" id="L190" title="All 2 branches covered.">                float[] south = y == height - 1 ? current.luminance : below.luminance;</span>
-<span class="fc" id="L191">                float[] middle = current.luminance;</span>
-<span class="fc bfc" id="L192" title="All 2 branches covered.">                for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc bfc" id="L190" title="All 2 branches covered.">            for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">                float[] north = y == 0 ? current.luminance : above.luminance;</span>
+<span class="fc bfc" id="L192" title="All 2 branches covered.">                float[] south = y == height - 1 ? current.luminance : below.luminance;</span>
+<span class="fc" id="L193">                float[] middle = current.luminance;</span>
+<span class="fc bfc" id="L194" title="All 2 branches covered.">                for (int x = 0; x &lt; width; x++) {</span>
                     // ImageJ extends boundary pixels and accumulates the kernel in double precision.
-<span class="fc" id="L194">                    double sum = north[x];</span>
-<span class="fc" id="L195">                    sum += middle[Math.max(0, x - 1)];</span>
-<span class="fc" id="L196">                    sum -= 4 * middle[x];</span>
-<span class="fc" id="L197">                    sum += middle[Math.min(width - 1, x + 1)];</span>
-<span class="fc" id="L198">                    sum += south[x];</span>
-<span class="fc" id="L199">                    float response = Math.abs((float) sum);</span>
-<span class="fc" id="L200">                    int index = y * width + x;</span>
-<span class="fc bfc" id="L201" title="All 4 branches covered.">                    if (frames == 0 || response &gt; bestResponse[index]) {</span>
-<span class="fc" id="L202">                        bestResponse[index] = response;</span>
-<span class="fc bfc" id="L203" title="All 2 branches covered.">                        if (packed != null) {</span>
-<span class="fc" id="L204">                            packed[index] = current.colors[x] &amp; 0x00ff_ffff;</span>
+<span class="fc" id="L196">                    double sum = north[x];</span>
+<span class="fc" id="L197">                    sum += middle[Math.max(0, x - 1)];</span>
+<span class="fc" id="L198">                    sum -= 4 * middle[x];</span>
+<span class="fc" id="L199">                    sum += middle[Math.min(width - 1, x + 1)];</span>
+<span class="fc" id="L200">                    sum += south[x];</span>
+<span class="fc" id="L201">                    float response = Math.abs((float) sum);</span>
+<span class="fc" id="L202">                    int index = y * width + x;</span>
+<span class="fc bfc" id="L203" title="All 4 branches covered.">                    if (frames == 0 || response &gt; bestResponse[index]) {</span>
+<span class="fc" id="L204">                        bestResponse[index] = response;</span>
+<span class="fc bfc" id="L205" title="All 2 branches covered.">                        if (packed != null) {</span>
+<span class="fc" id="L206">                            packed[index] = current.colors[x] &amp; 0x00ff_ffff;</span>
                         } else {
-<span class="fc" id="L206">                            image.setRGB(x, y, current.colors[x]);</span>
+<span class="fc" id="L208">                            image.setRGB(x, y, current.colors[x]);</span>
                         }
                     }
                 }
-<span class="fc" id="L210">                Line recycled = above;</span>
-<span class="fc" id="L211">                above = current;</span>
-<span class="fc" id="L212">                current = below;</span>
-<span class="fc" id="L213">                below = recycled;</span>
-<span class="fc bfc" id="L214" title="All 2 branches covered.">                if (y + 2 &lt; height) {</span>
-<span class="fc" id="L215">                    below.load(frame, y + 2);</span>
+<span class="fc" id="L212">                Line recycled = above;</span>
+<span class="fc" id="L213">                above = current;</span>
+<span class="fc" id="L214">                current = below;</span>
+<span class="fc" id="L215">                below = recycled;</span>
+<span class="fc bfc" id="L216" title="All 2 branches covered.">                if (y + 2 &lt; height) {</span>
+<span class="fc" id="L217">                    below.load(frame, y + 2);</span>
                 }
             }
-<span class="fc" id="L218">            frames++;</span>
-<span class="fc" id="L219">        }</span>
+<span class="fc" id="L220">            frames++;</span>
+<span class="fc" id="L221">        }</span>
     }
 
     private static final class Line {
         private final int[] colors;
         private final float[] luminance;
 
-<span class="fc" id="L226">        Line(int width) {</span>
-<span class="fc" id="L227">            colors = new int[width];</span>
-<span class="fc" id="L228">            luminance = new float[width];</span>
-<span class="fc" id="L229">        }</span>
+<span class="fc" id="L228">        Line(int width) {</span>
+<span class="fc" id="L229">            colors = new int[width];</span>
+<span class="fc" id="L230">            luminance = new float[width];</span>
+<span class="fc" id="L231">        }</span>
 
         void load(BufferedImage frame, int y) {
-<span class="fc" id="L232">            frame.getRGB(0, y, colors.length, 1, colors, 0, colors.length);</span>
-<span class="fc bfc" id="L233" title="All 2 branches covered.">            for (int x = 0; x &lt; colors.length; x++) {</span>
-<span class="fc" id="L234">                int rgb = colors[x];</span>
-<span class="fc" id="L235">                int red = (rgb &gt;&gt;&gt; 16) &amp; 0xff;</span>
-<span class="fc" id="L236">                int green = (rgb &gt;&gt;&gt; 8) &amp; 0xff;</span>
-<span class="fc" id="L237">                int blue = rgb &amp; 0xff;</span>
-<span class="fc" id="L238">                luminance[x] = 0.2126f * red + 0.7152f * green + 0.0722f * blue;</span>
+<span class="fc" id="L234">            frame.getRGB(0, y, colors.length, 1, colors, 0, colors.length);</span>
+<span class="fc bfc" id="L235" title="All 2 branches covered.">            for (int x = 0; x &lt; colors.length; x++) {</span>
+<span class="fc" id="L236">                int rgb = colors[x];</span>
+<span class="fc" id="L237">                int red = (rgb &gt;&gt;&gt; 16) &amp; 0xff;</span>
+<span class="fc" id="L238">                int green = (rgb &gt;&gt;&gt; 8) &amp; 0xff;</span>
+<span class="fc" id="L239">                int blue = rgb &amp; 0xff;</span>
+<span class="fc" id="L240">                luminance[x] = 0.2126f * red + 0.7152f * green + 0.0722f * blue;</span>
             }
-<span class="fc" id="L240">        }</span>
+<span class="fc" id="L242">        }</span>
     }
 
     @Override
     public String name() {
-<span class="fc" id="L245">        return &quot;imagej-edf&quot;;</span>
+<span class="fc" id="L247">        return &quot;imagej-edf&quot;;</span>
     }
 
     private ByteProcessor decode(byte[] data) {
-<span class="pc bpc" id="L249" title="1 of 4 branches missed.">        if (data == null || data.length == 0) return null;</span>
+<span class="pc bpc" id="L251" title="1 of 4 branches missed.">        if (data == null || data.length == 0) return null;</span>
         try {
-<span class="fc" id="L251">            BufferedImage bi = ImageIO.read(new ByteArrayInputStream(data));</span>
-<span class="pc bpc" id="L252" title="1 of 2 branches missed.">            return bi != null ? new ByteProcessor(bi) : null;</span>
-<span class="nc" id="L253">        } catch (IOException e) {</span>
-<span class="nc" id="L254">            log.warn(&quot;Could not decode frame: {}&quot;, e.getMessage());</span>
-<span class="nc" id="L255">            return null;</span>
+<span class="fc" id="L253">            BufferedImage bi = ImageIO.read(new ByteArrayInputStream(data));</span>
+<span class="pc bpc" id="L254" title="1 of 2 branches missed.">            return bi != null ? new ByteProcessor(bi) : null;</span>
+<span class="nc" id="L255">        } catch (IOException e) {</span>
+<span class="nc" id="L256">            log.warn(&quot;Could not decode frame: {}&quot;, e.getMessage());</span>
+<span class="nc" id="L257">            return null;</span>
         }
     }
 }

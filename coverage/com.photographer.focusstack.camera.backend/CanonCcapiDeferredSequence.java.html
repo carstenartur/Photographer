@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CanonCcapiDeferredSequence.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.backend</a> &gt; <span class="el_source">CanonCcapiDeferredSequence.java</span></div><h1>CanonCcapiDeferredSequence.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.backend;
+
+import com.photographer.focusstack.camera.exception.CameraException;
+import com.photographer.focusstack.common.camera.CameraMediaProvider.MediaQuery;
+import com.photographer.focusstack.common.camera.CameraMediaReference;
+import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.CapturedImageFormat;
+import com.photographer.focusstack.common.camera.DeferredCaptureProvider;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.function.Consumer;
+import java.util.function.IntSupplier;
+
+/** One no-AF shutter command per step. Only small added-media events pass between steps. */
+final class CanonCcapiDeferredSequence implements DeferredCaptureProvider.DeferredSequence {
+<span class="fc" id="L26">    private static final MediaQuery CARD = new MediaQuery(1_000, 100, Set.of());</span>
+<span class="fc" id="L27">    private static final long TIMEOUT = Duration.ofSeconds(10).toNanos();</span>
+<span class="fc" id="L28">    private record Shot(Instant commandTime, int focus) {}</span>
+
+    private final CanonCcapiMediaClient media;
+    private final Runnable shutter;
+    private final IntSupplier focus;
+    private final int expected;
+    private final boolean preferRaw;
+<span class="fc" id="L35">    private final Set&lt;String&gt; initialPaths = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L36">    private final Set&lt;String&gt; known = new HashSet&lt;&gt;();</span>
+<span class="fc" id="L37">    private final Map&lt;String, Shot&gt; shots = new LinkedHashMap&lt;&gt;();</span>
+    private boolean finished;
+
+    CanonCcapiDeferredSequence(CanonCcapiMediaClient media, Runnable shutter, IntSupplier focus,
+<span class="fc" id="L41">                               int expected, boolean preferRaw) {</span>
+<span class="fc" id="L42">        this.media = media;</span>
+<span class="fc" id="L43">        this.shutter = shutter;</span>
+<span class="fc" id="L44">        this.focus = focus;</span>
+<span class="fc" id="L45">        this.expected = expected;</span>
+<span class="fc" id="L46">        this.preferRaw = preferRaw;</span>
+        // Drain old additions before the baseline, including events for since-deleted images.
+<span class="fc" id="L48">        media.pollAddedMedia();</span>
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        for (var item : snapshot()) {</span>
+<span class="fc" id="L50">            initialPaths.add(path(item));</span>
+<span class="fc" id="L51">            known.add(key(item));</span>
+<span class="fc" id="L52">        }</span>
+<span class="pc bpc" id="L53" title="1 of 2 branches missed.">        if (initialPaths.size() + 2 * expected &gt; CARD.maxItems()) {</span>
+<span class="nc" id="L54">            throw new CameraException(&quot;Insufficient bounded listing capacity for the prepared series&quot;);</span>
+        }
+<span class="fc" id="L56">    }</span>
+
+    @Override
+    public void trigger() {
+<span class="fc" id="L60">        requireOpen();</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (shots.size() &gt;= expected) throw new IllegalStateException(&quot;Prepared frame count reached&quot;);</span>
+<span class="fc" id="L62">        checkInterrupted();</span>
+        // A failed POST may have fired. Invalidate this sequence until a unique shot is observed.
+<span class="fc" id="L64">        finished = true;</span>
+<span class="fc" id="L65">        Shot shot = new Shot(Instant.now(), focus.getAsInt());</span>
+<span class="fc" id="L66">        shutter.run();</span>
+<span class="fc" id="L67">        String key = awaitShot();</span>
+<span class="fc" id="L68">        shots.put(key, shot);</span>
+<span class="fc" id="L69">        known.add(key);</span>
+<span class="fc" id="L70">        finished = false;</span>
+<span class="fc" id="L71">    }</span>
+
+    private String awaitShot() {
+<span class="fc" id="L74">        long start = System.nanoTime();</span>
+        do {
+<span class="fc" id="L76">            checkInterrupted();</span>
+<span class="fc" id="L77">            String next = null;</span>
+<span class="fc bfc" id="L78" title="All 2 branches covered.">            for (var item : media.pollAddedMedia()) {</span>
+<span class="fc" id="L79">                String key = key(item);</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">                if (known.contains(key)) continue; // includes a previous shot's late JPEG/RAW companion</span>
+<span class="fc bfc" id="L81" title="All 4 branches covered.">                if (next != null &amp;&amp; !next.equals(key)) throw ambiguous();</span>
+<span class="fc" id="L82">                next = key;</span>
+<span class="fc" id="L83">            }</span>
+<span class="fc bfc" id="L84" title="All 2 branches covered.">            if (next != null) return next;</span>
+<span class="fc" id="L85">            pause(40);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">        } while (System.nanoTime() - start &lt; TIMEOUT);</span>
+<span class="nc" id="L87">        throw new CameraException(&quot;No distinct camera file confirmed the shutter command&quot;);</span>
+    }
+
+    @Override
+    public void transfer(Consumer&lt;CaptureResult&gt; sink) {
+<span class="fc" id="L92">        requireOpen();</span>
+<span class="fc" id="L93">        Objects.requireNonNull(sink);</span>
+<span class="fc" id="L94">        finished = true;</span>
+<span class="pc bpc" id="L95" title="1 of 2 branches missed.">        if (shots.isEmpty()) return;</span>
+        // Give the final RAW/JPEG pair time to appear only AFTER the time-critical sequence.
+<span class="fc" id="L97">        pause(CapturedImageFormat.PAIRED_FILE_WAIT.toMillis());</span>
+<span class="fc" id="L98">        var originals = originals();</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">        for (var entry : shots.entrySet()) {</span>
+<span class="fc" id="L100">            checkInterrupted();</span>
+<span class="fc" id="L101">            var item = originals.get(entry.getKey());</span>
+<span class="fc" id="L102">            byte[] data = media.readCaptureOriginal(item);</span>
+<span class="fc" id="L103">            Shot shot = entry.getValue();</span>
+<span class="fc" id="L104">            sink.accept(new CaptureResult(UUID.randomUUID().toString(), item.fileName(),</span>
+<span class="fc" id="L105">                    item.relativePath(), shot.commandTime(), shot.focus(), data.length, data));</span>
+<span class="fc" id="L106">        }</span>
+<span class="fc" id="L107">    }</span>
+
+    private Map&lt;String, CameraMediaReference&gt; originals() {
+<span class="fc" id="L110">        var missing = new HashSet&lt;&gt;(initialPaths);</span>
+<span class="fc" id="L111">        Map&lt;String, CameraMediaReference&gt; raw = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L112">        Map&lt;String, CameraMediaReference&gt; raster = new HashMap&lt;&gt;();</span>
+<span class="fc bfc" id="L113" title="All 2 branches covered.">        for (var item : snapshot()) {</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            if (missing.remove(path(item))) continue;</span>
+<span class="fc" id="L115">            String key = key(item);</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">            if (!shots.containsKey(key)) throw ambiguous();</span>
+<span class="fc" id="L117">            int priority = CapturedImageFormat.processingPriority(item.fileName());</span>
+<span class="pc bpc" id="L118" title="1 of 2 branches missed.">            if (priority == 0) throw ambiguous();</span>
+<span class="pc bpc" id="L119" title="1 of 4 branches missed.">            if ((priority == 2 ? raw : raster).putIfAbsent(key, item) != null) throw ambiguous();</span>
+<span class="fc" id="L120">        }</span>
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">        if (!missing.isEmpty()) throw ambiguous();</span>
+        // Never mix developed RAW and JPEG inputs, or silently substitute a partial set.
+<span class="pc bpc" id="L123" title="2 of 6 branches missed.">        var chosen = (preferRaw &amp;&amp; !raw.isEmpty()) || raster.isEmpty() ? raw : raster;</span>
+<span class="pc bpc" id="L124" title="1 of 2 branches missed.">        if (!chosen.keySet().equals(shots.keySet())) throw ambiguous();</span>
+<span class="fc" id="L125">        return chosen;</span>
+    }
+
+    private List&lt;CameraMediaReference&gt; snapshot() {
+<span class="fc" id="L129">        var page = media.listMedia(CARD, true);</span>
+<span class="pc bpc" id="L130" title="3 of 6 branches missed.">        if (page.truncated() || page.totalAvailable() == null || page.items().size() != page.totalAvailable()) {</span>
+<span class="nc" id="L131">            throw new CameraException(&quot;A complete bounded camera listing is required for deferred capture&quot;);</span>
+        }
+<span class="fc" id="L133">        return page.items();</span>
+    }
+
+    // Polling and /contents can advertise different CCAPI versions. Keep card and folder.
+    private static String path(CameraMediaReference item) {
+<span class="fc" id="L138">        return item.relativePath().substring(item.relativePath().indexOf(&quot;/contents/&quot;));</span>
+    }
+
+    private static String key(CameraMediaReference item) {
+<span class="fc" id="L142">        return CapturedImageFormat.shotKey(path(item));</span>
+    }
+
+    private static CameraException ambiguous() {
+<span class="fc" id="L146">        return new CameraException(&quot;Camera files do not match the prepared portrait exposures&quot;);</span>
+    }
+
+    private void requireOpen() {
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (finished) throw new IllegalStateException(&quot;Deferred capture sequence is no longer active&quot;);</span>
+<span class="fc" id="L151">    }</span>
+
+    private static void pause(long millis) {
+        try {
+<span class="fc" id="L155">            Thread.sleep(millis);</span>
+<span class="nc" id="L156">        } catch (InterruptedException interrupted) {</span>
+<span class="nc" id="L157">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L158">            throw new CancellationException(&quot;Camera sequence interrupted&quot;);</span>
+<span class="fc" id="L159">        }</span>
+<span class="fc" id="L160">    }</span>
+
+    private static void checkInterrupted() {
+<span class="pc bpc" id="L163" title="1 of 2 branches missed.">        if (Thread.currentThread().isInterrupted()) throw new CancellationException(&quot;Camera sequence interrupted&quot;);</span>
+<span class="fc" id="L164">    }</span>
+
+    @Override public void close() {
+<span class="fc" id="L167">        finished = true;</span>
+<span class="fc" id="L168">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,154 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortraitController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.controller</a> &gt; <span class="el_source">PortraitController.java</span></div><h1>PortraitController.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.controller;
+
+import com.photographer.focusstack.analysis.service.PortraitProcessor;
+import com.photographer.focusstack.app.api.ApiPaths;
+import com.photographer.focusstack.camera.service.FrameDataStore;
+import com.photographer.focusstack.camera.service.FrameDataStore.OriginalFrame;
+import com.photographer.focusstack.camera.service.StackingJobService;
+import com.photographer.focusstack.face.analysis.PortraitFusion.InvalidPortrait;
+import com.photographer.focusstack.face.analysis.PortraitFusion.Settings;
+import com.photographer.focusstack.face.analysis.PortraitFace.Point;
+import com.photographer.focusstack.face.analysis.PortraitFocusStack.Area;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.util.FileSystemUtils;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
+import tools.jackson.databind.ObjectMapper;
+
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.EnumMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+@RestController
+@Tag(name = &quot;Hyperreal Portrait&quot;, description = &quot;Reference-guided portrait fusion on the local server.&quot;)
+@RequestMapping({ApiPaths.V1 + &quot;/analysis&quot;, ApiPaths.LEGACY + &quot;/analysis&quot;})
+public final class PortraitController {
+    private final PortraitProcessor processor;
+    private final StackingJobService jobs;
+    private final FrameDataStore frames;
+    private final ObjectMapper json;
+
+<span class="fc" id="L52">    public PortraitController(PortraitProcessor processor, StackingJobService jobs, FrameDataStore frames, ObjectMapper json) {</span>
+<span class="fc" id="L53">        this.processor = processor;</span>
+<span class="fc" id="L54">        this.jobs = jobs;</span>
+<span class="fc" id="L55">        this.frames = frames;</span>
+<span class="fc" id="L56">        this.json = json;</span>
+<span class="fc" id="L57">    }</span>
+
+    @PostMapping(value = &quot;/hyperreal-portrait&quot;, consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(summary = &quot;Create a portrait from 1–12 uploaded frames or one stored job&quot;,
+            description = &quot;Reference 0 selects automatically. A positive reference is a one-based frame number. &quot;
+                    + &quot;Use focusStack=true for 2–12 focus positions at native size. &quot;
+                    + &quot;For a fixed reference, supply optional targets as HAIR,320,60|LEFT_EAR,200,210.&quot;)
+    @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Reference PNG, portrait PNG and JSON report&quot;,
+            content = @Content(mediaType = &quot;application/zip&quot;, schema = @Schema(type = &quot;string&quot;, format = &quot;binary&quot;)))
+    @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Invalid settings, unusable inputs or insufficient subpixel shifts&quot;)
+    public void portrait(@RequestPart(value = &quot;frames&quot;, required = false) List&lt;MultipartFile&gt; upload,
+                         @RequestParam(required = false) String jobId,
+                         @RequestParam(defaultValue = &quot;0&quot;) int reference,
+                         @RequestParam(defaultValue = &quot;35&quot;) int texture,
+                         @RequestParam(defaultValue = &quot;0&quot;) int light,
+                         @RequestParam(defaultValue = &quot;70&quot;) int blend,
+                         @RequestParam(defaultValue = &quot;false&quot;) boolean doubleSize,
+                         @RequestParam(defaultValue = &quot;false&quot;) boolean focusStack,
+                         @RequestParam(defaultValue = &quot;&quot;) String targets,
+                         HttpServletResponse response) throws IOException {
+<span class="pc bpc" id="L77" title="1 of 4 branches missed.">        boolean stored = jobId != null &amp;&amp; !jobId.isBlank();</span>
+<span class="pc bpc" id="L78" title="1 of 6 branches missed.">        if (stored == (upload != null &amp;&amp; !upload.isEmpty())) {</span>
+<span class="fc" id="L79">            throw new InvalidPortrait(&quot;Provide one stored job or uploaded frames&quot;);</span>
+        }
+<span class="fc" id="L81">        var settings = new Settings(texture, light, blend, doubleSize, focusStack, markers(targets));</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">        var ids = stored ? jobs.getJob(jobId).frames() : List.&lt;String&gt;of();</span>
+<span class="fc bfc" id="L83" title="All 2 branches covered.">        PortraitProcessor.validate(stored ? ids.size() : upload.size(), reference, settings);</span>
+<span class="fc" id="L84">        var directory = Files.createTempDirectory(&quot;portrait-&quot;);</span>
+        try {
+<span class="fc" id="L86">            var originals = new ArrayList&lt;OriginalFrame&gt;();</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">            if (stored) {</span>
+<span class="fc bfc" id="L88" title="All 2 branches covered.">                for (String id : ids) {</span>
+<span class="fc" id="L89">                    var frame = frames.getOriginalFrame(id);</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">                    if (frame == null) throw new InvalidPortrait(&quot;A stored original is missing&quot;);</span>
+<span class="fc" id="L91">                    originals.add(frame);</span>
+<span class="fc" id="L92">                }</span>
+            } else {
+<span class="fc bfc" id="L94" title="All 2 branches covered.">                for (var frame : upload) {</span>
+<span class="fc" id="L95">                    String name = &quot;frame-&quot; + originals.size();</span>
+<span class="fc" id="L96">                    var path = directory.resolve(name);</span>
+<span class="fc" id="L97">                    frame.transferTo(path);</span>
+<span class="fc" id="L98">                    originals.add(new OriginalFrame(name, path));</span>
+<span class="fc" id="L99">                }</span>
+            }
+            // Finish validation and encoding before committing HTTP headers. Release the
+            // decode lease before streaming to a potentially slow client.
+<span class="fc" id="L103">            var bundle = directory.resolve(&quot;portrait.zip&quot;);</span>
+<span class="fc" id="L104">            try (var zip = new ZipOutputStream(Files.newOutputStream(bundle))) {</span>
+<span class="fc" id="L105">                zip.setLevel(0);</span>
+<span class="fc" id="L106">                processor.process(originals, reference, settings, (original, result, report) -&gt; {</span>
+<span class="fc" id="L107">                    image(zip, &quot;reference.png&quot;, original);</span>
+<span class="fc" id="L108">                    image(zip, &quot;portrait.png&quot;, result);</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">                    if (result.getColorModel().getComponentSize(0) == 16) image(zip, &quot;portrait.tiff&quot;, result);</span>
+<span class="fc" id="L110">                    zip.putNextEntry(new ZipEntry(&quot;report.json&quot;));</span>
+<span class="fc" id="L111">                    zip.write(json.writeValueAsBytes(report));</span>
+<span class="fc" id="L112">                    zip.closeEntry();</span>
+<span class="fc" id="L113">                });</span>
+            }
+<span class="fc" id="L115">            response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;no-store&quot;);</span>
+<span class="fc" id="L116">            response.setHeader(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=hyperreal-portrait.zip&quot;);</span>
+<span class="fc" id="L117">            response.setContentType(&quot;application/zip&quot;);</span>
+<span class="fc" id="L118">            response.setContentLengthLong(Files.size(bundle));</span>
+<span class="fc" id="L119">            Files.copy(bundle, response.getOutputStream());</span>
+        } finally {
+<span class="fc" id="L121">            FileSystemUtils.deleteRecursively(directory);</span>
+        }
+<span class="fc" id="L123">    }</span>
+
+    private static Map&lt;Area, Point&gt; markers(String input) {
+<span class="fc" id="L126">        var markers = new EnumMap&lt;Area, Point&gt;(Area.class);</span>
+<span class="fc bfc" id="L127" title="All 2 branches covered.">        if (input.isEmpty()) return markers;</span>
+<span class="pc bpc" id="L128" title="1 of 2 branches missed.">        if (input.length() &gt; 320) throw new InvalidPortrait(&quot;Too many markers&quot;);</span>
+        try {
+<span class="fc bfc" id="L130" title="All 2 branches covered.">            for (String part : input.split(&quot;[|]&quot;, -1)) {</span>
+<span class="fc" id="L131">                String[] fields = part.split(&quot;,&quot;, -1);</span>
+<span class="fc bfc" id="L132" title="All 4 branches covered.">                if (fields.length != 3 || markers.put(Area.valueOf(fields[0]),</span>
+<span class="fc" id="L133">                        new Point(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]))) != null) {</span>
+<span class="fc" id="L134">                    throw new InvalidPortrait(&quot;Invalid marker&quot;);</span>
+                }
+            }
+<span class="fc" id="L137">        } catch (IllegalArgumentException ex) {</span>
+<span class="fc" id="L138">            throw new InvalidPortrait(&quot;Supply each marker once as NAME,x,y separated by |&quot;);</span>
+<span class="fc" id="L139">        }</span>
+<span class="fc" id="L140">        return markers;</span>
+    }
+
+    @ExceptionHandler(InvalidPortrait.class)
+    public ProblemDetail invalid(InvalidPortrait exception) {
+<span class="fc" id="L145">        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, exception.getMessage());</span>
+    }
+
+    private static void image(ZipOutputStream zip, String name, BufferedImage image) throws IOException {
+<span class="fc" id="L149">        zip.putNextEntry(new ZipEntry(name));</span>
+<span class="pc bpc" id="L150" title="2 of 4 branches missed.">        if (!ImageIO.write(image, name.endsWith(&quot;.tiff&quot;) ? &quot;TIFF&quot; : &quot;png&quot;, zip)) throw new IOException(&quot;Missing image writer&quot;);</span>
+<span class="fc" id="L151">        zip.closeEntry();</span>
+<span class="fc" id="L152">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

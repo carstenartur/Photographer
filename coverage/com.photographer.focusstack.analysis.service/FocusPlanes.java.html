@@ -1,0 +1,312 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusPlanes.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusPlanes.java</span></div><h1>FocusPlanes.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.awt.Transparency;
+import java.awt.color.ColorSpace;
+import java.awt.image.BufferedImage;
+import java.awt.image.ComponentColorModel;
+import java.awt.image.DataBuffer;
+import java.awt.image.DataBufferInt;
+import java.awt.image.DataBufferUShort;
+import java.awt.image.Raster;
+import java.util.Objects;
+
+/**
+ * Streaming relative focus-plane estimates on the first frame's canvas.
+ * Photographic samples remain sRGB16; only the existing registration estimator uses
+ * an RGB8 proxy. No physical distance or near-to-far ordering is inferred.
+ */
+final class FocusPlanes {
+    private static final float MIN_RESPONSE = 1;
+    private static final int SMOOTH_RADIUS = 3;
+<span class="fc" id="L21">    private static final float[] RANGE_WEIGHTS = rangeWeights();</span>
+<span class="fc" id="L22">    private static final float[] SPATIAL_WEIGHTS = spatialWeights();</span>
+    private final int width, height, size;
+    private final boolean multiscale, smooth;
+    private final FocusRegistration registration;
+    private final short[] sharp;
+    private final byte[] winners;
+    private final float[] peak, runner;
+    private float[] depth, confidence;
+    private int count, adjusted;
+
+    FocusPlanes(int width, int height) {
+<span class="fc" id="L33">        this(width, height, true, false, true);</span>
+<span class="fc" id="L34">    }</span>
+
+    /** Package-private ablations for the opt-in comparison. */
+<span class="fc" id="L37">    FocusPlanes(int width, int height, boolean multiscale, boolean smooth, boolean register) {</span>
+<span class="fc bfc" id="L38" title="All 4 branches covered.">        if (width &lt;= 0 || height &lt;= 0) throw new IllegalArgumentException(&quot;Canvas dimensions must be positive&quot;);</span>
+<span class="fc" id="L39">        this.width = width;</span>
+<span class="fc" id="L40">        this.height = height;</span>
+<span class="fc" id="L41">        size = Math.multiplyExact(width, height);</span>
+<span class="fc" id="L42">        this.multiscale = multiscale;</span>
+<span class="fc" id="L43">        this.smooth = smooth;</span>
+<span class="fc bfc" id="L44" title="All 2 branches covered.">        registration = register ? new FocusRegistration(width, height, true) : null;</span>
+<span class="fc" id="L45">        sharp = new short[Math.multiplyExact(3, size)];</span>
+<span class="fc" id="L46">        winners = new byte[size];</span>
+<span class="fc" id="L47">        peak = new float[size];</span>
+<span class="fc" id="L48">        runner = new float[size];</span>
+<span class="fc" id="L49">    }</span>
+
+    /**
+     * Conservative peak workspace including RGB16 output, alignment and smoothing.
+     * The decoded source, decoder work and PNG encoder are reserved by SeriesProcessor.
+     * Storage is independent of the number of frames; no complete stack is retained.
+     */
+    static long workingBytes(int width, int height) {
+<span class="pc bpc" id="L57" title="2 of 4 branches missed.">        if (width &lt;= 0 || height &lt;= 0) throw new IllegalArgumentException(&quot;Canvas dimensions must be positive&quot;);</span>
+<span class="fc" id="L58">        long pixels = Math.multiplyExact((long) width, height);</span>
+<span class="fc" id="L59">        return Math.addExact(Math.multiplyExact(64L, pixels), 2L &lt;&lt; 20);</span>
+    }
+
+    void add(BufferedImage image) {
+<span class="fc" id="L63">        Objects.requireNonNull(image, &quot;image&quot;);</span>
+<span class="pc bpc" id="L64" title="1 of 4 branches missed.">        if (image.getWidth() != width || image.getHeight() != height) {</span>
+<span class="fc" id="L65">            throw new IllegalArgumentException(&quot;Frame size changed&quot;);</span>
+        }
+<span class="pc bpc" id="L67" title="1 of 2 branches missed.">        if (count == 48) throw new IllegalArgumentException(&quot;Use at most 48 focus frames&quot;);</span>
+<span class="fc" id="L68">        short[] samples = readSamples(image);</span>
+<span class="fc" id="L69">        FocusRegistration.Mapping mapping = FocusRegistration.Mapping.IDENTITY;</span>
+<span class="fc bfc" id="L70" title="All 2 branches covered.">        if (registration != null) mapping = registration.estimate(proxy(samples));</span>
+<span class="fc" id="L71">        boolean[] valid = null;</span>
+<span class="fc bfc" id="L72" title="All 2 branches covered.">        if (!mapping.equals(FocusRegistration.Mapping.IDENTITY)) {</span>
+<span class="fc" id="L73">            valid = new boolean[size];</span>
+<span class="fc" id="L74">            samples = align(samples, mapping, valid);</span>
+<span class="fc" id="L75">            adjusted++;</span>
+        }
+<span class="fc" id="L77">        count++;</span>
+<span class="fc" id="L78">        depth = confidence = null;</span>
+<span class="fc" id="L79">        float[] luma = luminance(samples);</span>
+<span class="fc" id="L80">        double[] integral = responseIntegral(luma, valid);</span>
+<span class="fc bfc" id="L81" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L82" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L83">                int p = y * width + x;</span>
+<span class="fc bfc" id="L84" title="All 4 branches covered.">                if (valid != null &amp;&amp; !valid[p]) continue;</span>
+<span class="fc" id="L85">                float score = average(integral, x, y, 1);</span>
+<span class="pc bpc" id="L86" title="1 of 2 branches missed.">                if (multiscale) score = 0.6f * score + 0.3f * average(integral, x, y, 3)</span>
+<span class="fc" id="L87">                        + 0.1f * average(integral, x, y, 7);</span>
+<span class="fc bfc" id="L88" title="All 4 branches covered.">                if (count == 1 || score &gt; peak[p]) {</span>
+<span class="fc" id="L89">                    runner[p] = peak[p];</span>
+<span class="fc" id="L90">                    peak[p] = score;</span>
+<span class="fc" id="L91">                    winners[p] = (byte) count;</span>
+<span class="fc" id="L92">                    System.arraycopy(samples, 3 * p, sharp, 3 * p, 3);</span>
+                } else {
+<span class="fc" id="L94">                    runner[p] = Math.max(runner[p], score);</span>
+                }
+            }
+        }
+<span class="fc" id="L98">    }</span>
+
+    private short[] readSamples(BufferedImage image) {
+<span class="fc" id="L101">        var model = image.getColorModel();</span>
+<span class="fc" id="L102">        int maxBits = 0;</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        for (int bits : model.getComponentSize()) maxBits = Math.max(maxBits, bits);</span>
+<span class="fc" id="L104">        var result = new short[3 * size];</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (maxBits &gt; 8) {</span>
+<span class="pc bpc" id="L106" title="1 of 4 branches missed.">            if (!model.getColorSpace().isCS_sRGB() || model.hasAlpha()</span>
+<span class="pc bpc" id="L107" title="2 of 4 branches missed.">                    || model.getNumColorComponents() != 3 || model.getTransferType() != DataBuffer.TYPE_USHORT</span>
+<span class="pc bpc" id="L108" title="2 of 4 branches missed.">                    || model.getComponentSize(0) != 16 || model.getComponentSize(1) != 16</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">                    || model.getComponentSize(2) != 16) {</span>
+<span class="fc" id="L110">                throw new IllegalArgumentException(&quot;High precision frames must be 16-bit sRGB without alpha&quot;);</span>
+            }
+            // Raster access respects band offsets, strides and child-raster translations.
+<span class="fc" id="L113">            int[] row = new int[3 * width];</span>
+<span class="fc bfc" id="L114" title="All 2 branches covered.">            for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L115">                image.getRaster().getPixels(0, y, width, 1, row);</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">                for (int i = 0; i &lt; row.length; i++) result[3 * y * width + i] = (short) row[i];</span>
+            }
+<span class="fc" id="L118">        } else {</span>
+<span class="fc bfc" id="L119" title="All 2 branches covered.">            if (model.hasAlpha()) throw new IllegalArgumentException(&quot;Use photographs without alpha&quot;);</span>
+<span class="fc" id="L120">            int[] row = new int[width];</span>
+<span class="fc bfc" id="L121" title="All 2 branches covered.">            for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L122">                image.getRGB(0, y, width, 1, row, 0, width);</span>
+<span class="fc bfc" id="L123" title="All 2 branches covered.">                for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L124">                    int p = 3 * (y * width + x), rgb = row[x];</span>
+<span class="fc" id="L125">                    result[p] = (short) (257 * (rgb &gt;&gt;&gt; 16 &amp; 255));</span>
+<span class="fc" id="L126">                    result[p + 1] = (short) (257 * (rgb &gt;&gt;&gt; 8 &amp; 255));</span>
+<span class="fc" id="L127">                    result[p + 2] = (short) (257 * (rgb &amp; 255));</span>
+                }
+            }
+        }
+<span class="fc" id="L131">        return result;</span>
+    }
+
+    private int[] proxy(short[] samples) {
+<span class="fc" id="L135">        int[] rgb = new int[size];</span>
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc" id="L137">            rgb[p] = ((samples[3 * p] &amp; 65535) + 128) / 257 &lt;&lt; 16</span>
+                    | ((samples[3 * p + 1] &amp; 65535) + 128) / 257 &lt;&lt; 8
+                    | ((samples[3 * p + 2] &amp; 65535) + 128) / 257;
+        }
+<span class="fc" id="L141">        return rgb;</span>
+    }
+
+    private short[] align(short[] source, FocusRegistration.Mapping map, boolean[] valid) {
+<span class="fc" id="L145">        var result = new short[source.length];</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L147">            double sy = map.sourceY(y, height);</span>
+<span class="pc bpc" id="L148" title="1 of 4 branches missed.">            if (sy &lt; 0 || sy &gt; height - 1) continue;</span>
+<span class="fc" id="L149">            int y0 = (int) sy, y1 = Math.min(height - 1, y0 + 1);</span>
+<span class="fc" id="L150">            double fy = sy - y0;</span>
+<span class="fc bfc" id="L151" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L152">                double sx = map.sourceX(x, width);</span>
+<span class="pc bpc" id="L153" title="1 of 4 branches missed.">                if (sx &lt; 0 || sx &gt; width - 1) continue;</span>
+<span class="fc" id="L154">                int x0 = (int) sx, x1 = Math.min(width - 1, x0 + 1);</span>
+<span class="fc" id="L155">                double fx = sx - x0;</span>
+<span class="fc" id="L156">                int p = y * width + x;</span>
+<span class="fc" id="L157">                valid[p] = true;</span>
+<span class="fc bfc" id="L158" title="All 2 branches covered.">                for (int c = 0; c &lt; 3; c++) {</span>
+<span class="fc" id="L159">                    double top = (1 - fx) * (source[3 * (y0 * width + x0) + c] &amp; 65535)</span>
+                            + fx * (source[3 * (y0 * width + x1) + c] &amp; 65535);
+<span class="fc" id="L161">                    double bottom = (1 - fx) * (source[3 * (y1 * width + x0) + c] &amp; 65535)</span>
+                            + fx * (source[3 * (y1 * width + x1) + c] &amp; 65535);
+<span class="fc" id="L163">                    result[3 * p + c] = (short) Math.round((1 - fy) * top + fy * bottom);</span>
+                }
+            }
+        }
+<span class="fc" id="L167">        return result;</span>
+    }
+
+    private float[] luminance(short[] rgb) {
+<span class="fc" id="L171">        var values = new float[size];</span>
+<span class="fc bfc" id="L172" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc" id="L173">            values[p] = (54 * (rgb[3 * p] &amp; 65535) + 183 * (rgb[3 * p + 1] &amp; 65535)</span>
+                    + 19 * (rgb[3 * p + 2] &amp; 65535)) / (256f * 257);
+        }
+<span class="fc" id="L176">        return values;</span>
+    }
+
+    private double[] responseIntegral(float[] luma, boolean[] valid) {
+<span class="fc" id="L180">        int stride = width + 1;</span>
+<span class="fc" id="L181">        var integral = new double[Math.multiplyExact(stride, height + 1)];</span>
+<span class="fc bfc" id="L182" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L183">            double row = 0;</span>
+<span class="fc bfc" id="L184" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L185">                float response = laplacian(luma, valid, x, y, 1);</span>
+<span class="pc bpc" id="L186" title="1 of 2 branches missed.">                if (multiscale) response = 0.65f * response</span>
+<span class="fc" id="L187">                        + 0.25f * laplacian(luma, valid, x, y, 2) / 4</span>
+<span class="fc" id="L188">                        + 0.1f * laplacian(luma, valid, x, y, 4) / 16;</span>
+<span class="fc" id="L189">                row += response;</span>
+<span class="fc" id="L190">                integral[(y + 1) * stride + x + 1] = integral[y * stride + x + 1] + row;</span>
+            }
+        }
+<span class="fc" id="L193">        return integral;</span>
+    }
+
+    private float laplacian(float[] luma, boolean[] valid, int x, int y, int step) {
+        // Replicated optical borders are permitted; a registration hole never supplies evidence.
+<span class="fc" id="L198">        int p = y * width + x;</span>
+<span class="fc" id="L199">        int left = y * width + Math.max(0, x - step), right = y * width + Math.min(width - 1, x + step);</span>
+<span class="fc" id="L200">        int up = Math.max(0, y - step) * width + x, down = Math.min(height - 1, y + step) * width + x;</span>
+<span class="pc bpc" id="L201" title="2 of 12 branches missed.">        if (valid != null &amp;&amp; (!valid[p] || !valid[left] || !valid[right] || !valid[up] || !valid[down])) return 0;</span>
+<span class="fc" id="L202">        return Math.abs(2 * luma[p] - luma[left] - luma[right])</span>
+<span class="fc" id="L203">                + Math.abs(2 * luma[p] - luma[up] - luma[down]);</span>
+    }
+
+    private float average(double[] integral, int x, int y, int radius) {
+<span class="fc" id="L207">        int x0 = Math.max(0, x - radius), y0 = Math.max(0, y - radius);</span>
+<span class="fc" id="L208">        int x1 = Math.min(width, x + radius + 1), y1 = Math.min(height, y + radius + 1), stride = width + 1;</span>
+<span class="fc" id="L209">        return (float) ((integral[y1 * stride + x1] - integral[y0 * stride + x1]</span>
+                - integral[y1 * stride + x0] + integral[y0 * stride + x0]) / ((x1 - x0) * (y1 - y0)));
+    }
+
+    /** Relative plane winners on all pixels, including ones whose confidence is zero. */
+    float[] depthValues() {
+<span class="fc" id="L215">        finishEstimates();</span>
+<span class="fc" id="L216">        return depth.clone();</span>
+    }
+
+    float[] confidenceValues() {
+<span class="fc" id="L220">        finishEstimates();</span>
+<span class="fc" id="L221">        return confidence.clone();</span>
+    }
+
+<span class="fc" id="L224">    int adjustedFrames() { return adjusted; }</span>
+
+    private void finishEstimates() {
+<span class="fc bfc" id="L227" title="All 2 branches covered.">        if (count &lt; 2) throw new IllegalStateException(&quot;Use at least two focus frames&quot;);</span>
+<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (depth != null) return;</span>
+<span class="fc" id="L229">        depth = new float[size];</span>
+<span class="fc" id="L230">        confidence = new float[size];</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc" id="L232">            depth[p] = winners[p];</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">            confidence[p] = peak[p] &lt; MIN_RESPONSE ? 0 : Math.clamp((peak[p] - runner[p]) / peak[p], 0, 1);</span>
+        }
+<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (smooth) {</span>
+<span class="fc" id="L236">            depth = smooth(depth);</span>
+<span class="fc" id="L237">            depth = smooth(depth);</span>
+        }
+<span class="fc" id="L239">    }</span>
+
+    /** Joint colour/confidence bilateral smoothing; it never creates confidence in a flat region. */
+    private float[] smooth(float[] input) {
+<span class="fc" id="L243">        var output = new float[size];</span>
+<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L245" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L246">                int p = y * width + x;</span>
+<span class="fc" id="L247">                float centre = input[p];</span>
+<span class="fc" id="L248">                double total = 0, sum = 0;</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">                for (int v = Math.max(-SMOOTH_RADIUS, -y); v &lt;= Math.min(SMOOTH_RADIUS, height - 1 - y); v++) {</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">                    for (int u = Math.max(-SMOOTH_RADIUS, -x); u &lt;= Math.min(SMOOTH_RADIUS, width - 1 - x); u++) {</span>
+<span class="fc" id="L251">                        int q = (y + v) * width + x + u;</span>
+<span class="fc bfc" id="L252" title="All 4 branches covered.">                        if (q != p &amp;&amp; confidence[q] == 0) continue;</span>
+<span class="pc bpc" id="L253" title="1 of 4 branches missed.">                        if (confidence[p] &gt;= DepthRefocus.MIN_CONFIDENCE &amp;&amp; Math.abs(centre - input[q]) &gt;= 1.5f) continue;</span>
+<span class="fc" id="L254">                        int difference = (Math.abs((sharp[3 * p] &amp; 65535) - (sharp[3 * q] &amp; 65535))</span>
+<span class="fc" id="L255">                                + 2 * Math.abs((sharp[3 * p + 1] &amp; 65535) - (sharp[3 * q + 1] &amp; 65535))</span>
+<span class="fc" id="L256">                                + Math.abs((sharp[3 * p + 2] &amp; 65535) - (sharp[3 * q + 2] &amp; 65535))) / 4;</span>
+<span class="fc" id="L257">                        float weight = SPATIAL_WEIGHTS[(v + SMOOTH_RADIUS) * (2 * SMOOTH_RADIUS + 1) + u + SMOOTH_RADIUS]</span>
+<span class="fc bfc" id="L258" title="All 2 branches covered.">                                * RANGE_WEIGHTS[difference &gt;&gt;&gt; 6] * (q == p ? Math.max(0.001f, confidence[q]) : confidence[q]);</span>
+<span class="fc" id="L259">                        sum += (double) weight * input[q];</span>
+<span class="fc" id="L260">                        total += weight;</span>
+                    }
+                }
+<span class="fc" id="L263">                output[p] = Math.clamp((float) (sum / total), 1, count);</span>
+            }
+        }
+<span class="fc" id="L266">        return output;</span>
+    }
+
+    BufferedImage sharpImage() {
+<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (count == 0) throw new IllegalStateException(&quot;No focus frames&quot;);</span>
+<span class="fc" id="L271">        var model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB),</span>
+                false, false, Transparency.OPAQUE, DataBuffer.TYPE_USHORT);
+<span class="fc" id="L273">        short[] copy = sharp.clone();</span>
+<span class="fc" id="L274">        var raster = Raster.createInterleavedRaster(new DataBufferUShort(copy, copy.length),</span>
+                width, height, 3 * width, 3, new int[] {0, 1, 2}, null);
+<span class="fc" id="L276">        return new BufferedImage(model, raster, false, null);</span>
+    }
+
+    BufferedImage render(SeriesProcessor.Mode mode, int plane) {
+<span class="fc" id="L280">        Objects.requireNonNull(mode, &quot;mode&quot;);</span>
+<span class="fc bfc" id="L281" title="All 4 branches covered.">        if (plane &lt; 1 || plane &gt; count) throw new IllegalArgumentException(&quot;Choose a plane in the series&quot;);</span>
+<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.BURST) throw new IllegalArgumentException(&quot;Burst requires fixed focus&quot;);</span>
+<span class="fc" id="L283">        finishEstimates();</span>
+<span class="fc bfc" id="L284" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.REFOCUS) return DepthRefocus.render(width, height, sharp, depth, confidence, plane, count);</span>
+<span class="fc" id="L285">        var result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);</span>
+<span class="fc" id="L286">        int[] pixels = ((DataBufferInt) result.getRaster().getDataBuffer()).getData();</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc bfc" id="L288" title="All 2 branches covered.">            int value = mode == SeriesProcessor.Mode.CONFIDENCE ? Math.round(255 * confidence[p])</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">                    : confidence[p] &lt; DepthRefocus.MIN_CONFIDENCE ? 0 : Math.round(1 + 254 * (depth[p] - 1) / (count - 1));</span>
+<span class="fc" id="L290">            pixels[p] = Math.clamp(value, 0, 255) * 0x10101;</span>
+        }
+<span class="fc" id="L292">        return result;</span>
+    }
+
+    private static float[] rangeWeights() {
+<span class="fc" id="L296">        var result = new float[1024];</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        for (int i = 0; i &lt; result.length; i++) result[i] = (float) Math.exp(-Math.pow(i * 64.0 / 4096, 2) / 2);</span>
+<span class="fc" id="L298">        return result;</span>
+    }
+
+    private static float[] spatialWeights() {
+<span class="fc" id="L302">        int side = 2 * SMOOTH_RADIUS + 1;</span>
+<span class="fc" id="L303">        var result = new float[side * side];</span>
+<span class="fc bfc" id="L304" title="All 2 branches covered.">        for (int y = -SMOOTH_RADIUS; y &lt;= SMOOTH_RADIUS; y++) {</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">            for (int x = -SMOOTH_RADIUS; x &lt;= SMOOTH_RADIUS; x++) {</span>
+<span class="fc" id="L306">                result[(y + SMOOTH_RADIUS) * side + x + SMOOTH_RADIUS] = (float) Math.exp(-(x * x + y * y) / 8.0);</span>
+            }
+        }
+<span class="fc" id="L309">        return result;</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

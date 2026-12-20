@@ -1101,10 +1101,15 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
     /** Holds downloaded image bytes together with the original filename from the camera. */
 <span class="fc" id="L1102">    record DownloadResult(String fileName, byte[] data) {}</span>
 
+    /** Relative command counter for capture metadata. Does not read the camera during a burst. */
+    final int commandedFocusPosition() {
+<span class="fc" id="L1106">        return focusPosition.get();</span>
+    }
+
     @Override
     public void setFocus(FocusCommand command) {
-<span class="fc bfc" id="L1106" title="All 2 branches covered.">        String direction = command.direction() == FocusCommand.Direction.NEAR ? &quot;near&quot; : &quot;far&quot;;</span>
-<span class="fc" id="L1107">        String magnitude = toDriveFocusMagnitude(command.steps());</span>
+<span class="fc bfc" id="L1111" title="All 2 branches covered.">        String direction = command.direction() == FocusCommand.Direction.NEAR ? &quot;near&quot; : &quot;far&quot;;</span>
+<span class="fc" id="L1112">        String magnitude = toDriveFocusMagnitude(command.steps());</span>
 
         // Per the Canon CCAPI SDK, manual focus drive is exclusively handled by:
         //   POST /shooting/control/drivefocus  →  {&quot;value&quot;: &quot;near1&quot;} | {&quot;value&quot;: &quot;far2&quot;} etc.
@@ -1114,96 +1119,96 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
         // focus drive.  Its body is {&quot;action&quot;: &quot;start&quot;} or {&quot;action&quot;: &quot;stop&quot;}.
         // Using it for manual lens drive would be semantically incorrect.
 
-<span class="fc" id="L1117">        String driveFocusUrl = findEndpoint(&quot;/shooting/control/drivefocus&quot;);</span>
-<span class="fc bfc" id="L1118" title="All 2 branches covered.">        if (driveFocusUrl != null) {</span>
+<span class="fc" id="L1122">        String driveFocusUrl = findEndpoint(&quot;/shooting/control/drivefocus&quot;);</span>
+<span class="fc bfc" id="L1123" title="All 2 branches covered.">        if (driveFocusUrl != null) {</span>
             try {
-<span class="fc" id="L1120">                ccapiPost(driveFocusUrl, Map.of(&quot;value&quot;, direction + magnitude));</span>
-<span class="fc" id="L1121">            } catch (RestClientException e) {</span>
-<span class="fc" id="L1122">                throw new CameraException(</span>
-<span class="fc" id="L1123">                        &quot;Failed to drive focus via &quot; + driveFocusUrl + &quot;: &quot; + e.getMessage(), e);</span>
-<span class="fc" id="L1124">            }</span>
+<span class="fc" id="L1125">                ccapiPost(driveFocusUrl, Map.of(&quot;value&quot;, direction + magnitude));</span>
+<span class="fc" id="L1126">            } catch (RestClientException e) {</span>
+<span class="fc" id="L1127">                throw new CameraException(</span>
+<span class="fc" id="L1128">                        &quot;Failed to drive focus via &quot; + driveFocusUrl + &quot;: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L1129">            }</span>
         } else {
-<span class="fc" id="L1126">            log.warn(&quot;Camera did not advertise manual focus drive&quot;);</span>
+<span class="fc" id="L1131">            log.warn(&quot;Camera did not advertise manual focus drive&quot;);</span>
         }
         // Update tracked position: NEAR decrements, FAR increments
-<span class="fc bfc" id="L1129" title="All 2 branches covered.">        int delta = command.direction() == FocusCommand.Direction.NEAR</span>
-<span class="fc" id="L1130">                ? -command.steps() : command.steps();</span>
-<span class="fc" id="L1131">        focusPosition.addAndGet(delta);</span>
-<span class="fc" id="L1132">    }</span>
+<span class="fc bfc" id="L1134" title="All 2 branches covered.">        int delta = command.direction() == FocusCommand.Direction.NEAR</span>
+<span class="fc" id="L1135">                ? -command.steps() : command.steps();</span>
+<span class="fc" id="L1136">        focusPosition.addAndGet(delta);</span>
+<span class="fc" id="L1137">    }</span>
 
     @Override
     public CameraState getState() {
-<span class="fc" id="L1136">        int batteryLevel = 100;</span>
-<span class="fc" id="L1137">        long storageAvailable = 0L;</span>
-<span class="fc" id="L1138">        boolean connected = false;</span>
+<span class="fc" id="L1141">        int batteryLevel = 100;</span>
+<span class="fc" id="L1142">        long storageAvailable = 0L;</span>
+<span class="fc" id="L1143">        boolean connected = false;</span>
 
         // Battery — pro bodies (R3, R5+BG-R10, ...) expose /devicestatus/batterylist
         // returning multiple battery entries; single-battery bodies use
         // /devicestatus/battery. When batterylist is present we use it
         // exclusively and report the *worst* (lowest) level so a near-empty
         // grip battery is not masked by a full body battery.
-<span class="fc" id="L1145">        String batteryListUrl = findEndpoint(&quot;batterylist&quot;);</span>
-<span class="fc bfc" id="L1146" title="All 2 branches covered.">        if (batteryListUrl != null) {</span>
+<span class="fc" id="L1150">        String batteryListUrl = findEndpoint(&quot;batterylist&quot;);</span>
+<span class="fc bfc" id="L1151" title="All 2 branches covered.">        if (batteryListUrl != null) {</span>
             try {
-<span class="fc" id="L1148">                BatteryListStatus list = restTemplate.getForObject(batteryListUrl, BatteryListStatus.class);</span>
+<span class="fc" id="L1153">                BatteryListStatus list = restTemplate.getForObject(batteryListUrl, BatteryListStatus.class);</span>
                 // The REST call returning successfully (no exception) is itself
                 // proof that the body is reachable, so report connected even if
                 // the payload contains no parseable battery levels.
-<span class="fc" id="L1152">                connected = true;</span>
-<span class="fc" id="L1153">                Integer worst = worstBatteryLevel(list);</span>
-<span class="pc bpc" id="L1154" title="1 of 2 branches missed.">                if (worst != null) {</span>
-<span class="fc" id="L1155">                    batteryLevel = worst;</span>
+<span class="fc" id="L1157">                connected = true;</span>
+<span class="fc" id="L1158">                Integer worst = worstBatteryLevel(list);</span>
+<span class="pc bpc" id="L1159" title="1 of 2 branches missed.">                if (worst != null) {</span>
+<span class="fc" id="L1160">                    batteryLevel = worst;</span>
                 }
-<span class="nc" id="L1157">            } catch (RestClientException e) {</span>
-<span class="nc" id="L1158">                log.debug(&quot;CCAPI batterylist unavailable: {}&quot;, e.getClass().getSimpleName());</span>
-<span class="pc" id="L1159">            }</span>
+<span class="nc" id="L1162">            } catch (RestClientException e) {</span>
+<span class="nc" id="L1163">                log.debug(&quot;CCAPI batterylist unavailable: {}&quot;, e.getClass().getSimpleName());</span>
+<span class="pc" id="L1164">            }</span>
         } else {
             // Single-battery body: query /devicestatus/battery directly.
-<span class="fc" id="L1162">            String batteryUrl = resolveEndpoint(&quot;battery&quot;, &quot;/ccapi/ver100/devicestatus/battery&quot;);</span>
+<span class="fc" id="L1167">            String batteryUrl = resolveEndpoint(&quot;battery&quot;, &quot;/ccapi/ver100/devicestatus/battery&quot;);</span>
             try {
-<span class="fc" id="L1164">                BatteryStatus battery = restTemplate.getForObject(batteryUrl, BatteryStatus.class);</span>
-<span class="pc bpc" id="L1165" title="2 of 4 branches missed.">                if (battery != null &amp;&amp; battery.level() != null) {</span>
-<span class="fc" id="L1166">                    batteryLevel = parseBatteryLevel(battery.level());</span>
+<span class="fc" id="L1169">                BatteryStatus battery = restTemplate.getForObject(batteryUrl, BatteryStatus.class);</span>
+<span class="pc bpc" id="L1170" title="2 of 4 branches missed.">                if (battery != null &amp;&amp; battery.level() != null) {</span>
+<span class="fc" id="L1171">                    batteryLevel = parseBatteryLevel(battery.level());</span>
                 }
-<span class="fc" id="L1168">                connected = true;</span>
-<span class="fc" id="L1169">            } catch (RestClientException e) {</span>
-<span class="fc" id="L1170">                log.debug(&quot;CCAPI battery status unavailable: {}&quot;, e.getClass().getSimpleName());</span>
-<span class="fc" id="L1171">            }</span>
+<span class="fc" id="L1173">                connected = true;</span>
+<span class="fc" id="L1174">            } catch (RestClientException e) {</span>
+<span class="fc" id="L1175">                log.debug(&quot;CCAPI battery status unavailable: {}&quot;, e.getClass().getSimpleName());</span>
+<span class="fc" id="L1176">            }</span>
         }
 
         // Storage — try discovered /currentstorage, then /storage.
         // Do NOT fall back to a hardcoded URL if neither is discovered —
         // the camera simply may not expose a storage endpoint.
-<span class="fc" id="L1177">        String storageUrl = findEndpoint(&quot;currentstorage&quot;);</span>
-<span class="fc bfc" id="L1178" title="All 2 branches covered.">        if (storageUrl == null) storageUrl = findEndpoint(&quot;storage&quot;);</span>
-<span class="fc bfc" id="L1179" title="All 2 branches covered.">        if (storageUrl != null) {</span>
+<span class="fc" id="L1182">        String storageUrl = findEndpoint(&quot;currentstorage&quot;);</span>
+<span class="fc bfc" id="L1183" title="All 2 branches covered.">        if (storageUrl == null) storageUrl = findEndpoint(&quot;storage&quot;);</span>
+<span class="fc bfc" id="L1184" title="All 2 branches covered.">        if (storageUrl != null) {</span>
             try {
-<span class="fc" id="L1181">                StorageStatus storage = restTemplate.getForObject(storageUrl, StorageStatus.class);</span>
-<span class="pc bpc" id="L1182" title="1 of 4 branches missed.">                if (storage != null &amp;&amp; storage.spaceBytes() != null) {</span>
-<span class="fc" id="L1183">                    storageAvailable = storage.spaceBytes();</span>
+<span class="fc" id="L1186">                StorageStatus storage = restTemplate.getForObject(storageUrl, StorageStatus.class);</span>
+<span class="pc bpc" id="L1187" title="1 of 4 branches missed.">                if (storage != null &amp;&amp; storage.spaceBytes() != null) {</span>
+<span class="fc" id="L1188">                    storageAvailable = storage.spaceBytes();</span>
                 }
-<span class="fc" id="L1185">                connected = true;</span>
-<span class="fc" id="L1186">            } catch (RestClientException e) {</span>
-<span class="fc" id="L1187">                log.debug(&quot;CCAPI storage status unavailable: {}&quot;, e.getClass().getSimpleName());</span>
-<span class="fc" id="L1188">            }</span>
+<span class="fc" id="L1190">                connected = true;</span>
+<span class="fc" id="L1191">            } catch (RestClientException e) {</span>
+<span class="fc" id="L1192">                log.debug(&quot;CCAPI storage status unavailable: {}&quot;, e.getClass().getSimpleName());</span>
+<span class="fc" id="L1193">            }</span>
         } else {
-<span class="fc" id="L1190">            log.debug(&quot;No storage endpoint discovered — skipping storage status&quot;);</span>
+<span class="fc" id="L1195">            log.debug(&quot;No storage endpoint discovered — skipping storage status&quot;);</span>
         }
 
-<span class="fc" id="L1193">        return new CameraState(</span>
-<span class="fc" id="L1194">                connected, batteryLevel, storageAvailable, focusPosition.get(),</span>
+<span class="fc" id="L1198">        return new CameraState(</span>
+<span class="fc" id="L1199">                connected, batteryLevel, storageAvailable, focusPosition.get(),</span>
                 &quot;auto&quot;, &quot;auto&quot;, &quot;auto&quot;, false
         );
     }
 
     @Override
     public boolean supports(Operation operation) {
-<span class="fc bfc" id="L1201" title="All 5 branches covered.">        return switch (operation) {</span>
-<span class="pc bpc" id="L1202" title="1 of 2 branches missed.">            case LIVE_VIEW -&gt; findEndpoint(&quot;liveview&quot;) != null;</span>
-<span class="pc bpc" id="L1203" title="1 of 2 branches missed.">            case CAPTURE -&gt; findEndpoint(&quot;shutterbutton&quot;) != null;</span>
-<span class="fc bfc" id="L1204" title="All 2 branches covered.">            case FOCUS_CONTROL -&gt; findEndpoint(&quot;/shooting/control/drivefocus&quot;) != null;</span>
-<span class="fc" id="L1205">            case SETTINGS_READ -&gt; true;</span>
-<span class="fc" id="L1206">            case ZOOM_CONTROL, SETTINGS_WRITE -&gt; false;</span>
+<span class="fc bfc" id="L1206" title="All 5 branches covered.">        return switch (operation) {</span>
+<span class="pc bpc" id="L1207" title="1 of 2 branches missed.">            case LIVE_VIEW -&gt; findEndpoint(&quot;liveview&quot;) != null;</span>
+<span class="pc bpc" id="L1208" title="1 of 2 branches missed.">            case CAPTURE -&gt; findEndpoint(&quot;shutterbutton&quot;) != null;</span>
+<span class="fc bfc" id="L1209" title="All 2 branches covered.">            case FOCUS_CONTROL -&gt; findEndpoint(&quot;/shooting/control/drivefocus&quot;) != null;</span>
+<span class="fc" id="L1210">            case SETTINGS_READ -&gt; true;</span>
+<span class="fc" id="L1211">            case ZOOM_CONTROL, SETTINGS_WRITE -&gt; false;</span>
         };
     }
 
@@ -1211,14 +1216,14 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
 
     /** Returns an unmodifiable view of the discovered endpoints map. */
     public Map&lt;String, String&gt; getDiscoveredEndpoints() {
-<span class="nc bnc" id="L1214" title="All 2 branches missed.">        if (!discovered.get()) discoverEndpoints();</span>
-<span class="nc" id="L1215">        return Map.copyOf(endpoints);</span>
+<span class="nc bnc" id="L1219" title="All 2 branches missed.">        if (!discovered.get()) discoverEndpoints();</span>
+<span class="nc" id="L1220">        return Map.copyOf(endpoints);</span>
     }
 
     /** Returns an unmodifiable view of the discovered HTTP methods per endpoint. */
     public Map&lt;String, Set&lt;HttpMethod&gt;&gt; getDiscoveredEndpointMethods() {
-<span class="nc bnc" id="L1220" title="All 2 branches missed.">        if (!discovered.get()) discoverEndpoints();</span>
-<span class="nc" id="L1221">        return Map.copyOf(endpointMethods);</span>
+<span class="nc bnc" id="L1225" title="All 2 branches missed.">        if (!discovered.get()) discoverEndpoints();</span>
+<span class="nc" id="L1226">        return Map.copyOf(endpointMethods);</span>
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────
@@ -1243,24 +1248,24 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
         // MappingJackson2HttpMessageConverter from being involved and adding
         // &quot;charset=UTF-8&quot; to the Content-Type, which the Canon camera rejects.
         byte[] jsonBytes;
-<span class="fc bfc" id="L1246" title="All 2 branches covered.">        if (body instanceof byte[]) {</span>
-<span class="fc" id="L1247">            jsonBytes = (byte[]) body;</span>
+<span class="fc bfc" id="L1251" title="All 2 branches covered.">        if (body instanceof byte[]) {</span>
+<span class="fc" id="L1252">            jsonBytes = (byte[]) body;</span>
         } else {
             try {
-<span class="fc" id="L1250">                jsonBytes = JSON_MAPPER.writeValueAsBytes(body);</span>
-<span class="nc" id="L1251">            } catch (Exception e) {</span>
-<span class="nc" id="L1252">                throw new CameraException(&quot;Failed to serialise CCAPI request body: &quot; + e.getMessage(), e);</span>
-<span class="fc" id="L1253">            }</span>
+<span class="fc" id="L1255">                jsonBytes = JSON_MAPPER.writeValueAsBytes(body);</span>
+<span class="nc" id="L1256">            } catch (Exception e) {</span>
+<span class="nc" id="L1257">                throw new CameraException(&quot;Failed to serialise CCAPI request body: &quot; + e.getMessage(), e);</span>
+<span class="fc" id="L1258">            }</span>
         }
-<span class="fc" id="L1255">        HttpHeaders headers = new HttpHeaders();</span>
+<span class="fc" id="L1260">        HttpHeaders headers = new HttpHeaders();</span>
         // No Accept, no Accept-Encoding — match the Canon SDK sample.
         // Content-Type is omitted too; the Canon camera does not require it
         // and rejects header values it doesn't understand.
-<span class="fc" id="L1259">        return new HttpEntity&lt;&gt;(jsonBytes, headers);</span>
+<span class="fc" id="L1264">        return new HttpEntity&lt;&gt;(jsonBytes, headers);</span>
     }
 
     /** Shared Jackson mapper for CCAPI request serialisation. */
-<span class="fc" id="L1263">    private static final com.fasterxml.jackson.databind.ObjectMapper JSON_MAPPER =</span>
+<span class="fc" id="L1268">    private static final com.fasterxml.jackson.databind.ObjectMapper JSON_MAPPER =</span>
             new com.fasterxml.jackson.databind.ObjectMapper();
 
     /** Maximum number of retry attempts when the camera reports &quot;Device busy&quot; (503). */
@@ -1287,27 +1292,27 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
      * the exact same wire and retry contract instead of maintaining a second copy.
      */
     protected final void ccapiPost(String url, Object body) {
-<span class="fc" id="L1290">        long backoffMs = DEVICE_BUSY_INITIAL_BACKOFF_MS;</span>
-<span class="fc" id="L1291">        for (int attempt = 0; ; attempt++) {</span>
+<span class="fc" id="L1295">        long backoffMs = DEVICE_BUSY_INITIAL_BACKOFF_MS;</span>
+<span class="fc" id="L1296">        for (int attempt = 0; ; attempt++) {</span>
             try {
-<span class="fc" id="L1293">                ccapiPostOnce(url, body);</span>
-<span class="fc" id="L1294">                return;</span>
-<span class="fc" id="L1295">            } catch (org.springframework.web.client.HttpServerErrorException.ServiceUnavailable e) {</span>
-<span class="fc" id="L1296">                boolean deviceBusy = e.getResponseBodyAsString().contains(&quot;Device busy&quot;);</span>
-<span class="fc bfc" id="L1297" title="All 4 branches covered.">                if (!deviceBusy || attempt &gt;= DEVICE_BUSY_MAX_RETRIES) {</span>
-<span class="fc" id="L1298">                    throw e;</span>
+<span class="fc" id="L1298">                ccapiPostOnce(url, body);</span>
+<span class="fc" id="L1299">                return;</span>
+<span class="fc" id="L1300">            } catch (org.springframework.web.client.HttpServerErrorException.ServiceUnavailable e) {</span>
+<span class="fc" id="L1301">                boolean deviceBusy = e.getResponseBodyAsString().contains(&quot;Device busy&quot;);</span>
+<span class="fc bfc" id="L1302" title="All 4 branches covered.">                if (!deviceBusy || attempt &gt;= DEVICE_BUSY_MAX_RETRIES) {</span>
+<span class="fc" id="L1303">                    throw e;</span>
                 }
-<span class="fc" id="L1300">                log.warn(&quot;Camera busy after POST; retrying in {} ms (attempt {}/{})&quot;, backoffMs, attempt + 1, DEVICE_BUSY_MAX_RETRIES);</span>
-<span class="fc" id="L1301">                sleepMs(backoffMs);</span>
-<span class="fc" id="L1302">                backoffMs = Math.min(backoffMs * 2, 5_000);</span>
+<span class="fc" id="L1305">                log.warn(&quot;Camera busy after POST; retrying in {} ms (attempt {}/{})&quot;, backoffMs, attempt + 1, DEVICE_BUSY_MAX_RETRIES);</span>
+<span class="fc" id="L1306">                sleepMs(backoffMs);</span>
+<span class="fc" id="L1307">                backoffMs = Math.min(backoffMs * 2, 5_000);</span>
             }
         }
     }
 
     /** Sends the raw JSON POST without an application-level busy retry. */
     protected final void ccapiPostOnce(String url, Object body) {
-<span class="fc" id="L1309">        restTemplate.exchange(url, HttpMethod.POST, ccapiEntity(body), String.class);</span>
-<span class="fc" id="L1310">    }</span>
+<span class="fc" id="L1314">        restTemplate.exchange(url, HttpMethod.POST, ccapiEntity(body), String.class);</span>
+<span class="fc" id="L1315">    }</span>
 
     /**
      * Maps an abstract step count to a {@code drivefocus} magnitude string
@@ -1315,9 +1320,9 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
      * Returns &quot;1&quot; (small), &quot;2&quot; (medium), or &quot;3&quot; (large).
      */
     static String toDriveFocusMagnitude(int steps) {
-<span class="fc bfc" id="L1318" title="All 2 branches covered.">        if (steps &lt;= 1) return &quot;1&quot;;</span>
-<span class="fc bfc" id="L1319" title="All 2 branches covered.">        if (steps &lt;= 5) return &quot;2&quot;;</span>
-<span class="fc" id="L1320">        return &quot;3&quot;;</span>
+<span class="fc bfc" id="L1323" title="All 2 branches covered.">        if (steps &lt;= 1) return &quot;1&quot;;</span>
+<span class="fc bfc" id="L1324" title="All 2 branches covered.">        if (steps &lt;= 5) return &quot;2&quot;;</span>
+<span class="fc" id="L1325">        return &quot;3&quot;;</span>
     }
 
     /**
@@ -1326,19 +1331,19 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
      * Returns 100 for null or unrecognised input. Trims whitespace before parsing.
      */
     static int parseBatteryLevel(String level) {
-<span class="fc bfc" id="L1329" title="All 2 branches covered.">        if (level == null) {</span>
-<span class="fc" id="L1330">            return 100;</span>
+<span class="fc bfc" id="L1334" title="All 2 branches covered.">        if (level == null) {</span>
+<span class="fc" id="L1335">            return 100;</span>
         }
-<span class="fc" id="L1332">        String normalized = level.trim().toLowerCase();</span>
-<span class="fc bfc" id="L1333" title="All 6 branches covered.">        return switch (normalized) {</span>
-<span class="fc" id="L1334">            case &quot;full&quot;   -&gt; 100;</span>
-<span class="fc" id="L1335">            case &quot;high&quot;   -&gt; 80;</span>
-<span class="fc" id="L1336">            case &quot;half&quot;, &quot;middle&quot; -&gt; 50;</span>
-<span class="fc" id="L1337">            case &quot;low&quot;    -&gt; 20;</span>
-<span class="fc" id="L1338">            case &quot;empty&quot;  -&gt; 0;</span>
+<span class="fc" id="L1337">        String normalized = level.trim().toLowerCase();</span>
+<span class="fc bfc" id="L1338" title="All 6 branches covered.">        return switch (normalized) {</span>
+<span class="fc" id="L1339">            case &quot;full&quot;   -&gt; 100;</span>
+<span class="fc" id="L1340">            case &quot;high&quot;   -&gt; 80;</span>
+<span class="fc" id="L1341">            case &quot;half&quot;, &quot;middle&quot; -&gt; 50;</span>
+<span class="fc" id="L1342">            case &quot;low&quot;    -&gt; 20;</span>
+<span class="fc" id="L1343">            case &quot;empty&quot;  -&gt; 0;</span>
             default -&gt; {
-<span class="fc" id="L1340">                try { yield Math.max(0, Math.min(100, Integer.parseInt(normalized))); }</span>
-<span class="fc" id="L1341">                catch (NumberFormatException e) { yield 100; }</span>
+<span class="fc" id="L1345">                try { yield Math.max(0, Math.min(100, Integer.parseInt(normalized))); }</span>
+<span class="fc" id="L1346">                catch (NumberFormatException e) { yield 100; }</span>
             }
         };
     }
@@ -1354,20 +1359,20 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
      * shutdowns mid-session.&lt;/p&gt;
      */
     static Integer worstBatteryLevel(BatteryListStatus list) {
-<span class="fc bfc" id="L1357" title="All 6 branches covered.">        if (list == null || list.batterylist() == null || list.batterylist().isEmpty()) {</span>
-<span class="fc" id="L1358">            return null;</span>
+<span class="fc bfc" id="L1362" title="All 6 branches covered.">        if (list == null || list.batterylist() == null || list.batterylist().isEmpty()) {</span>
+<span class="fc" id="L1363">            return null;</span>
         }
-<span class="fc" id="L1360">        return list.batterylist().stream()</span>
-<span class="pc bpc" id="L1361" title="1 of 4 branches missed.">                .filter(b -&gt; b != null &amp;&amp; b.level() != null)</span>
-<span class="fc" id="L1362">                .map(b -&gt; parseBatteryLevel(b.level()))</span>
-<span class="fc" id="L1363">                .min(Integer::compareTo)</span>
-<span class="fc" id="L1364">                .orElse(null);</span>
+<span class="fc" id="L1365">        return list.batterylist().stream()</span>
+<span class="pc bpc" id="L1366" title="1 of 4 branches missed.">                .filter(b -&gt; b != null &amp;&amp; b.level() != null)</span>
+<span class="fc" id="L1367">                .map(b -&gt; parseBatteryLevel(b.level()))</span>
+<span class="fc" id="L1368">                .min(Integer::compareTo)</span>
+<span class="fc" id="L1369">                .orElse(null);</span>
     }
 
     // ── CCAPI response DTOs ────────────────────────────────────────────────
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1370">    record DeviceInformation(</span>
+<span class="fc" id="L1375">    record DeviceInformation(</span>
             @JsonProperty(&quot;productname&quot;)    String productname,
             @JsonProperty(&quot;serialnumber&quot;)   String serialnumber,
             @JsonProperty(&quot;firmwareversion&quot;) String firmwareversion,
@@ -1375,7 +1380,7 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1378">    record BatteryStatus(</span>
+<span class="fc" id="L1383">    record BatteryStatus(</span>
             @JsonProperty(&quot;name&quot;)    String name,
             @JsonProperty(&quot;kind&quot;)    String kind,
             @JsonProperty(&quot;level&quot;)   String level,
@@ -1389,19 +1394,19 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
      * collapses the list to the worst (lowest) reported level.
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1392">    record BatteryListStatus(</span>
+<span class="fc" id="L1397">    record BatteryListStatus(</span>
             @JsonProperty(&quot;batterylist&quot;) List&lt;BatteryStatus&gt; batterylist
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1397">    record StorageStatus(</span>
+<span class="fc" id="L1402">    record StorageStatus(</span>
             @JsonProperty(&quot;name&quot;)     String name,
             @JsonProperty(&quot;maxsize&quot;)  Long maxBytes,
             @JsonProperty(&quot;spacesize&quot;) Long spaceBytes
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1404">    record ContentEntry(</span>
+<span class="fc" id="L1409">    record ContentEntry(</span>
             @JsonProperty(&quot;name&quot;)     String name,
             @JsonProperty(&quot;size&quot;)     Long size,
             @JsonProperty(&quot;datetime&quot;) String datetime,
@@ -1409,7 +1414,7 @@ public class CanonCcapiBackend implements CameraBackend, ProcessingCaptureProvid
     ) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-<span class="fc" id="L1412">    record ContentListing(</span>
+<span class="fc" id="L1417">    record ContentListing(</span>
             @JsonProperty(&quot;dir&quot;) List&lt;ContentEntry&gt; dir
     ) {}
 }

@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>RegionalFocusFusion.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">RegionalFocusFusion.java</span></div><h1>RegionalFocusFusion.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferInt;
+import java.util.Arrays;
+
+/**
+ * Blends aligned sRGB samples according to nearby edge support. Two parallel differences
+ * must both have contrast. The one-pixel span preserves thin lines, the three-pixel
+ * span also responds to wider transitions. All three channels share the same weight.
+ * The rolling window uses the same amount of storage for two frames and a thousand.
+ */
+final class RegionalFocusFusion implements FocusFusion.Accumulator {
+    private static final int RADIUS = 5;
+    private static final int WINDOW = 2 * RADIUS;
+
+    private final int width;
+    private final int height;
+    private final float[] red, green, blue, weights;
+    private final int[][] lines;
+    private final int[][] history;
+    private final int[] columns;
+    private final int[][] colors;
+
+<span class="fc" id="L25">    RegionalFocusFusion(BufferedImage image) {</span>
+<span class="fc" id="L26">        width = image.getWidth();</span>
+<span class="fc" id="L27">        height = image.getHeight();</span>
+<span class="fc" id="L28">        int size = Math.multiplyExact(width, height);</span>
+<span class="fc" id="L29">        red = new float[size];</span>
+<span class="fc" id="L30">        green = new float[size];</span>
+<span class="fc" id="L31">        blue = new float[size];</span>
+<span class="fc" id="L32">        weights = new float[size];</span>
+<span class="fc" id="L33">        lines = new int[4][width];</span>
+<span class="fc" id="L34">        history = new int[WINDOW][width];</span>
+<span class="fc" id="L35">        columns = new int[width];</span>
+<span class="fc" id="L36">        colors = new int[RADIUS + 2][width];</span>
+<span class="fc" id="L37">    }</span>
+
+    @Override
+    public BufferedImage image() {
+<span class="fc" id="L41">        var output = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);</span>
+<span class="fc" id="L42">        var pixels = ((DataBufferInt) output.getRaster().getDataBuffer()).getData();</span>
+<span class="fc bfc" id="L43" title="All 2 branches covered.">        for (int i = 0; i &lt; pixels.length; i++) {</span>
+<span class="fc" id="L44">            pixels[i] = Math.round(red[i] / weights[i]) &lt;&lt; 16 | Math.round(green[i] / weights[i]) &lt;&lt; 8</span>
+<span class="fc" id="L45">                    | Math.round(blue[i] / weights[i]);</span>
+        }
+<span class="fc" id="L47">        return output;</span>
+    }
+
+    static long rowBytes(int width) {
+<span class="fc" id="L51">        return (long) width * (WINDOW + 4 + 1 + RADIUS + 2) * Integer.BYTES;</span>
+    }
+
+    @Override
+    public void add(BufferedImage frame) {
+<span class="pc bpc" id="L56" title="1 of 4 branches missed.">        if (frame.getWidth() != width || frame.getHeight() != height) {</span>
+<span class="fc" id="L57">            throw new IllegalArgumentException(&quot;All frames must have identical dimensions&quot;);</span>
+        }
+<span class="fc" id="L59">        Arrays.fill(columns, 0);</span>
+<span class="fc" id="L60">        load(frame, 0);</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">        if (height &gt; 1) {</span>
+<span class="fc" id="L62">            load(frame, 1);</span>
+        }
+        // Scores live between pixel centres. Pixel y uses edges y-R through y+R-1, clipped to the image.
+<span class="fc bfc" id="L65" title="All 2 branches covered.">        for (int edge = 0; edge &lt; height - 1 + RADIUS; edge++) {</span>
+<span class="fc" id="L66">            int[] expired = history[edge % WINDOW];</span>
+<span class="fc bfc" id="L67" title="All 2 branches covered.">            if (edge &gt;= WINDOW) {</span>
+<span class="fc bfc" id="L68" title="All 2 branches covered.">                for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L69">                    columns[x] -= expired[x];</span>
+                }
+            }
+<span class="fc bfc" id="L72" title="All 2 branches covered.">            if (edge &lt; height - 1) {</span>
+<span class="fc bfc" id="L73" title="All 2 branches covered.">                if (edge + 2 &lt; height) {</span>
+<span class="fc" id="L74">                    load(frame, edge + 2);</span>
+                }
+<span class="fc" id="L76">                scoreRow(edge, expired);</span>
+            }
+<span class="fc" id="L78">            int y = edge - RADIUS + 1;</span>
+<span class="fc bfc" id="L79" title="All 2 branches covered.">            if (y &gt;= 0) {</span>
+<span class="fc" id="L80">                blend(y);</span>
+            }
+        }
+<span class="fc" id="L83">    }</span>
+
+    private void load(BufferedImage frame, int y) {
+        // The newest loaded row is RADIUS + 1 rows ahead of the one being blended.
+<span class="fc" id="L87">        int[] rgb = colors[y % colors.length];</span>
+        // The CR3 developer produces packed sRGB. Raster reads also handle subimage offsets.
+<span class="pc bpc" id="L89" title="1 of 4 branches missed.">        if (frame.getClass() == BufferedImage.class &amp;&amp; frame.getType() == BufferedImage.TYPE_INT_RGB</span>
+<span class="pc bpc" id="L90" title="1 of 2 branches missed.">                &amp;&amp; frame.getColorModel().getColorSpace().isCS_sRGB()) {</span>
+<span class="fc" id="L91">            frame.getRaster().getDataElements(0, y, width, 1, rgb);</span>
+        } else {
+<span class="fc" id="L93">            frame.getRGB(0, y, width, 1, rgb, 0, width);</span>
+        }
+<span class="fc" id="L95">        int[] row = lines[y % 4];</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">        for (int i = 0; i &lt; width; i++) {</span>
+<span class="fc" id="L97">            int v = rgb[i];</span>
+<span class="fc" id="L98">            row[i] = (54 * (v &gt;&gt; 16 &amp; 255) + 183 * (v &gt;&gt; 8 &amp; 255) + 19 * (v &amp; 255) + 128) &gt;&gt; 8;</span>
+        }
+<span class="fc" id="L100">    }</span>
+
+    private void scoreRow(int y, int[] row) {
+<span class="fc" id="L103">        int[] a = lines[y % 4], b = lines[(y + 1) % 4];</span>
+<span class="fc" id="L104">        int[] top = lines[Math.max(0, y - 1) % 4], bottom = lines[Math.min(height - 1, y + 2) % 4];</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        for (int x = 0; x &lt; width - 1; x++) {</span>
+<span class="fc" id="L106">            int left = Math.max(0, x - 1), right = Math.min(width - 1, x + 2);</span>
+<span class="fc" id="L107">            int score = supported(a[x] - a[x + 1], b[x] - b[x + 1])</span>
+<span class="fc" id="L108">                    + supported(a[x] - b[x], a[x + 1] - b[x + 1])</span>
+<span class="fc" id="L109">                    + supported(a[left] - a[right], b[left] - b[right])</span>
+<span class="fc" id="L110">                    + supported(top[x] - bottom[x], top[x + 1] - bottom[x + 1]);</span>
+<span class="fc" id="L111">            row[x] = score;</span>
+<span class="fc" id="L112">            columns[x] += score;</span>
+        }
+<span class="fc" id="L114">    }</span>
+
+    // One hot pixel cannot support either parallel pair. Absolute values retain alternating lines.
+    private static int supported(int a, int b) {
+<span class="fc" id="L118">        int contrast = Math.min(Math.abs(a), Math.abs(b));</span>
+<span class="fc" id="L119">        return contrast * contrast;</span>
+    }
+
+    private void blend(int y) {
+<span class="fc" id="L123">        int[] rgb = colors[y % colors.length];</span>
+<span class="fc" id="L124">        int sum = 0;</span>
+<span class="fc bfc" id="L125" title="All 2 branches covered.">        for (int i = 0; i &lt; Math.min(RADIUS, width); i++) {</span>
+<span class="fc" id="L126">            sum += columns[i];</span>
+        }
+<span class="fc bfc" id="L128" title="All 2 branches covered.">        for (int x = 0, p = y * width; x &lt; width; x++, p++) {</span>
+            // The floor gives flat exposures equal, positive weights. The eighth power
+            // favours the sharpest exposures without switching abruptly at a tie.
+            // sum &lt;= WINDOW² * 4 * 255², so rescaling bounds v below 400.
+<span class="fc" id="L132">            float v = (sum + 256) * (1f / 65536);</span>
+<span class="fc" id="L133">            float v2 = v * v;</span>
+<span class="fc" id="L134">            float v4 = v2 * v2;</span>
+<span class="fc" id="L135">            float w = v4 * v4;</span>
+<span class="fc" id="L136">            int pixel = rgb[x];</span>
+<span class="fc" id="L137">            red[p] += w * (pixel &gt;&gt; 16 &amp; 255);</span>
+<span class="fc" id="L138">            green[p] += w * (pixel &gt;&gt; 8 &amp; 255);</span>
+<span class="fc" id="L139">            blue[p] += w * (pixel &amp; 255);</span>
+<span class="fc" id="L140">            weights[p] += w;</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (x &gt;= RADIUS) {</span>
+<span class="fc" id="L142">                sum -= columns[x - RADIUS];</span>
+            }
+<span class="fc bfc" id="L144" title="All 2 branches covered.">            if (x + RADIUS &lt; width) {</span>
+<span class="fc" id="L145">                sum += columns[x + RADIUS];</span>
+            }
+        }
+<span class="fc" id="L148">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusFusion.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusFusion.java</span></div><h1>FocusFusion.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.awt.image.BufferedImage;
+import java.util.concurrent.Executor;
+
+/** Focus measure, optional registration and colour combination for equally sized frames. */
+<span class="fc" id="L7">public enum FocusFusion {</span>
+<span class="fc" id="L8">    PIXEL, REGIONAL, ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED;</span>
+
+    public boolean adaptive() {
+<span class="fc bfc" id="L11" title="All 8 branches covered.">        return this == ADAPTIVE || this == ADAPTIVE_AUTO || this == ADAPTIVE_FIXED || this == ADAPTIVE_GUARDED;</span>
+    }
+
+    interface Accumulator {
+        /** Consumes the frame synchronously. The caller may reuse its storage after this returns. */
+        void add(BufferedImage frame);
+        BufferedImage image();
+
+        /** Final result. The caller transfers ownership of an optional, fully consumed RAW raster. */
+        default BufferedImage finish(BufferedImage destination) {
+<span class="fc" id="L21">            return image();</span>
+        }
+
+        default int locallyAdjustedFrames() {
+<span class="fc" id="L25">            return 0;</span>
+        }
+
+        default int adjustedFrames() {
+<span class="fc" id="L29">            return 0;</span>
+        }
+    }
+
+    Accumulator accumulator(BufferedImage first) {
+<span class="fc" id="L34">        return accumulator(first, Runnable::run, 1);</span>
+    }
+
+    Accumulator accumulator(BufferedImage first, Executor executor, int bands) {
+<span class="fc bfc" id="L38" title="All 3 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L39">            case PIXEL -&gt; new ImageJStackMerger.ColorAccumulator(first);</span>
+<span class="fc" id="L40">            case REGIONAL -&gt; new RegionalFocusFusion(first);</span>
+            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED -&gt;
+<span class="fc" id="L42">                    new AdaptiveFocusFusion(first, executor, bands, FocusGradients.INSTANCE, this);</span>
+        };
+    }
+
+    long workingBytes(int width, int height, int workers) {
+<span class="fc" id="L47">        long pixels = (long) width * height;</span>
+<span class="fc bfc" id="L48" title="All 3 branches covered.">        return switch (this) {</span>
+<span class="fc" id="L49">            case PIXEL -&gt; 8 * pixels; // output and winning response</span>
+<span class="fc" id="L50">            case REGIONAL -&gt; 4 * Float.BYTES * pixels + RegionalFocusFusion.rowBytes(width);</span>
+<span class="fc" id="L51">            case ADAPTIVE, ADAPTIVE_AUTO, ADAPTIVE_FIXED, ADAPTIVE_GUARDED -&gt; AdaptiveFocusFusion.workingBytes(width, height, workers)</span>
+<span class="fc bfc" id="L52" title="All 2 branches covered.">                    + (this == ADAPTIVE_GUARDED ? 6 * pixels : 0);</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,351 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>FocusRegistration.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">FocusRegistration.java</span></div><h1>FocusRegistration.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Registers a stationary scene to the first readable exposure. Coordinates map output pixels
+ * into the original raster, so a long sweep never chains resampling or accumulates drift.
+ */
+final class FocusRegistration {
+<span class="fc" id="L11">    record Mapping(double scale, double dx, double dy) {</span>
+<span class="fc" id="L12">        static final Mapping IDENTITY = new Mapping(1, 0, 0);</span>
+
+        // RMS motion of pixel centres for a centred scale and translation. Ignore small
+        // estimates in the conservative mode, where resampling can erase fine detail.
+        boolean significant(int width, int height) {
+<span class="fc" id="L17">            double variance = ((double) width * width + (double) height * height - 2) / 12;</span>
+<span class="fc" id="L18">            double zoom = scale - 1;</span>
+<span class="fc bfc" id="L19" title="All 2 branches covered.">            return dx * dx + dy * dy + zoom * zoom * variance &gt;= 1.5 * 1.5;</span>
+        }
+
+        double sourceX(double x, int width) {
+<span class="fc" id="L23">            return scale * x + (1 - scale) * (width - 1) * 0.5 + dx;</span>
+        }
+
+        double sourceY(double y, int height) {
+<span class="fc" id="L27">            return scale * y + (1 - scale) * (height - 1) * 0.5 + dy;</span>
+        }
+    }
+
+    private static final class Level {
+        private final int width, height;
+        private final byte[] grey;
+        // Only the moving full-resolution level borrows the caller's packed RGB.
+        // The reference and all coarser levels retain their own luminance.
+        private int[] borrowed;
+
+<span class="fc" id="L38">        Level(int width, int height, boolean movingBase) {</span>
+<span class="fc" id="L39">            this.width = width;</span>
+<span class="fc" id="L40">            this.height = height;</span>
+<span class="fc bfc" id="L41" title="All 2 branches covered.">            grey = movingBase ? null : new byte[Math.multiplyExact(width, height)];</span>
+<span class="fc" id="L42">        }</span>
+
+        private static int luminance(int v) {
+<span class="fc" id="L45">            return (54 * (v &gt;&gt; 16 &amp; 255) + 183 * (v &gt;&gt; 8 &amp; 255) + 19 * (v &amp; 255) + 128) &gt;&gt; 8;</span>
+        }
+
+        int at(int i) {
+<span class="fc bfc" id="L49" title="All 2 branches covered.">            return grey == null ? luminance(borrowed[i]) : grey[i] &amp; 255;</span>
+        }
+
+        void reduce(Level from) {
+<span class="fc bfc" id="L53" title="All 2 branches covered.">            for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc" id="L54">                int i = 2 * y * from.width;</span>
+<span class="fc bfc" id="L55" title="All 2 branches covered.">                for (int x = 0; x &lt; width; x++, i += 2) {</span>
+<span class="fc" id="L56">                    int j = i + from.width;</span>
+<span class="fc" id="L57">                    grey[y * width + x] = (byte) ((from.at(i) + from.at(i + 1)</span>
+<span class="fc" id="L58">                            + from.at(j) + from.at(j + 1) + 2) &gt;&gt; 2);</span>
+                }
+            }
+<span class="fc" id="L61">        }</span>
+
+        double sample(double x, double y) {
+<span class="fc" id="L64">            int i = (int) y * width + (int) x;</span>
+<span class="fc" id="L65">            double u = x - (int) x, v = y - (int) y;</span>
+<span class="fc" id="L66">            return (1 - v) * ((1 - u) * at(i) + u * at(i + 1))</span>
+<span class="fc" id="L67">                    + v * ((1 - u) * at(i + width) + u * at(i + width + 1));</span>
+        }
+    }
+
+<span class="fc" id="L71">    private final List&lt;Level&gt; reference = new ArrayList&lt;&gt;();</span>
+<span class="fc" id="L72">    private final List&lt;Level&gt; current = new ArrayList&lt;&gt;();</span>
+    private final LocalFocusRegistration local;
+    private boolean locallyAdjusted;
+    private boolean started;
+    private boolean lowTexture;
+
+    private final boolean conservative;
+
+    FocusRegistration(int width, int height) {
+<span class="fc" id="L81">        this(width, height, false);</span>
+<span class="fc" id="L82">    }</span>
+
+<span class="fc" id="L84">    FocusRegistration(int width, int height, boolean conservative) {</span>
+<span class="fc" id="L85">        this.conservative = conservative;</span>
+<span class="fc bfc" id="L86" title="All 4 branches covered.">        local = !conservative &amp;&amp; Math.min(width, height) &gt;= 128 ? new LocalFocusRegistration(width, height) : null;</span>
+<span class="fc bfc" id="L87" title="All 2 branches covered.">        while (Math.min(width, height) &gt;= 32) {</span>
+<span class="fc" id="L88">            reference.add(new Level(width, height, false));</span>
+<span class="fc" id="L89">            current.add(new Level(width, height, current.isEmpty()));</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">            if (Math.max(width, height) &lt; 112) {</span>
+<span class="fc" id="L91">                break;</span>
+            }
+<span class="fc" id="L93">            width /= 2;</span>
+<span class="fc" id="L94">            height /= 2;</span>
+        }
+<span class="fc" id="L96">    }</span>
+
+    Mapping estimate(int[] rgb) {
+<span class="fc" id="L99">        locallyAdjusted = false;</span>
+<span class="fc bfc" id="L100" title="All 6 branches covered.">        if (reference.isEmpty() || (lowTexture &amp;&amp; local == null)) {</span>
+<span class="fc" id="L101">            return Mapping.IDENTITY;</span>
+        }
+<span class="fc bfc" id="L103" title="All 2 branches covered.">        var pyramid = started ? current : reference;</span>
+<span class="fc" id="L104">        var base = pyramid.getFirst();</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">        if (started) {</span>
+<span class="fc" id="L106">            base.borrowed = rgb;</span>
+        } else {
+<span class="fc bfc" id="L108" title="All 2 branches covered.">            for (int i = 0; i &lt; base.grey.length; i++) base.grey[i] = (byte) Level.luminance(rgb[i]);</span>
+        }
+        try {
+<span class="fc bfc" id="L111" title="All 4 branches covered.">            for (int i = 1; i &lt; (lowTexture ? 2 : pyramid.size()); i++) {</span>
+<span class="fc" id="L112">                pyramid.get(i).reduce(pyramid.get(i - 1));</span>
+            }
+<span class="fc" id="L114">            Mapping map = globalMapping();</span>
+<span class="fc bfc" id="L115" title="All 4 branches covered.">            if (conservative &amp;&amp; !map.significant(base.width, base.height)) return Mapping.IDENTITY;</span>
+<span class="fc bfc" id="L116" title="All 4 branches covered.">            if (local != null &amp;&amp; map.equals(Mapping.IDENTITY)) {</span>
+<span class="fc" id="L117">                locallyAdjusted = local.estimate(pyramid.get(1).grey);</span>
+            }
+<span class="fc" id="L119">            return map;</span>
+        } finally {
+<span class="fc" id="L121">            base.borrowed = null;</span>
+        }
+    }
+
+    boolean locallyAdjusted() {
+<span class="fc" id="L126">        return locallyAdjusted;</span>
+    }
+
+    void correctRow(int[] input, int[] row, int y) {
+<span class="fc bfc" id="L130" title="All 2 branches covered.">        if (locallyAdjusted) local.correct(input, row, y);</span>
+<span class="fc" id="L131">    }</span>
+
+    static int sample(int[] input, int width, int p, int fx, int fy) {
+<span class="fc" id="L134">        int a = interpolate(input[p], input[p + 1], fx);</span>
+<span class="fc" id="L135">        int b = interpolate(input[p + width], input[p + width + 1], fx);</span>
+<span class="fc" id="L136">        return interpolate(a, b, fy);</span>
+    }
+
+    private static int interpolate(int a, int b, int fraction) {
+<span class="fc" id="L140">        int rb = (a &amp; 0xff00ff) * (256 - fraction) + (b &amp; 0xff00ff) * fraction + 0x800080;</span>
+<span class="fc" id="L141">        int g = (a &amp; 0xff00) * (256 - fraction) + (b &amp; 0xff00) * fraction + 0x8000;</span>
+<span class="fc" id="L142">        return (rb &gt;&gt;&gt; 8 &amp; 0xff00ff) | (g &gt;&gt;&gt; 8 &amp; 0xff00);</span>
+    }
+
+    private Mapping globalMapping() {
+<span class="fc bfc" id="L146" title="All 2 branches covered.">        if (lowTexture) return Mapping.IDENTITY;</span>
+<span class="fc bfc" id="L147" title="All 2 branches covered.">        if (!started) {</span>
+<span class="fc" id="L148">            started = true;</span>
+<span class="fc" id="L149">            var ref = reference.getFirst();</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">            lowTexture = correlation(ref, ref, Mapping.IDENTITY, 91) &lt; 0;</span>
+<span class="fc" id="L151">            return Mapping.IDENTITY;</span>
+        }
+
+        // Periodic fine lines can disappear completely when binned. Start at the
+        // coarsest level with observable variation, retaining the native fallback.
+<span class="fc" id="L156">        int last = reference.size() - 1;</span>
+<span class="fc bfc" id="L157" title="All 6 branches covered.">        while (last &gt; 0 &amp;&amp; (flat(reference.get(last)) || flat(current.get(last)))) {</span>
+<span class="fc" id="L158">            last--;</span>
+        }
+<span class="fc" id="L160">        var template = reference.get(last);</span>
+<span class="fc" id="L161">        var target = current.get(last);</span>
+<span class="fc" id="L162">        Mapping guess = search(template, target, Math.min(7, template.width / 16),</span>
+<span class="fc" id="L163">                Math.min(7, template.height / 16), 1, 5, 0.04);</span>
+        // Keep a second hypothesis close to the optical axis. Repeating patterns can
+        // produce a stronger integral-pixel match several periods away.
+<span class="fc" id="L166">        Mapping centre = search(template, target, 2, 2, 0.25, 6, 0.01);</span>
+<span class="fc bfc" id="L167" title="All 2 branches covered.">        for (int i = last; i &gt;= 0; i--) {</span>
+<span class="fc bfc" id="L168" title="All 2 branches covered.">            if (i &lt; last) {</span>
+<span class="fc" id="L169">                guess = new Mapping(guess.scale, 2 * guess.dx, 2 * guess.dy);</span>
+<span class="fc" id="L170">                centre = new Mapping(centre.scale, 2 * centre.dx, 2 * centre.dy);</span>
+            }
+<span class="fc" id="L172">            Mapping previous = guess;</span>
+<span class="fc" id="L173">            guess = refine(reference.get(i), current.get(i), guess);</span>
+<span class="fc bfc" id="L174" title="All 2 branches covered.">            centre = previous.equals(centre) ? guess : refine(reference.get(i), current.get(i), centre);</span>
+        }
+        // Confirm on a denser grid. Repeated patterns, featureless or unrelated images
+        // and negligible improvements should not cause the original to be resampled.
+<span class="fc" id="L178">        var ref = reference.getFirst();</span>
+<span class="fc" id="L179">        var moving = current.getFirst();</span>
+<span class="fc" id="L180">        double before = correlation(ref, moving, Mapping.IDENTITY, 91);</span>
+<span class="fc" id="L181">        double after = correlation(ref, moving, guess, 91);</span>
+<span class="fc" id="L182">        double alternative = correlation(ref, moving, centre, 91);</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">        if (alternative &gt; after) {</span>
+<span class="fc" id="L184">            guess = centre;</span>
+<span class="fc" id="L185">            after = alternative;</span>
+        }
+        // Correlation ignores amplitude. An interpolated one-pixel grating can tie
+        // a perfect translation while losing most of its contrast.
+<span class="fc" id="L189">        var integral = new Mapping(1, Math.rint(guess.dx), Math.rint(guess.dy));</span>
+<span class="fc" id="L190">        double translated = correlation(ref, moving, integral, 91);</span>
+<span class="fc bfc" id="L191" title="All 2 branches covered.">        if (translated &gt;= after - 1e-8) {</span>
+<span class="fc" id="L192">            guess = integral;</span>
+<span class="fc" id="L193">            after = translated;</span>
+        }
+        // Defocus can reduce native correlation despite excellent low-frequency agreement.
+<span class="fc" id="L196">        int divisor = 1 &lt;&lt; last;</span>
+<span class="fc" id="L197">        var small = new Mapping(guess.scale, guess.dx / divisor, guess.dy / divisor);</span>
+<span class="pc bpc" id="L198" title="3 of 6 branches missed.">        boolean consistent = after &gt;= 0.90 || after &gt;= 0.65 &amp;&amp; correlation(template, target, small, 64) &gt;= 0.90;</span>
+<span class="pc bpc" id="L199" title="1 of 4 branches missed.">        if (!consistent || Math.abs(guess.scale - 1) &gt;= 0.199</span>
+<span class="fc bfc" id="L200" title="All 2 branches covered.">                || after - before &lt; Math.max(0.0002, (1 - before) * 0.05)) {</span>
+<span class="fc" id="L201">            return Mapping.IDENTITY;</span>
+        }
+        // Smooth changes in illumination alone can yield very high intensity
+        // correlation at a completely spurious scale. Require matching edges too.
+<span class="fc bfc" id="L205" title="All 2 branches covered.">        for (int level = 0; level &lt;= last; level++) {</span>
+<span class="fc" id="L206">            double factor = 1 &lt;&lt; level;</span>
+<span class="fc" id="L207">            var fit = new Mapping(guess.scale, guess.dx / factor, guess.dy / factor);</span>
+<span class="fc" id="L208">            Level a = reference.get(level), b = current.get(level);</span>
+<span class="fc" id="L209">            double edges = edgeCorrelation(a, b, fit);</span>
+<span class="pc bpc" id="L210" title="1 of 4 branches missed.">            if (edges &gt; 0.45 &amp;&amp; edges &gt; edgeCorrelation(a, b, Mapping.IDENTITY) + 0.001) {</span>
+<span class="fc bfc" id="L211" title="All 2 branches covered.">                return contradictsBroadEdges(ref, moving, guess) ? Mapping.IDENTITY : guess;</span>
+            }
+        }
+<span class="fc" id="L214">        return Mapping.IDENTITY;</span>
+    }
+
+    // Blur can invert fine gratings. Veto a phase match only when averaging out
+    // fine detail shows both a close stationary match and a substantial regression.
+    private static boolean contradictsBroadEdges(Level ref, Level moving, Mapping map) {
+<span class="fc" id="L220">        int w = ref.width, h = ref.height;</span>
+<span class="fc" id="L221">        double stationary = 0, shifted = 0;</span>
+<span class="fc" id="L222">        int count = 0;</span>
+<span class="fc bfc" id="L223" title="All 2 branches covered.">        for (int y = 0; y &lt;= h - 4; y += Math.max(3, h / 40)) {</span>
+<span class="fc" id="L224">            double v = map.sourceY(y, h);</span>
+<span class="fc bfc" id="L225" title="All 4 branches covered.">            if (v &lt; 0 || v + 3 * map.scale &gt;= h - 1) continue;</span>
+<span class="fc bfc" id="L226" title="All 2 branches covered.">            for (int x = 0; x &lt;= w - 4; x += Math.max(3, w / 40)) {</span>
+<span class="fc" id="L227">                double u = map.sourceX(x, w);</span>
+<span class="fc bfc" id="L228" title="All 4 branches covered.">                if (u &lt; 0 || u + 3 * map.scale &gt;= w - 1) continue;</span>
+<span class="fc" id="L229">                int a = 0, b = 0;</span>
+<span class="fc" id="L230">                double c = 0;</span>
+<span class="fc bfc" id="L231" title="All 2 branches covered.">                for (int j = 0; j &lt; 4; j++) {</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">                    for (int i = 0; i &lt; 4; i++) {</span>
+<span class="fc" id="L233">                        int k = (y + j) * w + x + i;</span>
+<span class="fc" id="L234">                        a += ref.at(k);</span>
+<span class="fc" id="L235">                        b += moving.at(k);</span>
+<span class="fc" id="L236">                        c += moving.sample(u + i * map.scale, v + j * map.scale);</span>
+                    }
+                }
+<span class="fc" id="L239">                stationary += (a - b) * (a - b);</span>
+<span class="fc" id="L240">                shifted += (a - c) * (a - c);</span>
+<span class="fc" id="L241">                count++;</span>
+            }
+        }
+<span class="fc" id="L244">        double unit = 256.0 * count;</span>
+<span class="fc bfc" id="L245" title="All 4 branches covered.">        return stationary &lt; 64 * unit &amp;&amp; shifted &gt; 2 * stationary + unit;</span>
+    }
+
+    private static double edgeCorrelation(Level ref, Level moving, Mapping map) {
+<span class="fc" id="L249">        int w = ref.width, h = ref.height;</span>
+<span class="fc" id="L250">        double dot = 0, aa = 0, bb = 0;</span>
+<span class="fc" id="L251">        int n = 0;</span>
+<span class="fc bfc" id="L252" title="All 2 branches covered.">        for (int y = h / 5; y &lt; h - h / 5 - 1; y += Math.max(1, h / 96)) {</span>
+<span class="fc" id="L253">            double v = map.sourceY(y, h);</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">            for (int x = w / 5; x &lt; w - w / 5 - 1; x += Math.max(1, w / 96)) {</span>
+<span class="fc" id="L255">                double u = map.sourceX(x, w);</span>
+<span class="fc" id="L256">                int p = y * w + x;</span>
+<span class="fc" id="L257">                int a = ref.grey[p] &amp; 255;</span>
+<span class="fc" id="L258">                int ax = a - (ref.grey[p + 1] &amp; 255), ay = a - (ref.grey[p + w] &amp; 255);</span>
+<span class="fc" id="L259">                double b = moving.sample(u, v);</span>
+<span class="fc" id="L260">                double bx = b - moving.sample(u + map.scale, v), by = b - moving.sample(u, v + map.scale);</span>
+<span class="fc" id="L261">                dot += ax * bx + ay * by;</span>
+<span class="fc" id="L262">                aa += ax * ax + ay * ay;</span>
+<span class="fc" id="L263">                bb += bx * bx + by * by;</span>
+<span class="fc" id="L264">                n++;</span>
+            }
+        }
+<span class="fc bfc" id="L267" title="All 2 branches covered.">        return Math.min(aa, bb) &lt; 4 * n ? -1 : dot / Math.sqrt(aa * bb);</span>
+    }
+
+    private static boolean flat(Level level) {
+<span class="fc bfc" id="L271" title="All 2 branches covered.">        return correlation(level, level, Mapping.IDENTITY, 32) &lt; 0;</span>
+    }
+
+    private static Mapping search(Level ref, Level moving, int rx, int ry, double step,
+                                  int scales, double scaleStep) {
+<span class="fc" id="L276">        Mapping best = Mapping.IDENTITY;</span>
+<span class="fc" id="L277">        double high = correlation(ref, moving, best, 32);</span>
+<span class="fc bfc" id="L278" title="All 2 branches covered.">        for (int y = -ry; y &lt;= ry; y++) {</span>
+<span class="fc bfc" id="L279" title="All 2 branches covered.">            for (int x = -rx; x &lt;= rx; x++) {</span>
+<span class="fc bfc" id="L280" title="All 2 branches covered.">                for (int z = -scales; z &lt;= scales; z++) {</span>
+<span class="fc" id="L281">                    var candidate = new Mapping(1 + z * scaleStep, x * step, y * step);</span>
+<span class="fc" id="L282">                    double score = correlation(ref, moving, candidate, 32);</span>
+                    // Prefer smaller shifts in a periodic texture.
+<span class="fc bfc" id="L284" title="All 6 branches covered.">                    if (score &gt; high + 1e-8 || Math.abs(score - high) &lt; 1e-8</span>
+                            &amp;&amp; step * step * (x * x + y * y) &lt; best.dx * best.dx + best.dy * best.dy) {
+<span class="fc" id="L286">                        best = candidate;</span>
+<span class="fc" id="L287">                        high = score;</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L292">        return best;</span>
+    }
+
+    private static Mapping refine(Level ref, Level moving, Mapping best) {
+<span class="fc" id="L296">        double high = correlation(ref, moving, best, 53);</span>
+<span class="fc bfc" id="L297" title="All 2 branches covered.">        for (double step = 0.5; step &gt;= 0.03125; step *= 0.5) {</span>
+<span class="fc" id="L298">            double zoom = 2 * step / Math.max(ref.width, ref.height);</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">            for (int axis = 0; axis &lt; 3; axis++) {</span>
+<span class="fc" id="L300">                var origin = best;</span>
+<span class="fc bfc" id="L301" title="All 2 branches covered.">                for (int sign = -1; sign &lt;= 1; sign += 2) {</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">                    var candidate = new Mapping(origin.scale + (axis == 2 ? sign * zoom : 0),</span>
+<span class="fc bfc" id="L303" title="All 4 branches covered.">                            origin.dx + (axis == 0 ? sign * step : 0), origin.dy + (axis == 1 ? sign * step : 0));</span>
+<span class="fc" id="L304">                    double score = correlation(ref, moving, candidate, 53);</span>
+<span class="fc bfc" id="L305" title="All 2 branches covered.">                    if (score &gt; high) {</span>
+<span class="fc" id="L306">                        high = score;</span>
+<span class="fc" id="L307">                        best = candidate;</span>
+                    }
+                }
+            }
+        }
+<span class="fc" id="L312">        return best;</span>
+    }
+
+    // Zero-mean normalised correlation on a fixed interior (same support for every candidate).
+    private static double correlation(Level ref, Level moving, Mapping m, int samples) {
+<span class="fc" id="L317">        int w = ref.width, h = ref.height;</span>
+<span class="pc bpc" id="L318" title="1 of 6 branches missed.">        if (Math.abs(m.scale - 1) &gt; 0.20 || Math.abs(m.dx) &gt; 0.075 * w || Math.abs(m.dy) &gt; 0.075 * h) {</span>
+<span class="fc" id="L319">            return -1;</span>
+        }
+<span class="fc" id="L321">        int left = (w + 5) / 6, top = (h + 5) / 6;</span>
+<span class="fc" id="L322">        int sx = Math.max(1, w / samples), sy = Math.max(1, h / samples);</span>
+<span class="fc" id="L323">        double a = 0, b = 0, aa = 0, bb = 0, ab = 0;</span>
+<span class="fc" id="L324">        int n = 0;</span>
+        // A regular grid can completely miss one-pixel lines or sample only the
+        // interiors of wider stripes. Jitter inside each stratum deterministically.
+<span class="fc bfc" id="L327" title="All 2 branches covered.">        for (int j = 0; j &lt; (h - 2 * top) / sy; j++) {</span>
+<span class="fc" id="L328">            int y = top + position(j, sy);</span>
+<span class="fc" id="L329">            double v = m.sourceY(y, h);</span>
+<span class="fc bfc" id="L330" title="All 2 branches covered.">            for (int k = 0; k &lt; (w - 2 * left) / sx; k++) {</span>
+<span class="fc" id="L331">                int x = left + position(k, sx);</span>
+<span class="fc" id="L332">                double r = ref.at(y * w + x);</span>
+<span class="fc" id="L333">                double s = moving.sample(m.sourceX(x, w), v);</span>
+<span class="fc" id="L334">                a += r;</span>
+<span class="fc" id="L335">                b += s;</span>
+<span class="fc" id="L336">                aa += r * r;</span>
+<span class="fc" id="L337">                bb += s * s;</span>
+<span class="fc" id="L338">                ab += r * s;</span>
+<span class="fc" id="L339">                n++;</span>
+            }
+        }
+<span class="fc" id="L342">        double va = aa - a * a / n, vb = bb - b * b / n;</span>
+<span class="fc bfc" id="L343" title="All 2 branches covered.">        return Math.min(va, vb) &lt; 4 * n ? -1 : (ab - a * b / n) / Math.sqrt(va * vb);</span>
+    }
+
+    private static int position(int i, int stride) {
+        // Fractional parts of multiples of the golden ratio, in unsigned fixed point.
+<span class="fc" id="L348">        return i * stride + (int) (Integer.toUnsignedLong(i * 0x9e3779b9) * stride &gt;&gt;&gt; 32);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

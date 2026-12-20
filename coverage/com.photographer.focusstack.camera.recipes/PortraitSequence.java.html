@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>PortraitSequence.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.recipes</a> &gt; <span class="el_source">PortraitSequence.java</span></div><h1>PortraitSequence.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.recipes;
+
+import com.photographer.focusstack.analysis.service.PortraitProcessor.Format;
+import com.photographer.focusstack.capture.CaptureRecipe;
+import com.photographer.focusstack.capture.ExposureSequence;
+import com.photographer.focusstack.capture.RecipeCaptureService;
+import com.photographer.focusstack.common.camera.*;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.BiConsumer;
+import java.util.stream.IntStream;
+
+/** Only the server creates a sequence. Indices always address the original calibration grid. */
+final class PortraitSequence {
+    record Grid(int positions, int focusStep, List&lt;Double&gt; offsets, long settleMillis) {
+<span class="fc" id="L21">        Grid {</span>
+<span class="pc bpc" id="L22" title="8 of 16 branches missed.">            if (positions &lt; 2 || positions &gt; 8 || focusStep == 0 || focusStep &lt; -3 || focusStep &gt; 3</span>
+                    || settleMillis &lt; 0 || settleMillis &gt; 2000 || offsets == null
+<span class="pc bpc" id="L24" title="2 of 6 branches missed.">                    || offsets.size() &lt; 2 || offsets.size() &gt; 4 || offsets.size() * positions &gt; 24</span>
+<span class="pc bpc" id="L25" title="2 of 8 branches missed.">                    || offsets.stream().anyMatch(v -&gt; v == null || !Double.isFinite(v) || Math.abs(v) &gt; 10)</span>
+<span class="fc bfc" id="L26" title="All 4 branches covered.">                    || offsets.stream().noneMatch(v -&gt; v == 0)) {</span>
+<span class="fc" id="L27">                throw new IllegalArgumentException(&quot;Use 2–8 positions, 2–4 EV offsets including zero and at most 24 tests&quot;);</span>
+            }
+<span class="fc" id="L29">            offsets = List.copyOf(offsets);</span>
+<span class="fc bfc" id="L30" title="All 2 branches covered.">            for (int i = 0; i &lt; offsets.size(); i++) {</span>
+<span class="fc bfc" id="L31" title="All 2 branches covered.">                for (int j = 0; j &lt; i; j++) {</span>
+<span class="fc bfc" id="L32" title="All 2 branches covered.">                    if (ExposureCompensationState.matches(offsets.get(i), offsets.get(j))) {</span>
+<span class="fc" id="L33">                        throw new IllegalArgumentException(&quot;Use distinct exposure offsets&quot;);</span>
+                    }
+                }
+            }
+<span class="fc" id="L37">        }</span>
+<span class="fc" id="L38">        int count() { return positions * offsets.size(); }</span>
+<span class="fc" id="L39">        int position(int index) { return index / offsets.size(); }</span>
+<span class="fc" id="L40">        double ev(int index) { return offsets.get(index % offsets.size()); }</span>
+    }
+
+<span class="fc" id="L43">    record Spec(Grid grid, String calibrationId, List&lt;Integer&gt; indices, long maxMillis,</span>
+                Double baseEv, String cameraKey, Boolean deferred, PortraitPreview preview,
+                Map&lt;String, Double&gt; expectedPeaks, Format format) {
+        static Spec calibration(Grid grid) {
+<span class="fc" id="L47">            return new Spec(grid, null, IntStream.range(0, grid.count()).boxed().toList(), 0, null, null, null, null, Map.of(), null);</span>
+        }
+<span class="fc bfc" id="L49" title="All 2 branches covered.">        boolean testing() { return calibrationId == null; }</span>
+
+        // The recipe view contains one row per shutter. Only the indexed grid specifies how
+        // many repeated drive commands precede each shutter. Never replay this view as a recipe.
+        CaptureRecipe recipe() {
+<span class="fc" id="L54">            var steps = new ArrayList&lt;CaptureRecipe.Step&gt;();</span>
+<span class="fc" id="L55">            int position = 0;</span>
+<span class="fc bfc" id="L56" title="All 2 branches covered.">            for (int i : indices) {</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">                steps.add(new CaptureRecipe.Step(grid.ev(i), grid.position(i) == position ? 0 : grid.focusStep(),</span>
+<span class="fc" id="L58">                        grid.settleMillis()));</span>
+<span class="fc" id="L59">                position = grid.position(i);</span>
+<span class="fc" id="L60">            }</span>
+<span class="fc bfc" id="L61" title="All 2 branches covered.">            return new CaptureRecipe(testing() ? &quot;Portrait calibration&quot; : &quot;Portrait final&quot;, steps, 1, 0, 0, true);</span>
+        }
+    }
+
+<span class="fc" id="L65">    record Timing(int gridIndex, int focusPosition, int driveCommands, long focusMillis, long exposureMillis, long captureMillis,</span>
+                  long triggerOffsetMillis, boolean deferred, PortraitPreview preview) {}
+
+    static final class Stopped extends RuntimeException {
+<span class="fc" id="L69">        Stopped(String reason) { super(reason); }</span>
+    }
+
+    private final Spec spec;
+    private final BooleanSupplier cancelled;
+    private final BiConsumer&lt;RecipeCaptureService.Frame, Timing&gt; sink;
+<span class="fc" id="L75">    private final List&lt;Timing&gt; timings = new ArrayList&lt;&gt;();</span>
+    private long started;
+    private int position, received;
+    private PortraitPreview preview;
+
+<span class="fc" id="L80">    PortraitSequence(Spec spec, BooleanSupplier cancelled, BiConsumer&lt;RecipeCaptureService.Frame, Timing&gt; sink) {</span>
+<span class="fc" id="L81">        this.spec = spec;</span>
+<span class="fc" id="L82">        this.cancelled = cancelled;</span>
+<span class="fc" id="L83">        this.sink = sink;</span>
+<span class="fc" id="L84">    }</span>
+
+    void execute(CameraBackend camera) {
+<span class="fc" id="L87">        check();</span>
+<span class="pc bpc" id="L88" title="2 of 4 branches missed.">        if (!camera.supports(Operation.FOCUS_CONTROL) || !camera.supports(Operation.CAPTURE)) {</span>
+<span class="nc" id="L89">            throw new UnsupportedOperationException(&quot;Focus and shutter control are required&quot;);</span>
+        }
+<span class="fc" id="L91">        var grid = spec.grid();</span>
+<span class="fc" id="L92">        var offsets = spec.indices().stream().map(grid::ev).toList();</span>
+<span class="pc bpc" id="L93" title="1 of 2 branches missed.">        var provider = camera instanceof DeferredCaptureProvider supported ? supported : null;</span>
+<span class="fc" id="L94">        try (var exposure = new ExposureSequence(camera, offsets)) {</span>
+<span class="pc bpc" id="L95" title="2 of 6 branches missed.">            if (!spec.testing() &amp;&amp; (spec.deferred() != (provider != null)</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">                    || !ExposureCompensationState.matches(spec.baseEv(), exposure.absoluteEv(0) - offsets.getFirst()))) {</span>
+<span class="fc" id="L97">                throw new Stopped(&quot;PORTRAIT_SETTINGS_CHANGED&quot;);</span>
+            }
+<span class="fc" id="L99">            preview = PortraitPreview.inspect(camera);</span>
+<span class="pc bpc" id="L100" title="1 of 4 branches missed.">            if (!spec.testing() &amp;&amp; !PortraitPreview.compatible(spec.preview(), preview)) {</span>
+<span class="nc" id="L101">                throw new Stopped(&quot;PORTRAIT_SCENE_CHANGED&quot;);</span>
+            }
+<span class="fc" id="L103">            check();</span>
+<span class="pc bpc" id="L104" title="1 of 4 branches missed.">            if (provider != null &amp;&amp; !spec.testing()) {</span>
+<span class="fc" id="L105">                try (var batch = provider.prepareDeferredCapture(offsets.size(), true)) {</span>
+                    try {
+<span class="fc bfc" id="L107" title="All 2 branches covered.">                        for (int i = 0; i &lt; offsets.size(); i++) capture(camera, exposure, i, batch);</span>
+<span class="fc" id="L108">                    } catch (CancellationException | Stopped stop) {</span>
+<span class="pc bpc" id="L109" title="1 of 2 branches missed.">                        if (!timings.isEmpty()) batch.transfer(result -&gt; publish(exposure, result));</span>
+<span class="fc" id="L110">                        throw stop;</span>
+<span class="fc" id="L111">                    }</span>
+<span class="fc" id="L112">                    batch.transfer(result -&gt; publish(exposure, result));</span>
+                }
+            } else {
+<span class="fc bfc" id="L115" title="All 2 branches covered.">                for (int i = 0; i &lt; offsets.size(); i++) {</span>
+<span class="fc" id="L116">                    check();</span>
+                    // Test transfers deliberately finish before advancing the lens.
+<span class="pc bpc" id="L118" title="1 of 2 branches missed.">                    try (var single = provider == null ? null : provider.prepareDeferredCapture(1, true)) {</span>
+<span class="fc" id="L119">                        capture(camera, exposure, i, single);</span>
+<span class="pc bpc" id="L120" title="1 of 2 branches missed.">                        if (single != null) single.transfer(result -&gt; publish(exposure, result));</span>
+<span class="pc bpc" id="L121" title="1 of 2 branches missed.">                        if (received != i + 1) throw new Stopped(&quot;PORTRAIT_INCOMPLETE&quot;);</span>
+                    }
+                }
+            }
+<span class="pc bpc" id="L125" title="1 of 2 branches missed.">            if (received != offsets.size()) throw new Stopped(&quot;PORTRAIT_INCOMPLETE&quot;);</span>
+        }
+<span class="fc" id="L127">    }</span>
+
+    private void capture(CameraBackend camera, ExposureSequence exposure, int i,
+                         DeferredCaptureProvider.DeferredSequence batch) {
+<span class="fc" id="L131">        var grid = spec.grid();</span>
+<span class="fc" id="L132">        int index = spec.indices().get(i);</span>
+<span class="fc" id="L133">        int previous = position;</span>
+<span class="fc" id="L134">        long focus = System.nanoTime();</span>
+        // Reproduce every tested lens movement, even when an intermediate shutter was eliminated.
+<span class="fc bfc" id="L136" title="All 2 branches covered.">        while (position &lt; grid.position(index)) {</span>
+<span class="fc" id="L137">            check();</span>
+<span class="pc bpc" id="L138" title="1 of 2 branches missed.">            camera.setFocus(new FocusCommand(grid.focusStep() &lt; 0 ? FocusCommand.Direction.NEAR</span>
+<span class="fc" id="L139">                    : FocusCommand.Direction.FAR, Math.abs(grid.focusStep())));</span>
+<span class="fc" id="L140">            position++;</span>
+<span class="fc bfc" id="L141" title="All 2 branches covered.">            if (position &lt; grid.position(index)) waitForLens(grid.settleMillis());</span>
+        }
+<span class="fc" id="L143">        long ev = System.nanoTime();</span>
+<span class="fc" id="L144">        check();</span>
+<span class="fc" id="L145">        exposure.apply(i);</span>
+<span class="fc" id="L146">        long applied = System.nanoTime();</span>
+<span class="fc" id="L147">        waitForLens(grid.settleMillis());</span>
+<span class="fc" id="L148">        check();</span>
+<span class="fc" id="L149">        long trigger = System.nanoTime();</span>
+<span class="fc bfc" id="L150" title="All 2 branches covered.">        if (i == 0) started = trigger;</span>
+<span class="fc" id="L151">        CaptureResult result = null;</span>
+<span class="pc bpc" id="L152" title="1 of 2 branches missed.">        if (batch == null) result = ProcessingCaptureProvider.capture(camera);</span>
+<span class="fc" id="L153">        else batch.trigger();</span>
+<span class="fc bfc" id="L154" title="All 2 branches covered.">        timings.add(new Timing(index, position, position - previous, previous == position ? 0 : millis(ev - focus), millis(applied - ev), millis(System.nanoTime() - trigger),</span>
+<span class="pc bpc" id="L155" title="1 of 4 branches missed.">                TimeUnit.NANOSECONDS.toMillis(trigger - started), batch != null, i == 0 ? preview : null));</span>
+<span class="pc bpc" id="L156" title="1 of 2 branches missed.">        if (batch == null) publish(exposure, result);</span>
+<span class="fc" id="L157">    }</span>
+
+    private void publish(ExposureSequence exposure, CaptureResult result) {
+<span class="pc bpc" id="L160" title="1 of 2 branches missed.">        if (received &gt;= timings.size()) throw new Stopped(&quot;PORTRAIT_INCOMPLETE&quot;);</span>
+<span class="fc" id="L161">        Timing timing = timings.get(received);</span>
+<span class="fc" id="L162">        sink.accept(new RecipeCaptureService.Frame(received, 0, received, spec.grid().ev(timing.gridIndex()),</span>
+<span class="fc" id="L163">                exposure.absoluteEv(received), result), timing);</span>
+<span class="fc" id="L164">        received++;</span>
+<span class="fc" id="L165">    }</span>
+
+    private void waitForLens(long remaining) {
+<span class="fc bfc" id="L168" title="All 2 branches covered.">        while (remaining &gt; 0) {</span>
+<span class="fc" id="L169">            check();</span>
+<span class="fc" id="L170">            long slice = Math.min(50, remaining);</span>
+<span class="fc" id="L171">            try { Thread.sleep(slice); }</span>
+<span class="nc" id="L172">            catch (InterruptedException stopped) {</span>
+<span class="nc" id="L173">                Thread.currentThread().interrupt();</span>
+<span class="nc" id="L174">                throw new CancellationException();</span>
+<span class="fc" id="L175">            }</span>
+<span class="fc" id="L176">            remaining -= slice;</span>
+<span class="fc" id="L177">        }</span>
+<span class="fc" id="L178">    }</span>
+
+    private void check() {
+<span class="pc bpc" id="L181" title="1 of 4 branches missed.">        if (cancelled.getAsBoolean() || Thread.currentThread().isInterrupted()) throw new CancellationException();</span>
+<span class="fc bfc" id="L182" title="All 4 branches covered.">        if (!spec.testing() &amp;&amp; !timings.isEmpty()</span>
+<span class="fc bfc" id="L183" title="All 2 branches covered.">                &amp;&amp; System.nanoTime() - started &gt;= TimeUnit.MILLISECONDS.toNanos(spec.maxMillis())) {</span>
+<span class="fc" id="L184">            throw new Stopped(&quot;PORTRAIT_WINDOW_EXCEEDED&quot;);</span>
+        }
+<span class="fc" id="L186">    }</span>
+
+<span class="fc" id="L188">    private static long millis(long nanos) { return Math.max(1, Math.ceilDiv(nanos, 1_000_000L)); }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
