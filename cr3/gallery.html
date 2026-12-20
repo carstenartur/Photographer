@@ -1,55 +1,178 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CR3 direkt vom Server · Photographer</title>
+<title>Canon CR3 · Photographer</title>
 <style>
-:root{color-scheme:dark;font:16px/1.5 system-ui;background:#101718;color:#f2f6f5}
-body{max-width:1120px;margin:4vh auto;padding:0 5vw}
-header,a,small{color:#92d9c5}
-header{letter-spacing:.15em;font-size:.8rem}
-h1{font-size:clamp(1.7rem,5vw,3rem);margin:.4em 0;letter-spacing:-.04em}
-h2{font-size:1.2rem;margin:.5rem 0 1rem}
-p{max-width:70ch;color:#c5d5d5}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:2rem;margin:2rem 0}
-article{min-width:0;border-top:1px solid #46615f;padding-top:1rem}
-table{width:100%;margin:1rem 0;border-collapse:collapse;font-size:.85rem;font-variant-numeric:tabular-nums}
-th,td{text-align:right;border-bottom:1px solid #304040;padding:.4em 0}
+:root{color-scheme:dark;--bg:#141716;--ink:#f7f6ef;--muted:#b3bab4;--line:#39413c;--accent:#d1ef97;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{max-width:1280px;padding:0 4vw;margin:auto}
+a{color:inherit;text-underline-offset:4px}
+button{color:inherit;background:none;border:1px solid var(--line);border-radius:6px;cursor:pointer;font:inherit;padding:.65rem .9rem}
+button:disabled{opacity:.55;cursor:wait}
+button:hover:enabled,button:focus-visible{border-color:var(--accent)}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{height:80px;border-bottom:1px solid var(--line)}
+header strong{display:flex;gap:.65rem;align-items:center;font-size:1.1rem;letter-spacing:-.03em}
+svg{color:var(--accent)}
+header a{color:var(--accent);font-size:.9rem;text-decoration:none}
+main{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(320px,1fr);gap:clamp(24px,4vw,60px);padding:36px 0}
+#frame{position:relative;aspect-ratio:3/2;background:#090a09;border-radius:6px;overflow:hidden}
+#frame button{position:absolute;right:12px;bottom:12px;background:#101411c9;border:1px solid #ffffff50;font-size:1.3rem;line-height:1;padding:.55rem .7rem}
+#frame.large{position:fixed;inset:0;z-index:2;aspect-ratio:auto;display:grid;place-content:center}
+.large cr3-image{width:min(100vw,150vh);margin:auto}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}
+nav button{display:block;min-width:0;text-align:left;border:none;padding:0;color:var(--muted);font-size:.85rem}
+nav img{display:block;width:100%;aspect-ratio:1.7;object-fit:cover;border-radius:4px;margin-bottom:8px;opacity:.63}
+nav button[aria-pressed=true],nav button:hover{color:var(--ink)}
+nav button[aria-pressed=true] img,nav button:hover img{opacity:1}
+nav button[aria-pressed=true] img{outline:2px solid var(--accent);outline-offset:3px}
+small,.metric{font:600 .75rem/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--accent)}
+h1{font:normal clamp(2.2rem,4vw,3.8rem)/1.06 Georgia,serif;letter-spacing:-.045em;margin:16px 0}
+p,details,footer{color:var(--muted);font-size:.92rem}
+#spec{color:var(--ink);margin:0}
+#switch{width:100%;background:var(--accent);color:#182111;font-weight:650;margin-top:5px}
+#status{display:block;margin:10px 0 18px;font-size:.85rem;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.87rem}
+td,th{padding:.6rem 0;text-align:right;border-bottom:1px solid var(--line)}
+th{font-size:.77rem;font-weight:500;color:var(--muted)}
 th:first-child,td:first-child{text-align:left}
-summary{cursor:pointer;color:#92d9c5}
-button{color:inherit;background:transparent;padding:.65rem;border:1px solid;border-radius:6px;cursor:pointer}
+details{margin-top:16px}
+summary{cursor:pointer;color:var(--ink);list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"+ ";color:var(--accent)}
+details[open] summary::before{content:"− "}
+#full{width:100%}
+footer{padding:18px 0 28px;border-top:1px solid var(--line);font-size:.82rem}
+footer div{display:flex;gap:1rem;flex-wrap:wrap}
+@media(max-width:820px){main{grid-template-columns:1fr;padding:20px 0}header{height:64px}nav button{font-size:.77rem}h1{margin:8px 0}header a{font-size:.8rem}header strong{font-size:1rem}}
+@media(max-width:380px){nav{gap:7px}nav button{font-size:.67rem}header strong{gap:4px}header{gap:4px}}
 </style>
-<header>PHOTOGRAPHER / CR3</header>
-<h1>RAW direkt vom Webserver</h1>
-<p>Diese beiden Innenaufnahmen zeigen, was bei wenig Licht in den Schatten steckt.
-Zuerst siehst du das eingebettete Kamera-JPEG. Mit „RAW-Vorschau“ lädst du die restlichen Sensordaten und entwickelst das Bild lokal. Ein weiterer Klick zeigt wieder das JPEG.</p>
+<header>
+  <strong><svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="13" cy="13" r="11"/><path d="M4 7h12l6 12H10zM3 19l7-12m6 12 7-12M10 19l-7-12m13 0 7 12"/></svg>Photographer</strong>
+  <a id="local" href="./demo.html"></a>
+</header>
 <main>
-<article><small>01 &nbsp; / &nbsp; 22,9 MB</small><h2>Canon PowerShot G5 X Mark II</h2>
-<cr3-image loading="lazy" controls src="./sample.cr3" alt="Wandecke in schwachem Licht"></cr3-image></article>
-<article><small>02 &nbsp; / &nbsp; 40,3 MB</small><h2>Canon EOS R</h2>
-<cr3-image loading="lazy" controls src="./eosr-iso-low.cr3" alt="Dunkles Zimmer mit Licht am Vorhang"></cr3-image></article>
+<section>
+  <div id="frame"><div id="photo"></div><button id="zoom">⤢</button></div>
+  <nav></nav>
+</section>
+<section>
+  <div class="row"><small id="number"></small><span class="metric" id="mode"></span></div>
+  <h1></h1>
+  <p id="spec"></p>
+  <p id="tip"></p>
+  <button id="switch" disabled></button>
+  <output id="status" aria-live="polite"></output>
+  <table><thead><tr><th id="stage"></th><th id="time"></th><th id="total"></th></tr></thead><tbody></tbody></table>
+  <details><summary id="more"></summary><p id="warning"></p><button id="full" disabled></button></details>
+  <p class="row"><a id="download" download></a><a id="source"></a></p>
+</section>
 </main>
-<p>Die Messung zählt CR3-Nutzdaten ohne HTTP-Header und Programmdateien. Zeiten bis zum JPEG gelten ab Sichtbarkeit, RAW ab Klick. Der Browser-Cache kann die Werte beeinflussen.</p>
-<p><a href="./demo.html">Eigene Datei öffnen</a> · <a href="https://github.com/carstenartur/Photographer/pull/545">Quellcode und Messverfahren</a></p>
+<footer><span id="credit"></span><div><a href="https://www.npmjs.com/package/@carstenhammer/cr3-decoder">npm</a>
+<a href="https://github.com/carstenartur/Photographer/pull/545">GitHub</a>
+<a id="bench" href="./benchmark.html"></a><a id="lang"></a></div></footer>
 <script type="module">
-for (const image of document.querySelectorAll('cr3-image')) {
-  const panel = document.createElement('div');
-  panel.innerHTML = `<table><thead><tr><th>Stufe</th><th>Zeit</th><th>CR3 gesamt</th></tr></thead><tbody></tbody></table>
-  <details><summary>Volle Auflösung</summary><p>RGB16 in voller Auflösung benötigt mehrere hundert MB Speicher. Auf Mobilgeräten kann der Tab geschlossen werden.</p>
-  <button disabled>RGB16 entwickeln</button></details>`;
-  image.after(panel);
-  const button = panel.querySelector('button');
-  button.onclick = () => image.develop(true).catch(() => {});
-  const rows = new Map();
-  image.addEventListener('cr3stage', ({detail:{stage,ms,bytes}}) => {
-    if (stage !== 'thumbnail') button.disabled = false;
-    if (rows.has(stage)) return;
-    const row = panel.querySelector('tbody').insertRow();
-    rows.set(stage,row);
-    const label = {thumbnail:'Miniatur',preview:'Kamera-JPEG',raw:'RAW-Vorschau',full:'RGB16'}[stage];
-    for (const value of [label, ms+' ms', bytes.toLocaleString('de-DE')+' B']) row.insertCell().textContent = value;
-  });
+const $ = selector => document.querySelector(selector);
+const locale = new URLSearchParams(location.search).get('lang') || navigator.language;
+const de = locale.startsWith('de');
+document.documentElement.lang = de ? 'de' : 'en';
+const t = (en, german) => de ? german : en;
+const sources = {'3506': 'https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3', '5634': 'https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3', '7897': 'https://raw.pixls.us/getfile.php/7897/nice/Canon%20-%20EOS%20R100%20-%20CRAW%20(3:2).CR3', '4654': 'https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3'};
+const shots = [
+  [5634,'EOS R7',150,100,t('Close-up','Nahaufnahme'),t('Wild mallow','Wilde Malve'),
+    t('Compare the fine veins in the petals and the softness of the green background.','Vergleiche die feinen Adern der Blütenblätter und das weiche Grün im Hintergrund.')],
+  [3506,'PowerShot G5 X Mark II',28,125,t('Landscape','Landschaft'),t('Across the lake','Am See'),
+    t('Look for detail in the distant shore and the autumn foliage. This frame uses a calibrated lens profile.','Achte auf die Details am anderen Ufer und im Herbstlaub. Für diese Aufnahme ist ein Objektivprofil hinterlegt.')],
+  [4654,'EOS-1D X Mark III',35,100,t('Portrait','Porträt'),t('Quiet morning','Morgenruhe'),
+    t('Compare the shadows in the dark fur with the saturated colours of the quilt.','Vergleiche die Schatten im dunklen Fell mit den kräftigen Farben der Decke.')],
+  [7897,'EOS R100',18,640,t('Backlight','Gegenlicht'),t('Window light','Fensterlicht'),
+    t('Watch the bright window and the detail in the shaded red petals.','Achte auf das helle Fenster und die Zeichnung in den roten Blüten im Schatten.')]
+];
+const labels = {thumbnail:t('Thumbnail','Miniatur'),preview:t('Camera JPEG','Kamera-JPEG'),raw:t('RAW preview','RAW-Vorschau'),full:'RGB16'};
+const texts = {
+  local:t('Open your own CR3','Eigene CR3 öffnen'),stage:t('Stage','Stufe'),time:t('Time','Zeit'),
+  total:t('CR3 received','CR3 gesamt'),more:t('Full resolution','Volle Auflösung'),
+  warning:t('Full RGB16 development can use several hundred MiB. On phones the browser may close this tab.','RGB16 benötigt mehrere hundert MiB. Auf Mobilgeräten kann der Browser den Tab schließen.'),
+  full:t('Develop RGB16','RGB16 entwickeln'),source:'raw.pixls.us',
+  credit:t('CC0 photographs from raw.pixls.us · Local RAW processing','CC0-Aufnahmen von raw.pixls.us · Lokale RAW-Entwicklung'),
+  bench:t('Benchmarks','Messbilder'), lang:t('Deutsch','English')
+};
+for (const [id,label] of Object.entries(texts)) $('#'+id).textContent = label;
+$('nav').ariaLabel=t('Photographs','Aufnahmen');
+$('#zoom').ariaLabel=t('Toggle large view','Großansicht umschalten');
+const toggle = $('#switch'), full = $('#full'), status = $('#status');
+const number = n => n.toLocaleString(de ? 'de-DE' : 'en-US',{maximumFractionDigits:2});
+const size = n => number(n/1e6)+' MB';
+let image, ready = false;
+function busy(working) {
+  toggle.disabled = full.disabled = working;
+  if (working) status.textContent = t('Processing locally…','Wird lokal verarbeitet …');
 }
-await import('./viewer.js');
+function select(i) {
+  const [id,model,mm,iso,genre,title,tip] = shots[i];
+  if (ready && image.getAttribute('src') === './photos/'+id+'.cr3') return;
+  for (const [j,button] of [...$('nav').children].entries()) button.setAttribute('aria-pressed',j===i);
+  history.replaceState(null,'','#'+id);
+  $('#lang').href='?lang='+t('de','en')+'#'+id;
+  $('#number').textContent='CR3   /   0'+(i+1)+'   —   04';
+  $('#mode').textContent='';
+  document.title=title+' · Canon '+model+' · Photographer';
+  $('h1').textContent=title;
+  $('#spec').textContent='Canon '+model+' · '+mm+' mm · ISO '+iso;
+  $('#tip').textContent=tip;
+  $('tbody').replaceChildren();
+  $('details').open=false;
+  const src='./photos/'+id+'.cr3';
+  $('#download').href=src;
+  $('#download').textContent=t('Original CR3','Originaldatei');
+  $('#source').href=sources[id];
+  toggle.textContent=t('Develop RAW preview','RAW-Vorschau entwickeln');
+  busy(true);
+  ready=false;
+  status.textContent=t('Loading embedded JPEG…','Lade eingebettetes JPEG …');
+  const current = image = document.createElement('cr3-image');
+  current.setAttribute('alt',genre+' · '+title);
+  current.setAttribute('src',src);
+  const seen = new Set();
+  current.addEventListener('cr3error',({detail})=>{
+    if (image!==current) return;
+    status.textContent=detail.message;
+    busy(!ready);
+  });
+  current.addEventListener('cr3stage',({detail:{stage,bytes,ms,size:total}})=>{
+    if (image!==current) return;
+    $('#mode').textContent=labels[stage];
+    if (!seen.has(stage)) {
+      seen.add(stage);
+      const row=$('tbody').insertRow();
+      for (const value of [labels[stage],number(ms)+' ms',number(bytes)+' B']) row.insertCell().textContent=value;
+    }
+    if (stage==='thumbnail') return;
+    ready=true;
+    const jpeg = stage==='preview';
+    toggle.textContent=jpeg ? t('Develop RAW preview','RAW-Vorschau entwickeln') : t('Show camera JPEG','Kamera-JPEG anzeigen');
+    $('#download').textContent=t('Original CR3','Originaldatei')+' · '+size(total);
+    status.textContent=bytes<total ? t('RAW needs another ','RAW lädt weitere ')+size(total-bytes)+'.'
+      : t('Complete file in memory.','Vollständige Datei im Speicher.');
+    busy(false);
+  });
+  $('#photo').replaceChildren(current);
+}
+for (const [i,[id,,,,genre]] of shots.entries()) {
+  const button=document.createElement('button');
+  const thumb=new Image();
+  thumb.src='./photos/'+id+'.jpg';
+  thumb.alt='';
+  button.append(thumb,genre);
+  button.onclick=()=>select(i);
+  $('nav').append(button);
+}
+toggle.onclick=()=>image.develop().catch(()=>{});
+full.onclick=()=>image.develop(true).catch(()=>{});
+$('#zoom').onclick=()=>$('#frame').classList.toggle('large');
+document.addEventListener('keydown',event=>{if(event.key==='Escape') $('#frame').classList.remove('large')});
+select(Math.max(0,shots.findIndex(([id])=>'#'+id===location.hash)));
+try { await import('./viewer.js'); } catch (e) { status.textContent=e.message; }
 </script>
 </html>
