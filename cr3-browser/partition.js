@@ -10,7 +10,12 @@ async function executeTask({input, memory, part, parts, module, task, args}) {
     return;
   }
   const kernel = new WebAssembly.Instance(module, {env:{memory}}).exports;
-  kernel[task](...args);
+  switch (task) {
+    case 'render': return kernel.render(...args);
+    case 'correct': return kernel.correct(...args);
+    case 'tone': return kernel.tone(...args);
+    default: throw Error('Unknown CR3 worker task');
+  }
 }
 
 async function receive(data) {
