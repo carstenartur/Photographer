@@ -41,6 +41,12 @@
             <goals><goal>install-node-and-npm</goal></goals>
           </execution>
           <execution>
+            <id>browser-kernel-tools</id>
+            <phase>generate-sources</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>ci --prefix kernel --ignore-scripts --no-audit --no-fund</arguments></configuration>
+          </execution>
+          <execution>
             <id>browser-generate-sources</id>
             <phase>generate-sources</phase>
             <goals><goal>npm</goal></goals>

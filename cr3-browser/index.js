@@ -6,6 +6,15 @@ async function run(operation, input, options, consume, signal) {
   if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
   const size = blob ? input.size : input.byteLength;
   if (size < 16 || size > 128 * 1024 * 1024) throw RangeError('Invalid RAW size');
+  if ((operation === 'rgb' || operation === 'raw') && options?.workers !== undefined) {
+    const count = options.workers;
+    if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
+    if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
+      const {parallel} = await import('./parallel.js');
+      const result = await parallel(operation, blob ? await input.arrayBuffer() : input, {...options, workers:count});
+      if (result) return result;
+    }
+  }
   if (typeof Worker === 'undefined') {
     return (await import('./engine.js')).execute(operation, blob ? await input.arrayBuffer() : input, options, consume);
   }
@@ -40,7 +49,7 @@ async function run(operation, input, options, consume, signal) {
 }
 
 export const decodeCR3 = (file, options) => run('rgb', file, options);
-export const decodeRaw = file => run('raw', file);
+export const decodeRaw = (file, options) => run('raw', file, options);
 export const readMetadata = file => run('metadata', file);
 export const extractPreview = file => run('preview', file);
 export const decodePreview = (file, options) => run('quick', file, options);

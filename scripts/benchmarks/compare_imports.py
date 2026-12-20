@@ -1,4 +1,4 @@
-"""Fresh-file Java vs LibRaw probes. Run on Linux from the repository root."""
+"""Fresh-file Java, npm and LibRaw probes. Run on Linux from the repository root."""
 import argparse
 import json
 import os
@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--warmup', type=int, default=4)
     parser.add_argument('--iterations', type=int, default=5)
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--npm', action='store_true', help='Compare staged npm single and parallel imports')
     parser.add_argument('--isolated', action='store_true',
                         help='Use Serial GC and request collection before each timed Java read')
     parser.add_argument('--output', type=Path, default=Path('target/imports.jsonl'))
@@ -37,6 +38,12 @@ def main():
     java = ['java', *heap, '-XX:ActiveProcessorCount=' + str(workers), '-cp']
     engines = {'base': java + [args.base, PROBE], 'head': java + [args.head, PROBE],
                'native': [args.native]}
+    if args.npm:
+        if args.isolated:
+            parser.error('Isolated Java GC is a separate control')
+        parallel = 4 if workers >= 4 else 2 if workers >= 2 else 1
+        for count in sorted({1, parallel}):
+            engines[f'npm{count}'] = ['node', 'cr3-browser/bench/import.mjs', '--workers', str(count)]
     args.output.parent.mkdir(exist_ok=True, parents=True)
     subprocess.run([args.native, '--version'], check=True)
     print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations} isolated={args.isolated}')
@@ -47,9 +54,10 @@ def main():
                            '--iterations', str(args.iterations), '--checksum']
                 results = {engine: [] for engine in engines}
                 fingerprints = set()
+                npm_rgb = set()
                 for r in range(args.rounds):
                     order = list(engines)
-                    for engine in order[r % 3:] + order[:r % 3]:
+                    for engine in order[r % len(order):] + order[:r % len(order)]:
                         native = engine == 'native'
                         flags = ['--mode', mode]
                         if args.isolated and not native:
@@ -61,10 +69,15 @@ def main():
                             raise ValueError(f'Unexpected record count for {engine}')
                         for row in rows:
                             print(json.dumps(dict(row, arm=engine, round=r)), file=stream, flush=True)
-                            if mode == 'sensor' or not native:
-                                fingerprints.add(tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64')))
+                            signature = tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64'))
+                            if mode == 'sensor' or engine in ('base', 'head'):
+                                fingerprints.add(signature)
+                            elif engine.startswith('npm'):
+                                npm_rgb.add(signature)
                         results[engine].append([median(row[k] for row in rows)
                                                 for k in ('total_ms', 'cpu_ms', 'maxrss_kb')])
+                if len(npm_rgb) > 1:
+                    raise ValueError(f'npm RGB changed: {name} {npm_rgb}')
                 if len(fingerprints) != 1:
                     raise ValueError(f'Output changed: {name} {mode} {fingerprints}')
                 summary = {k: list(map(median, zip(*v))) for k, v in results.items()}

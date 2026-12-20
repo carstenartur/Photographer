@@ -36,7 +36,7 @@ async function show(file, canvas) {
 | Function | Output |
 | --- | --- |
 | `readMetadata(buffer)` | Camera model, ISO, orientation, dimensions, Bayer phase, sensor depth, frame count and calibration |
-| `decodeRaw(buffer)` | First full sensor frame as an unsigned 16-bit array in row order, including masked borders |
+| `decodeRaw(buffer, options?)` | First full sensor frame as an unsigned 16-bit array in row order, including masked borders |
 | `decodeCR3(file, options?)` | Full active area RGB16, interleaved R, G, B, plus original metadata |
 | `decodePreview(file, options?)` | Reduced RGB16 from one complete Bayer cell per sampling step, longest edge at most maxEdge (default 1600) |
 | `developRaw(raw, options?)` | Synchronous RGB16 development for repeated adjustments |
@@ -44,13 +44,43 @@ async function show(file, canvas) {
 | `extractPreview(buffer)` | Embedded JPEG bytes, independent of RAW development |
 
 File operations accept File, Blob or ArrayBuffer. Prefer a File to read bytes inside the worker. They return promises and preserve the input ArrayBuffer.
-Browser module workers are released on completion. Strip decoding uses two sequential workers.
-Node 24 runs decoding on the calling thread. ImageData needs a browser.
+By default browser module workers are released on completion. Strip decoding uses two sequential workers.
+Node 24 defaults to the calling thread. ImageData needs a browser.
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
 and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
 peak memory. The alpha caps input at 128 MiB and sensor output at 55 MP
 with at most 16384 pixels per side. These limits do not guarantee that a
 particular device has enough memory.
+
+## Parallel CR3 imports
+
+For a sequence of full-size CR3 imports on a desktop, try
+`await decodeCR3(file, {workers: 4})` or `await decodeRaw(file, {workers: 2})`.
+The default is 1. Two workers split alternating rows, four split the Bayer
+phases of every tile. RGB development uses Wasm SIMD for pixel pairs,
+a rolling lens cache per channel and separate tone mapping by row range.
+The result owns a transferable ArrayBuffer. The input stays usable.
+
+Browsers need cross-origin isolation for shared memory, for example
+`Cross-Origin-Opener-Policy: same-origin` and
+`Cross-Origin-Embedder-Policy: require-corp` with same-origin assets.
+Without shared memory, or without SIMD for RGB, the normal path runs.
+Node 24 uses worker threads. Keep parallel.js, partition.js and dist/render.wasm
+alongside the other package assets. Parallel calls share a queue, workers and
+scratch memory until five seconds of inactivity. Each worker loads its own
+TeaVM runtime. Startup and peak memory can outweigh throughput gains.
+Use strips for memory-constrained devices. Previews, strips and DNG keep
+their existing execution paths.
+
+Maven installs the locked AssemblyScript compiler under kernel/ at build
+time and compiles kernel/render.ts alongside the TeaVM decoder. No compiler
+is shipped. Run `python3 test/parallel.py` after packaging with Playwright
+and Chromium available to compare full RGB16 in an isolated browser.
+The CR3 full import comparison workflow calls compare_imports.py with
+`--npm` to time fresh reads from the staged package, Java and LibRaw.
+It checks all sensor hashes and compares npm RGB16 across worker counts.
+Different RGB processing and crop choices limit cross-library comparisons.
+Peak RSS is the high-water mark of the process including warmup.
 
 ## Full resolution with bounded RGB storage
 

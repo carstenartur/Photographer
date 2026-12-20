@@ -5,6 +5,10 @@ on:
       - '.github/workflows/cr3-import-comparison.yml'
       - 'scripts/benchmarks/compare_imports.py'
       - 'scripts/benchmarks/libraw_bench.c'
+      - 'cr3-browser/bench/import.mjs'
+      - 'cr3-browser/kernel/**'
+      - 'cr3-browser/parallel.js'
+      - 'cr3-browser/partition.js'
   workflow_dispatch:
     inputs:
       baseline:
@@ -13,10 +17,13 @@ on:
         required: true
 permissions:
   contents: read
+concurrency:
+  group: cr3-comparison-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 65
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -43,13 +50,15 @@ jobs:
             git -C "$src" rev-parse HEAD
             (cd "$src" && mvn -B -ntp -Pbenchmarks -pl canon-cr3-benchmark -am -DskipTests package)
           done
-      - name: Compare original, candidate and LibRaw on this runner
+          mvn -B -ntp -f cr3-browser/pom.xml package
+      - name: Compare both JVM builds, npm and LibRaw on this runner
         run: |
           mkdir -p target
           set -o pipefail
           jar=canon-cr3-benchmark/target/benchmarks.jar
           compare=(python3 scripts/benchmarks/compare_imports.py "control/$jar" "$jar" "$RUNNER_TEMP/libraw-bench")
-          "${compare[@]}" | tee target/comparison.txt
+          export PATH="$PWD/cr3-browser/target/node:$PATH"
+          "${compare[@]}" --npm --rounds 2 --warmup 2 --iterations 3 | tee target/comparison.txt
           "${compare[@]}" --isolated --output target/isolated.jsonl | tee -a target/comparison.txt
           echo '### Median per import, with full checksums outside the timer' >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' target/comparison.txt >> "$GITHUB_STEP_SUMMARY"

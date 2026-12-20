@@ -1,0 +1,29 @@
+import {execute} from './engine.js';
+
+const port = typeof self === 'undefined' ? (await import('node:worker_threads')).parentPort : self;
+
+async function executeTask({input, memory, part, parts, module, task, args}) {
+  if (task === 'metadata') return execute('metadata', input);
+  if (task === 'decode') {
+    const output = new Int16Array(memory.buffer, args[0], args[1]);
+    await execute('partition', input, {part, parts, output});
+    return;
+  }
+  const kernel = new WebAssembly.Instance(module, {env:{memory}}).exports;
+  switch (task) {
+    case 'render': return kernel.render(...args);
+    case 'correct': return kernel.correct(...args);
+    case 'tone': return kernel.tone(...args);
+    default: throw Error('Unknown CR3 worker task');
+  }
+}
+
+async function receive(data) {
+  try {
+    port.postMessage({value:await executeTask(data)});
+  } catch (e) {
+    port.postMessage({error:String(e)});
+  }
+}
+if (port.on) port.on('message', receive);
+else port.onmessage = event => receive(event.data);

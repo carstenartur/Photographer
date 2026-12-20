@@ -22,12 +22,14 @@ export async function execute(operation, input, options, consume) {
     const jpeg = api.preview(file);
     if (api.error()) throw Error(api.error());
     if (jpeg[0] !== -1 || jpeg[1] !== -40) throw Error('Invalid embedded JPEG');
-    return new Uint8Array(jpeg);
+    return new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.length);
   }
   const edge = operation === 'quick' ? (options?.maxEdge ?? 1600) : 0;
   if (operation === 'quick' && (!Number.isInteger(edge) || edge < 1 || edge > 8192))
     throw RangeError('maxEdge must be between 1 and 8192');
-  const pixels = api.sensor(file, operation === 'metadata', edge);
+  const partition = operation === 'partition' ? options : null;
+  const pixels = api.sensor(file, operation === 'metadata', edge,
+    partition?.part ?? 0, partition?.parts ?? 1, partition?.output ?? null);
   if (api.error()) throw Error(api.error());
   const [header, grid] = api.metadata().split(';');
   const fields = header.split(',');
@@ -45,5 +47,5 @@ export async function execute(operation, input, options, consume) {
     const [cols, rows] = grid.split(',').map(Number);
     return developCells(raw, cols, rows, options);
   }
-  return operation === 'raw' ? raw : developRaw(raw, options);
+  return operation === 'raw' || operation === 'partition' ? raw : developRaw(raw, options);
 }
