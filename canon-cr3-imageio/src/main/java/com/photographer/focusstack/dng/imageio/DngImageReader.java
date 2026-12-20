@@ -17,12 +17,13 @@ import javax.imageio.plugins.tiff.TIFFDirectory;
 import javax.imageio.plugins.tiff.TIFFImageReadParam;
 import javax.imageio.stream.ImageInputStream;
 
-/** Reads the native sensor mosaic of a classic, uncompressed, 16-bit Bayer DNG in IFD0. */
+/** Reads unsigned Bayer and chunky LinearRaw samples from classic DNG directories. */
 public final class DngImageReader extends ImageReader {
     private static final ImageTypeSpecifier SENSOR_TYPE =
             ImageTypeSpecifier.createFromBufferedImageType(BufferedImage.TYPE_USHORT_GRAY);
 
     private ImageReader tiff;
+    private DngLayout layout;
     private DngImageMetadata metadata;
 
     DngImageReader(DngImageReaderSpi provider) {
@@ -41,6 +42,7 @@ public final class DngImageReader extends ImageReader {
             tiff = null;
         }
         metadata = null;
+        layout = null;
     }
 
     @Override
@@ -61,8 +63,11 @@ public final class DngImageReader extends ImageReader {
         }
 
         ImageInputStream stream = (ImageInputStream) input;
-        if (!getOriginatingProvider().canDecodeInput(stream)) {
-            throw new IIOException("Expected an uncompressed unsigned 16-bit Bayer DNG in the first TIFF directory");
+        if (!DngImageReaderSpi.legacy(stream)) {
+            layout = DngLayout.find(stream);
+            if (layout == null) throw new IIOException("No supported DNG sensor directory");
+            metadata = new DngImageMetadata(layout.directory());
+            return metadata;
         }
         var provider = DngImageReaderSpi.platformTiffProvider();
         if (provider == null) {
@@ -113,7 +118,7 @@ public final class DngImageReader extends ImageReader {
     @Override
     public Iterator<ImageTypeSpecifier> getImageTypes(int imageIndex) throws IOException {
         metadata(imageIndex);
-        return List.of(SENSOR_TYPE).iterator();
+        return List.of(layout == null ? SENSOR_TYPE : layout.type).iterator();
     }
 
     @Override
@@ -138,19 +143,21 @@ public final class DngImageReader extends ImageReader {
         ImageReadParam samples = new ImageReadParam();
         Point origin = new Point();
         if (param != null) {
-            checkReadParamBandSettings(param, 1, 1);
+            if (layout == null) checkReadParamBandSettings(param, 1, 1);
+            samples.setSourceBands(param.getSourceBands());
             samples.setSourceRegion(param.getSourceRegion());
             samples.setSourceSubsampling(param.getSourceXSubsampling(), param.getSourceYSubsampling(),
                     param.getSubsamplingXOffset(), param.getSubsamplingYOffset());
             origin = param.getDestinationOffset();
         }
-        Raster raster = tiff.read(0, samples).getRaster();
+        Raster raster = layout == null ? tiff.read(0, samples).getRaster() : readExtended(samples).getRaster();
         return origin.x == 0 && origin.y == 0 ? raster : raster.createTranslatedChild(origin.x, origin.y);
     }
 
     @Override
     public BufferedImage read(int imageIndex, ImageReadParam param) throws IOException {
         var dng = metadata(imageIndex);
+        if (layout != null) return readExtended(param);
         if (param != null) {
             BufferedImage target = param.getDestination();
             int bands = target == null ? 1 : target.getSampleModel().getNumBands();
@@ -179,6 +186,21 @@ public final class DngImageReader extends ImageReader {
             }
         }
         return DngImageMetadata.attach(image, dng);
+    }
+
+    private BufferedImage readExtended(ImageReadParam param) throws IOException {
+        var image = getDestination(param, getImageTypes(0), layout.width, layout.height);
+        if (image.getRaster().getTransferType() != DataBuffer.TYPE_USHORT) {
+            throw new IIOException("DNG samples require unsigned 16-bit storage");
+        }
+        checkReadParamBandSettings(param, layout.bands, image.getRaster().getNumBands());
+        Rectangle src = new Rectangle(), dst = new Rectangle();
+        computeRegions(param, layout.width, layout.height, image, src, dst);
+        layout.read((ImageInputStream) input, image, src, dst, param);
+        if (dst.equals(new Rectangle(layout.width, layout.height)) && (param == null
+                || (param.getDestination() == null && param.getSourceBands() == null
+                && param.getDestinationBands() == null))) return DngImageMetadata.attach(image, metadata);
+        return image;
     }
 
     private BufferedImage readIntoDestination(ImageReadParam param, DngImageMetadata dng, BufferedImage target, int band)
