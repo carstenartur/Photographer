@@ -4,13 +4,13 @@ Develop a local Canon RAW file in a module worker. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
-Install the alpha with `npm install ./carstenartur-cr3-decoder-0.1.0-alpha.2.tgz`.
+Download the [alpha tarball](https://carstenartur.github.io/Photographer/cr3/carstenhammer-cr3-decoder-0.1.0-alpha.3.tgz) and install it with `npm install ./carstenhammer-cr3-decoder-0.1.0-alpha.3.tgz`.
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
 types for the ES modules. A bundler must preserve the worker and Wasm assets.
 
 ```js
-import { decodePreview, renderPreview } from '@carstenartur/cr3-decoder';
+import { decodePreview, renderPreview } from '@carstenhammer/cr3-decoder';
 
 async function show(file, canvas) {
   const rgb = await decodePreview(file, { maxEdge: 1600, exposure: 0 });
