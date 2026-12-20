@@ -18,6 +18,29 @@ public enum RawLook {
         return new double[][]{{1.77, -.97, .20}, {-.24, 1.53, -.29}, {-.04, -.53, 1.57}};
     }
 
+    /** A pointwise transform for completed planar sRGB16 rows. */
+    @FunctionalInterface
+    public interface Rows {
+        /** Transform the half-open pixel range without retaining the arrays. */
+        void apply(short[][] bands, int start, int end);
+    }
+
+    /** Resolve the display transform once before decoding a strip or frame. */
+    public Rows rows(String model, int style) {
+        if (this == LINEAR) return null;
+        if (this != NATURAL && !fitted(model, style)) {
+            return CameraToneCurve.supports(model, style)
+                    ? (bands, first, end) -> CameraToneCurve.transform16(bands[0], bands[1], bands[2], first, end)
+                    : null;
+        }
+        int[] lut = this == NATURAL ? Tables.NATURAL : Tables.CAMERA;
+        return (bands, first, end) -> {
+            for (short[] band : bands) {
+                for (int i = first; i < end; i++) band[i] = (short) lut[band[i] & 0xffff];
+            }
+        };
+    }
+
     public void apply(BufferedImage image, String model, int style, int workers) {
         if (this == LINEAR) return;
         if (this != NATURAL && !fitted(model, style)) {

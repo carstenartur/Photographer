@@ -100,7 +100,7 @@ final class CrxWaveletDetail implements CrxWaveletTile.RowReader {
                 remaining -= size;
             } else {
                 bits.commitBufferedWord(remaining);
-                if (size > remaining && bits.refillDetailWord()) {
+                if (size > remaining && bits.refillRiceWord()) {
                     word = bits.bufferedWord();
                     remaining = bits.bufferedCount();
                     continue;

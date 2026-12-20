@@ -2,6 +2,24 @@
 // directory before dispatch. State is private to the worker's Wasm instance.
 let base: i32, pos: i32, limit: i32, k: i32, runIndex: i32;
 
+// The coordinator fills the immutable table once in the reserved page.
+const PREFIX: i32 = 32768;
+export function initializeRice(): void {
+  for (let width=0; width<8; ++width) {
+    for (let byte=1; byte<256; ++byte) {
+      let zeros = clz(byte)-24, size = zeros+1+width;
+      if (size > 8) continue;
+      let symbol = (zeros-1 << width) + (byte >>> (8-size));
+      store<u16>(PREFIX+2*((width<<8)+byte), <u16>((symbol<<4)|size));
+    }
+  }
+}
+
+@inline
+export function ricePrefix(width: i32, word: u64): i32 {
+  return width < 8 ? <i32>load<u16>(PREFIX+2*((width<<8)+<i32>(word>>>56))) : 0;
+}
+
 @inline
 function peek(): u64 {
   let index = pos >>> 3;
@@ -27,6 +45,11 @@ function take(n: i32): i32 {
 @inline
 function residual(): i32 {
   let word = peek();
+  let entry = ricePrefix(k,word);
+  if (entry != 0 && pos+8 <= limit*8) {
+    pos += entry&15;
+    return entry>>>4;
+  }
   let zeros = <i32>clz(word);
   if (zeros >= 41) {
     if (zeros != 41) unreachable();

@@ -66,7 +66,9 @@ async function processFrame(operation, file, options, module) {
   for (const worker of pool) worker.ref?.();
   const fileStart = 65536; // reserve the module's static page
   const pages = bytes => Math.ceil(bytes/65536);
+  const fresh = !scratch;
   const memory = scratch ??= new WebAssembly.Memory({shared:true,initial:1,maximum:16384});
+  if (fresh) new WebAssembly.Instance(module,{env:{memory}}).exports.initializeRice();
   function ensure(bytes) {
     const extra = pages(bytes)-memory.buffer.byteLength/65536;
     if (extra > 0) memory.grow(extra);
@@ -97,9 +99,11 @@ async function processFrame(operation, file, options, module) {
   const {corrected,toned,shading} = settings(w,h,meta,options);
   const optics = corrected && geometry(w,h,meta.profile,shading);
   const table = toned && (lookTable(meta,options) ?? peakCurve());
-  // Reuse the Bayer space for channel caches after the row barrier.
+  // After entropy decoding the compressed bytes are dead. Keep the
+  // Bayer plane live until the last pair of strips has been rendered.
   const cacheBytes = corrected ? 4*optics.capacity : 0;
-  let cursor = Math.max(src+2*size,fileStart+Math.min(parts,3)*cacheBytes);
+  const cache = fileStart+3*cacheBytes <= src ? fileStart : src+2*size;
+  let cursor = Math.max(src+2*size,cache+3*cacheBytes);
   const tables = [];
   function reserve(array) {
     cursor = Math.ceil(cursor/8)*8;
@@ -111,22 +115,50 @@ async function processFrame(operation, file, options, module) {
   const maps = corrected && [optics.offsets,optics.x2,optics.y2,optics.gain,optics.scale].map(reserve);
   const lut = toned && reserve(table);
   const dst = cursor;
-  ensure(dst+6*w*h);
+  const block = 192, half = Math.ceil(h/2);
+  const future = corrected ? Math.min(half,optics.future) : 0;
+  const span = Math.min(half,block+future);
+  ensure(dst+12*w*span);
   for (const [offset,array] of tables) new array.constructor(memory.buffer,offset,array.length).set(array);
-  const row = i => Math.floor(h*i/parts);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
-  await each(i => ({task:'render',module,memory,args:[
-    src+2*(left+top*meta.width),2*meta.width,dst,w,h,phase,black,matrix,row(i),row(i+1)]}));
-  if (corrected) {
-    const chroma = [meta.profile[3],1,meta.profile[4]];
-    await Promise.all(chroma.slice(0,parts).map(async (_,band) => {
-      for (let c=band; c<3; c+=parts)
-        await send(band,{task:'correct',module,memory,args:[
-          dst+2*c,w,h,chroma[c],fileStart+band*cacheBytes,...maps,Math.min(h,optics.future)]});
-    }));
+  const data = new Uint16Array(3*w*h);
+  const band = new Uint16Array(memory.buffer,dst,6*w*span);
+  const chroma = corrected && [meta.profile[3],1,meta.profile[4]];
+  for (let first=0; first<half; first+=block) {
+    const end = Math.min(half,first+block);
+    // Previous iterations left the lookahead in the three channel rings.
+    const from = first ? Math.min(half,first+future) : 0;
+    const until = Math.min(half,end+future);
+    if (from < until) await each(i => {
+      const bottom = i >= parts/2;
+      const split = j => from+Math.floor((until-from)*j*2/parts);
+      const j = i%(parts/2);
+      const a = bottom ? h-split(j+1) : split(j);
+      const b = bottom ? h-split(j) : split(j+1);
+      const offset = bottom ? 2*span-h+first : -first;
+      // Lossless jobs already installed this frame's kernel on every worker.
+      const init = !planes && first === 0 ? {module,memory} : {};
+      return {task:'render',...init,args:[
+        src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
+        a,b,corrected ? 0 : lut,table instanceof Float64Array]};
+    });
+    if (corrected) {
+      await Promise.all(chroma.slice(0,parts).map(async (_,worker) => {
+        for (let c=worker; c<3; c+=parts)
+          await send(worker,{task:'correct',args:[
+            dst+2*c,w,h,chroma[c],cache+c*cacheBytes,...maps,future,first,end,span]});
+      }));
+    }
+    const count = end-first, lower = Math.min(count,h-first-half);
+    if (corrected && toned) await each(i => {
+      const bottom = i >= parts/2;
+      const split = j => (bottom ? 2*span-lower : 0)+Math.floor((bottom ? lower : count)*j*2/parts);
+      const j = i%(parts/2);
+      return {task:'tone',args:[
+        dst+6*w*split(j),dst+6*w*split(j+1),lut,table instanceof Float64Array]};
+    });
+    data.set(band.subarray(0,3*w*count),3*w*first);
+    data.set(band.subarray(3*w*(2*span-lower)),3*w*(h-first-lower));
   }
-  if (toned) await each(i => ({task:'tone',module,memory,args:[
-    dst+6*w*row(i),dst+6*w*row(i+1),lut,table instanceof Float64Array]}));
-  const data = new Uint16Array(memory.buffer,dst,3*w*h).slice();
   return {width:w,height:h,data,bitDepth:16,metadata:meta,corrected,toned};
 }

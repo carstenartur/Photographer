@@ -410,6 +410,24 @@ requires 206 responses, caches up to 2 MiB and pins a strong ETag when present. 
 budget counts transferred payload bytes, including refetches. It refuses redirects
 and whole-file responses. Full sensor development can require the entire CRX payload.
 
+### Overlap capture imports
+
+For a burst of local CR3 files, supply an iterable of paths in capture order.
+
+```java
+var options = Cr3DecodeOptions.cameraRendered().maxWorkers(2);
+Cr3Decoder.decodeRgb16Sequence(paths, options, 256, (frame, firstRow, strip) -> {
+    // Write this RGB16 window before returning. Frame numbers start at zero.
+});
+```
+
+The next capture decodes while the caller develops and consumes the current one.
+The worker limit applies separately to each stage. Budget space for two compact
+Bayer mosaics plus the RGB16 window and optical margins. Use the single-file
+strip method for lower peak memory. Black-level estimation can depend on masked
+rows throughout the sensor, so each capture finishes decoding before its first
+strip is developed. An IOException from the consumer stops the sequence.
+
 ## Write and read a Bayer DNG
 
 The same `io.github.carstenartur:cr3-imageio` dependency registers a DNG writer and reader. Keep the ImageReaderSpi and ImageWriterSpi service entries when shading the JAR.

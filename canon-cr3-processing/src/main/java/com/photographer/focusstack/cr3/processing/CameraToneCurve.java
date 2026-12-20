@@ -73,7 +73,7 @@ public final class CameraToneCurve {
         return true;
     }
 
-    private static void transform16(short[] red, short[] green, short[] blue, int first, int end) {
+    static void transform16(short[] red, short[] green, short[] blue, int first, int end) {
         for (int i = first; i < end; i++) {
             int r = Short.toUnsignedInt(red[i]), g = Short.toUnsignedInt(green[i]), b = Short.toUnsignedInt(blue[i]);
             int peak = Math.max(r, Math.max(g, b));

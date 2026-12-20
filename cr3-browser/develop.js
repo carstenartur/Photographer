@@ -145,8 +145,13 @@ export function sensorRows(raw, options) {
 export function developRaw(raw, options = {}) {
   const {w, h, metadata, demosaic} = sensorRows(raw, options);
   const rgb = new Uint16Array(3*w*h);
-  for (let y = 0; y < h; y++) demosaic(y, rgb, y*3*w);
-  return finish(rgb, w, h, metadata, options);
+  const {corrected, toned} = settings(w,h,metadata,options);
+  for (let y = 0; y < h; y++) {
+    demosaic(y, rgb, y*3*w);
+    if (!corrected && toned) applyLook(rgb.subarray(y*3*w,(y+1)*3*w),metadata,options);
+  }
+  if (corrected) return finish(rgb,w,h,metadata,options);
+  return {width:w, height:h, data:rgb, bitDepth:16, metadata, corrected, toned};
 }
 
 // Deliver alternating upper and lower strips in display coordinates. Await

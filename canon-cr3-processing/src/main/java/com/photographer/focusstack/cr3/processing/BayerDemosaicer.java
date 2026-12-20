@@ -159,6 +159,14 @@ public final class BayerDemosaicer {
                 whiteBalance, whiteLevel, matrix, srgb).developOwned(region, orientation, maxWorkers);
     }
 
+    /** Develop unrotated sRGB16 rows and apply a pointwise look while the three channels are hot. */
+    public static BufferedImage develop16Toned(short[] samples, int width, int height, Cr3RawImage.BayerPattern pattern,
+            BlackLevel blackLevel, int sensorX, int sensorY, double[] whiteBalance, int whiteLevel,
+            double[][] matrix, Rectangle region, int maxWorkers, RawLook.Rows tone) {
+        return new Rgb16Developer(BayerSamples.of(samples, width, height, pattern), blackLevel, sensorX, sensorY,
+                whiteBalance, whiteLevel, matrix, true, tone).developOwned(region, 1, maxWorkers);
+    }
+
     /**
      * Returns the writable arrays of a dense, three-bank RGB16 destination, in logical R, G, B order.
      * Each bank spans the full image in row-major order and starts at offset zero. Changes to

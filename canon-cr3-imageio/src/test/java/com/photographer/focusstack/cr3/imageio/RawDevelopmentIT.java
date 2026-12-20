@@ -61,4 +61,22 @@ class RawDevelopmentIT {
             }));
         }
     }
+
+    @Test void sequenceRetainsFrameOrderAndPropagatesConsumerFailures() throws Exception {
+        var settings = Cr3DecodeOptions.cameraRendered().maxWorkers(2).applyLensCorrection(false);
+        var files = java.util.List.of(input(), input());
+        int[] rows = new int[2];
+        var owner = Thread.currentThread();
+        Cr3Decoder.decodeRgb16Sequence(files, settings, 193, (frame, first, image) -> {
+            assertSame(owner, Thread.currentThread());
+            if (frame == 0) assertEquals(0, rows[1]);
+            assertEquals(rows[frame], first);
+            rows[frame] += image.getHeight();
+        });
+        assertTrue(rows[0] > 193);
+        assertEquals(rows[0], rows[1]);
+        var failure = new IOException("stop");
+        assertSame(failure, assertThrows(IOException.class, () ->
+                Cr3Decoder.decodeRgb16Sequence(files, settings, 64, (frame, first, image) -> { throw failure; })));
+    }
 }
