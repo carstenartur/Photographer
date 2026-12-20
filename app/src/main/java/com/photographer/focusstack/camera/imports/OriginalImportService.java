@@ -314,6 +314,7 @@ public final class OriginalImportService implements AutoCloseable,
             job.runner = Thread.currentThread();
         }
         Path stage = store.stage(job.id);
+        Exception failure = null;
         try {
             String hash = camera(job.camera, device -> download(job, device, stage));
             synchronized (this) {
@@ -331,17 +332,19 @@ public final class OriginalImportService implements AutoCloseable,
             }
             if (backupRoot != null) backup(job);
         } catch (IOException | RuntimeException e) {
-            synchronized (this) {
-                if (!job.cancel && !"VERIFIED".equals(job.state)) {
-                    job.state = "FAILED";
-                    job.error = stopping ? "INTERRUPTED" : e instanceof ImportProblem p ? p.getMessage() : "STORAGE";
-                    save(job);
-                }
-            }
+            failure = e;
         } finally {
             Thread.interrupted();
             try { Files.deleteIfExists(stage); } catch (IOException ignored) { }
-            synchronized (this) { job.runner = null; }
+            synchronized (this) {
+                // A caller observing FAILED may retry immediately using the same stage path.
+                job.runner = null;
+                if (failure != null && !job.cancel && !"VERIFIED".equals(job.state)) {
+                    job.state = "FAILED";
+                    job.error = stopping ? "INTERRUPTED" : failure instanceof ImportProblem p ? p.getMessage() : "STORAGE";
+                    save(job);
+                }
+            }
         }
     }
 
