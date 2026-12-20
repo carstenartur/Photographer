@@ -342,6 +342,12 @@
 
     <profiles>
         <profile>
+            <id>browser</id>
+            <modules>
+                <module>cr3-browser</module>
+            </modules>
+        </profile>
+        <profile>
             <id>codeql</id>
             <properties>
                 <codeql.languages>java-kotlin,javascript-typescript,python,c-cpp,actions</codeql.languages>

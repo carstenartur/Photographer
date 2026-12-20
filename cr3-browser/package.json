@@ -1,6 +1,5 @@
 {
   "name": "@carstenhammer/cr3-decoder",
-  "version": "0.1.0-alpha.7",
   "description": "Canon CR3 and DNG decoding, embedded JPEG previews and RGB16 development in browser workers",
   "license": "MIT",
   "publishConfig": {
@@ -49,8 +48,11 @@
     "lossless.js"
   ],
   "scripts": {
-    "build": "node prepare.mjs && mvn process-classes",
-    "test": "node --test test/*.test.js",
-    "prepack": "npm test"
-  }
+    "build": "mvn -B process-classes",
+    "sources": "node prepare.mjs",
+    "test": "node --test --test-concurrency=1 test/*.test.js",
+    "parity": "node test/parity.mjs",
+    "stage": "node package.mjs"
+  },
+  "private": true
 }

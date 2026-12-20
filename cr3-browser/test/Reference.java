@@ -3,6 +3,8 @@ import com.photographer.focusstack.cr3.raw.codec.CrxHeader;
 import com.photographer.focusstack.cr3.raw.codec.CrxSensorDecoder;
 import javax.imageio.stream.FileImageInputStream;
 import java.io.File;
+import com.photographer.focusstack.cr3.metadata.Cr3MetadataReader;
+import com.photographer.focusstack.cr3.preview.Cr3PreviewExtractor;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.security.MessageDigest;
@@ -29,8 +31,14 @@ public class Reference {
                         i += 4;
                     }
                 });
-                System.out.println(new File(file).getName() + " " + HexFormat.of().formatHex(
-                        MessageDigest.getInstance("SHA-256").digest(buffer.array())));
+                var metadata = Cr3MetadataReader.read(in, container);
+                byte[] jpeg = container.prvwBox() == null
+                        ? Cr3PreviewExtractor.extractPreviewBytes(in, container) : container.prvwBox().jpegData();
+                var sha = MessageDigest.getInstance("SHA-256");
+                System.out.println("REFERENCE\t" + new File(file).getName() + "\t"
+                        + HexFormat.of().formatHex(sha.digest(buffer.array())) + "\t"
+                        + HexFormat.of().formatHex(sha.digest(jpeg)) + "\t" + width + "\t" + height
+                        + "\t" + metadata.isoSpeed() + "\t" + metadata.orientation() + "\t" + metadata.cameraModel());
             }
         }
     }
