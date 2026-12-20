@@ -70,17 +70,33 @@ public record Cr3ColorData(int redGain, int greenRedGain, int greenBlueGain, int
             if (tag == 0x927c) {
                 var tags = TiffIfdParser.parseIfd(input, pos + 8, length - 8);
                 if (tags.get(0x4001) instanceof TiffIfdParser.TagValue.IntArrayValue field) {
-                    int[] words = field.values();
-                    // Verified with independent per-file metadata on the EOS M50, R, RP and G5 X II.
-                    if (words.length > 797 && words[0] >= 16 && words[0] <= 19) {
-                        return new Cr3ColorData(words[71], words[72], words[73], words[74],
-                                words[792], words[793], words[794], words[795], words[797]);
-                    }
+                    return fromWords(field.values());
                 }
                 return null;
             }
             pos += length;
         }
         return null;
+    }
+
+    // Offsets are 16-bit words in the MakerNote ColorData array, not byte offsets.
+    static Cr3ColorData fromWords(int[] words) {
+        if (words.length == 0) return null;
+        int gain;
+        int black;
+        switch (words[0]) {
+            case 16, 17, 18, 19 -> { gain = 71; black = 792; }
+            case 32, 33 -> { gain = 85; black = 806; }
+            case 48 -> { gain = 105; black = 636; }
+            case 65 -> { gain = 105; black = 656; }
+            default -> { return null; }
+        }
+        if (words.length <= black + 5) return null;
+        int white = words[black + 5];
+        for (int i = 0; i < 4; i++) {
+            if (words[gain + i] <= 0 || words[black + i] >= white) return null;
+        }
+        return new Cr3ColorData(words[gain], words[gain + 1], words[gain + 2], words[gain + 3],
+                words[black], words[black + 1], words[black + 2], words[black + 3], white);
     }
 }
