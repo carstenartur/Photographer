@@ -257,6 +257,12 @@ are excluded. For first-read timings pass `--warmup 0 --iterations 1`. Set `--wo
 to change the common CPU budget. The output reports medians of process medians,
 process CPU time, and peak RSS. The raw records are in `target/imports.jsonl`.
 
+Use `--isolated` separately to study single-image memory demand. This uses Serial GC
+with a 128–768 MiB Java heap and requests collection between reads outside the timer.
+The normal run uses a 64–1024 MiB heap and lets the VM schedule collections.
+Old images awaiting collection can temporarily trigger the automatic low-memory
+path. Keep those warnings and report the two configurations separately.
+
 The sensor comparison includes materializing a caller-owned mosaic. The default
 Java path uses ImageIO with normal camera and lens processing. LibRaw uses bilinear
 RGB16 with camera white balance, sRGB transfer, orientation and no automatic

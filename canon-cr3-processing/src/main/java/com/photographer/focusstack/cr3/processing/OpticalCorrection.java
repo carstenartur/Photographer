@@ -340,8 +340,8 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             return 2 * rows * width;
         }
 
-        // Work towards the centre from both edges. Some blocks need a second
-        // pass for outlying taps. Claim small batches so one slow column range
+        // Work towards the centre from both edges. Some blocks need extra
+        // work for outlying taps. Claim small batches so one slow column range
         // cannot hold up an entire strip. Join before overwriting source rows.
         private void renderMirrors(double scale, short[] bank, double[] decode, short[] output,
                                    Tile[] tiles, Source source) {
@@ -362,14 +362,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                             int bottom = Math.min(to, y + BLOCK);
                             int x = item % columns * BLOCK;
                             int right = Math.min(width / 2, x + BLOCK);
-                            if (!renderFour(x, y, right, bottom, scale, bank, decode, output, tile.radiance)) {
-                                // A patch missed a tap. Replay all four blocks before committing them.
-                                int rx = width - right, ry = height - bottom;
-                                renderTile(x, y, right, bottom, scale, source, decode, output, null, tile);
-                                renderTile(rx, y, width - x, bottom, scale, source, decode, output, null, tile);
-                                renderTile(x, ry, right, height - y, scale, source, decode, output, null, tile);
-                                renderTile(rx, ry, width - x, height - y, scale, source, decode, output, null, tile);
-                            }
+                            renderFour(x, y, right, bottom, scale, bank, decode, output, tile.radiance, source);
                         }
                     }
                 });
@@ -392,8 +385,8 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             return output.length - (1 + (height - 1 - y) % rows) * width;
         }
 
-        private boolean renderFour(int x0, int y0, int x1, int y1, double colorScale, short[] bank,
-                                   double[] decode, short[] output, double[] shaded) {
+        private void renderFour(int x0, int y0, int x1, int y1, double colorScale, short[] bank,
+                                   double[] decode, short[] output, double[] shaded, Source source) {
             // The projected midpoint is a hint, never a bound. Verify every
             // footprint below before reading any of its four source taps.
             int midX = (x0 + x1) >>> 1, midY = (y0 + y1) >>> 1;
@@ -431,7 +424,8 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                     if ((left | upper | (right - 1) | (lower - 1)) < 0
                             || left >= EDGE - 1 || upper >= EDGE - 1 || right >= EDGE || lower >= EDGE
                             || !(sx >= 0 && sy >= 0 && scale > 0)) {
-                        return false;
+                        renderOutliers(x, y, colorScale, source, decode, output);
+                        continue;
                     }
                     int rx = width - 1 - x;
                     double fx = sx - (int) sx, gx = mx - (int) mx;
@@ -442,7 +436,16 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                     output[bottom + rx] = sample(shaded, 3 * PATCH + lower * EDGE + right, -1, -EDGE, gx, gy);
                 }
             }
-            return true;
+        }
+
+        // A projected tap can miss the shared patch. Only this quartet needs
+        // the general sampler. All source rows are still live until the strip joins.
+        private void renderOutliers(int x, int y, double scale, Source source, double[] decode, short[] output) {
+            int rx = width - 1 - x, ry = height - 1 - y;
+            renderRow(y, x, x + 1, scale, source, decode, output, null);
+            renderRow(y, rx, rx + 1, scale, source, decode, output, null);
+            renderRow(ry, x, x + 1, scale, source, decode, output, null);
+            renderRow(ry, rx, rx + 1, scale, source, decode, output, null);
         }
 
         private static short sample(double[] src, int i, int dx, int dy, double fx, double fy) {

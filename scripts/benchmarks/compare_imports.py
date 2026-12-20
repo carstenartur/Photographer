@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--warmup', type=int, default=4)
     parser.add_argument('--iterations', type=int, default=5)
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--isolated', action='store_true',
+                        help='Use Serial GC and request collection before each timed Java read')
     parser.add_argument('--output', type=Path, default=Path('target/imports.jsonl'))
     parser.add_argument('--samples', nargs='+', default=['sample', 'sample-iso-high', 'eosr-iso-low'])
     args = parser.parse_args()
@@ -31,12 +33,13 @@ def main():
         parser.error('Invalid worker or trial count')
     workers = min(args.workers, len(os.sched_getaffinity(0)))
     env = dict(os.environ, OMP_NUM_THREADS=str(workers), OMP_THREAD_LIMIT=str(workers), OMP_DYNAMIC='FALSE')
-    java = ['java', '-Xms64m', '-Xmx1g', '-XX:ActiveProcessorCount=' + str(workers), '-cp']
+    heap = ['-Xms128m', '-Xmx768m', '-XX:+UseSerialGC'] if args.isolated else ['-Xms64m', '-Xmx1g']
+    java = ['java', *heap, '-XX:ActiveProcessorCount=' + str(workers), '-cp']
     engines = {'base': java + [args.base, PROBE], 'head': java + [args.head, PROBE],
                'native': [args.native]}
     args.output.parent.mkdir(exist_ok=True, parents=True)
     subprocess.run([args.native, '--version'], check=True)
-    print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations}')
+    print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations} isolated={args.isolated}')
     with args.output.open('w') as stream:
         for name in args.samples:
             for mode in ('sensor', 'default'):
@@ -49,6 +52,8 @@ def main():
                     for engine in order[r % 3:] + order[:r % 3]:
                         native = engine == 'native'
                         flags = ['--mode', mode]
+                        if args.isolated and not native:
+                            flags.append('--gc-between')
                         if native and mode == 'default':
                             flags = ['--mode', 'rgb16', '--transfer', 'srgb', '--quality', '0']
                         rows = run(engines[engine], options + flags, env)
