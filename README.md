@@ -36,7 +36,7 @@ For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) r
 | Open a Bayer mosaic or a color image in Fiji | [Install the Fiji update site](docs/cr3/fiji-update-site.md) · [Import sensor data](cr3-imagej/README.md) · [Open a color image](docs/cr3/fiji-update-site.md#open-a-color-image) |
 | Inspect a CR3 or export a preview from the command line | [CLI commands](docs/cr3/cli.md) |
 | Review the CR3 reader and writer provenance | [Reviewer guide](docs/cleanroom/reviewer-guide.md) |
-| Find the stable release and check its downloads | [0.1.10 upgrade notes](docs/releases/0.1.10.md) · [Latest release and downloads](https://github.com/carstenartur/Photographer/releases/latest) |
+| Find the stable release and check its downloads | [0.1.11 upgrade notes](docs/releases/0.1.11.md) · [Latest release and downloads](https://github.com/carstenartur/Photographer/releases/latest) |
 | Build or extend Photographer | [Developer manual](docs/developer/index.md) · [Project verification](docs/developer/testing.md) |
 
 ![Mock camera profile showing the generated live view, battery level and camera settings](docs/screenshots/mock-camera.webp)

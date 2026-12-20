@@ -88,7 +88,21 @@ final class CrxTrackInput {
         if (readAhead < Long.BYTES) {
             throw new IllegalArgumentException("CRX read-ahead must fit an entropy word");
         }
-        return bytes != null ? new Window(bytes, offset, count) : new Window(reader, start + offset, count, readAhead);
+        return bytes != null ? new Window(bytes, offset, count)
+                : new Window(reader, start + offset, count, new byte[Math.min(count, readAhead)]);
+    }
+
+    /** The caller consumes one window completely before lending its buffer again. */
+    Window losslessWindow(int offset, int count, byte[] buffer) {
+        if (bytes != null) return window(offset, count);
+        if (offset < 0 || count < 0 || offset > length - count || buffer.length < Long.BYTES) {
+            throw new IllegalArgumentException("Invalid lossless CRX window");
+        }
+        return new Window(reader, start + offset, count, buffer);
+    }
+
+    byte[] losslessBuffer() {
+        return bytes == null ? new byte[Math.min(length, 16 * 1024)] : null;
     }
 
     /** Positions are slice-relative. Array slices share storage and stream slices refill within their extent. */
@@ -114,11 +128,11 @@ final class CrxTrackInput {
             this.limit = length;
         }
 
-        private Window(Reader reader, long start, int length, int readAhead) {
+        private Window(Reader reader, long start, int length, byte[] buffer) {
             this.reader = reader;
             this.start = start;
             this.length = length;
-            data = new byte[Math.min(readAhead, length)];
+            data = buffer;
             target = ByteBuffer.wrap(data);
         }
 

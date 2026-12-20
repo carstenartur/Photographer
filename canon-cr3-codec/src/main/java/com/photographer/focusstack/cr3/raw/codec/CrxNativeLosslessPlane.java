@@ -26,9 +26,27 @@ final class CrxNativeLosslessPlane {
 
     static void decodeSensor(BitReader bits, int width, int height,
                              int x, int y, CrxSensorDecoder.RowConsumer consumer) throws IOException {
+        decodeSensor(bits, width, height, x, y, consumer, new Rows());
+    }
+
+    /** Worker-local scanlines. The last tile may have a shorter borrowed row. */
+    static final class Rows {
+        private int[] first, second;
+
+        private void resize(int width) {
+            if (first == null || first.length != width) {
+                first = new int[width];
+                second = new int[width];
+            }
+        }
+    }
+
+    static void decodeSensor(BitReader bits, int width, int height, int x, int y,
+                             CrxSensorDecoder.RowConsumer consumer, Rows scratch) throws IOException {
         var plane = new CrxNativeLosslessPlane(bits, true);
-        int[] current = new int[width];
-        int[] previous = new int[width];
+        scratch.resize(width);
+        int[] current = scratch.first;
+        int[] previous = scratch.second;
         plane.readFirstRow(current, width);
         consumer.write(x, y, current);
         for (int row = 1; row < height; row++) {

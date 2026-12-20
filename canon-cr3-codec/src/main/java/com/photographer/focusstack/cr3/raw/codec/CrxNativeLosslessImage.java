@@ -77,17 +77,23 @@ final class CrxNativeLosslessImage {
         if (end != track.length) {
             throw new Cr3Exception("Lossless CRX tile sizes disagree with track length");
         }
-        return new CrxTileDecoder(header, width, height, tileWidth, (tile, plane, columns, rows, consumer) -> {
-            var band = plane.subbands().getFirst();
-            int x = tile * tileWidth + (plane.index() & 1);
-            int y = plane.index() / 2;
-            var bits = new BitReader(track.window((int) band.dataOffset(),
-                    (int) band.dataSize(), 16 * 1024));
-            try {
-                CrxNativeLosslessPlane.decodeSensor(bits, columns, rows, x, y, consumer);
-            } catch (IOException e) {
-                throw invalidPayload(e);
-            }
+        return new CrxTileDecoder(header, width, height, tileWidth, () -> {
+            // The scheduler creates one reader per worker per decode. Only storage
+            // survives across planes. Each stream starts with fresh entropy state.
+            var buffer = track.losslessBuffer();
+            var scratch = new CrxNativeLosslessPlane.Rows();
+            return (tile, plane, columns, rows, consumer) -> {
+                var band = plane.subbands().getFirst();
+                int x = tile * tileWidth + (plane.index() & 1);
+                int y = plane.index() / 2;
+                var bits = new BitReader(track.losslessWindow((int) band.dataOffset(),
+                        (int) band.dataSize(), buffer));
+                try {
+                    CrxNativeLosslessPlane.decodeSensor(bits, columns, rows, x, y, consumer, scratch);
+                } catch (IOException e) {
+                    throw invalidPayload(e);
+                }
+            };
         });
     }
 

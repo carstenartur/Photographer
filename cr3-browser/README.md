@@ -10,11 +10,12 @@ decoder. No camera software, server or Java installation is needed at runtime.
 npm install @carstenhammer/cr3-decoder@alpha
 ```
 
-Alpha 7 adds Camera Look, Natural and Linear RGB16, and DNG support. Try the
+Choose Camera Look, Natural or Linear RGB16 for CR3. For DNG try the
 [Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496).
 The viewer selects DNG by the URL path extension. Use openDNG for other URLs.
 
-For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.7`.
+For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.11`. The package
+shares its version with the Java libraries. The npm distribution tag remains `alpha`.
 
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
@@ -48,7 +49,7 @@ By default browser module workers are released on completion. Strip decoding use
 Node 24 defaults to the calling thread. ImageData needs a browser.
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
 and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
-peak memory. The alpha caps input at 128 MiB and sensor output at 55 MP
+peak memory. The decoder caps input at 128 MiB and sensor output at 55 MP
 with at most 16384 pixels per side. These limits do not guarantee that a
 particular device has enough memory.
 
@@ -139,7 +140,7 @@ for constrained devices. The strip API reads the entire file.
 ## Display CR3 and DNG files from a web server
 
 [Open the live gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html).
-Use alpha.7 or newer for DNG. Copy the complete
+DNG support starts with 0.1.0-alpha.7. Copy the complete
 package to your static server under /cr3/ or import
 `@carstenhammer/cr3-decoder/viewer` in a browser bundle.
 

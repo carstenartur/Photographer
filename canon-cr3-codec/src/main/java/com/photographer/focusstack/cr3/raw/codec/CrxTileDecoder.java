@@ -6,15 +6,20 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
  * Schedules complete tile-plane readers so each task keeps its own entropy and row state.
  * When a consumer shares row accumulators across tiles, every tile of a given Bayer
  * position runs on the same worker in directory order.
  */
-record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, PlaneReader reader)
+record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, Supplier<PlaneReader> readers)
         implements CrxSensorDecoder {
     private static final int BAYER_PHASES = 4;
+
+    CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, PlaneReader reader) {
+        this(header, width, height, tileWidth, () -> reader);
+    }
 
     @FunctionalInterface
     interface PlaneReader {
@@ -64,6 +69,7 @@ record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, Pl
         jobs.sort(Comparator.comparingLong(PlaneJob::cost).reversed());
         var next = new AtomicInteger();
         run(Math.min(workers, jobs.size()), worker -> {
+            var reader = readers.get();
             int index;
             while ((index = next.getAndIncrement()) < jobs.size()) {
                 var job = jobs.get(index);
@@ -98,6 +104,7 @@ record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, Pl
 
     private void decodePlanes(RowConsumer consumer, int worker, int workers, PlaneRowLimit limit)
             throws IOException, Cr3Exception {
+        var reader = readers.get();
         for (int tile = 0; tile < header.tiles().size(); tile++) {
             int columns = columns(tile);
             for (var plane : header.tiles().get(tile).planes()) {
