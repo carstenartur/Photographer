@@ -3,7 +3,7 @@
 # CI restores and saves this mount separately from the exported layer cache.
 # Local Docker builds reuse the same mount on their builder.
 # Stage 1: Build — Maven (frontend-maven-plugin manages its own Node for React build)
-FROM maven:3.10.0-eclipse-temurin-27 AS maven-base
+FROM maven:3.10.2-eclipse-temurin-27 AS maven-base
 
 # These independent targets let scripts/docker_maven_cache.py restore and save
 # the mount on fresh CI builders. Normal image builds skip these targets.
