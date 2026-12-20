@@ -58,8 +58,9 @@ For a sequence of full-size CR3 imports on a desktop, try
 `await decodeCR3(file, {workers: 4})` or `await decodeRaw(file, {workers: 2})`.
 The default is 1. Two workers split alternating rows, four split the Bayer
 phases of every tile. RGB development uses Wasm SIMD for pixel pairs,
-a rolling lens cache per channel and two mirrored strips of 192 rows plus
-lens lookahead. Without lens correction the tone curve runs as each row
+a rolling lens cache per channel and two mirrored strips of up to 192 rows.
+Lens lookahead lives in the channel rings. After entropy decoding, the workers
+reuse compressed input space in their private copy for strips and tables. Without lens correction the tone curve runs as each row
 finishes. With correction it runs on the remapped strips.
 The result owns a transferable ArrayBuffer. The input stays usable.
 

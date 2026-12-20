@@ -13,6 +13,9 @@ import java.util.Arrays;
  */
 public final class CameraToneCurve {
     private static final int MAX = 65535;
+    // mapPeak(x) >= 0.1*x, so the exact low segment ends no later
+    // than sRGB(0.0031308 / 0.1) = 0.1941... . Allow a full fifth.
+    private static final int LOW_CODES = MAX / 5 + 1;
     private static final double SRGB_OFFSET = .055 * MAX;
 
     private CameraToneCurve() {}
@@ -23,7 +26,7 @@ public final class CameraToneCurve {
      * not initialize them; array headers and collector reserves are not included.
      */
     public static long estimateTableBytes() {
-        return (MAX + 1L) * (3 * Double.BYTES + Integer.BYTES);
+        return (MAX + 1L) * (2 * Double.BYTES + Character.BYTES) + (long) LOW_CODES * Double.BYTES;
     }
 
     /** Returns whether this camera and recorded Canon Picture Style have been evaluated. */
@@ -109,7 +112,7 @@ public final class CameraToneCurve {
     private static int applyGain(int channel, int peak) {
         // In the power segment, forward(gain * inverse(sRGB)) is affine in the original code.
         // The per-peak cutoff requires both the input and the scaled output to be in that segment.
-        if (peak == MAX) return channel;
+        if (channel == 0 || peak == MAX) return channel;
         if (channel > Tables.POWER_CUTOFF[peak]) {
             return power(channel, Tables.POWER_SCALE[peak]);
         }
@@ -122,19 +125,21 @@ public final class CameraToneCurve {
 
     /** Initialized only for supported display tone; coverage queries and explicit neutral imports allocate none. */
     private static final class Tables {
-        static final double[] LINEAR = new double[MAX + 1];
+        static final double[] LINEAR = new double[LOW_CODES];
         static final double[] GAIN = new double[MAX + 1];
         static final double[] POWER_SCALE = new double[MAX + 1];
-        static final int[] POWER_CUTOFF = new int[MAX + 1];
+        static final char[] POWER_CUTOFF = new char[MAX + 1];
         static {
             for (int i = 0; i <= MAX; i++) {
                 double code = (double) i / MAX;
                 double linear = code <= .04045 ? code / 12.92 : Math.pow((code + .055) / 1.055, 2.4);
                 double gain = i == 0 ? 1 : mapPeak(linear) / linear;
-                LINEAR[i] = linear;
+                if (i < LOW_CODES) LINEAR[i] = linear;
                 GAIN[i] = gain;
                 POWER_SCALE[i] = Math.pow(gain, 1 / 2.4);
-                POWER_CUTOFF[i] = (int) Math.ceil(MAX * Math.max(.04045, SrgbConverter.linearToSrgb(.0031308 / gain)));
+                int cutoff = (int) Math.ceil(MAX * Math.max(.04045, SrgbConverter.linearToSrgb(.0031308 / gain)));
+                if (cutoff >= LOW_CODES) throw new IllegalStateException("Tone curve exceeds low segment");
+                POWER_CUTOFF[i] = (char) cutoff;
             }
         }
     }

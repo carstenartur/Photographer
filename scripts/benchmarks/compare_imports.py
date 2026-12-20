@@ -97,6 +97,16 @@ def main():
                     rss_saved = 1 - summary[candidate][2] / summary[control][2]
                     print(f'{name} {mode} {candidate} time saved vs LibRaw {time_saved:+.1%}, '
                           f'peak RSS saved vs {control} {rss_saved:+.1%}', flush=True)
+                # Compare within each round. A fast run must not mask a slow
+                # capture or a peak above the independent process on another run.
+                for candidate in dict.fromkeys(['head'] + ([f'npm{parallel}', 'npm1'] if args.npm else [])):
+                    trials = list(zip(results[candidate], results['native'], strict=True))
+                    worst_time = max(row[0] / ref[0] for row, ref in trials)
+                    worst_rss = max(row[2] / ref[2] for row, ref in trials)
+                    met = worst_time <= 0.8 and worst_rss < 1
+                    print(f'{name} {mode} {candidate} vs LibRaw worst round ratios '
+                          f'time={worst_time:.3f} RSS={worst_rss:.3f} '
+                          f'20% less time and lower RSS: {met}', flush=True)
                 print('Head time reduction', *(f'{k} {1-summary["head"][0]/summary[k][0]:+.1%}'
                                                for k in ('base', 'native')), flush=True)
 

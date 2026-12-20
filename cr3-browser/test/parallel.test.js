@@ -42,7 +42,8 @@ test('partition parity, error recovery, concurrent callers and transferable resu
 test('lossless planes reject bad prefixes, short tails, invalid quotients and out-of-range samples', () => {
   const memory = new WebAssembly.Memory({initial:2,maximum:16384,shared:true});
   const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
-  const {lossless} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const {lossless,initializeRice} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  initializeRice();
   const bytes = new Uint8Array(memory.buffer,65536,24);
   const output = new Uint16Array(memory.buffer,65600,16);
   const read = (size,width=1,rows=1) => lossless(65536,size,65600,width,rows,16);
@@ -83,4 +84,46 @@ test('Rice byte prefixes cover the Regelsuche design and the entire table', () =
       assert.equal(ricePrefix(k,BigInt(prefix)<<56n),size>8?0:(symbol<<4)|size);
     }
   }
+});
+
+test('lens lookahead consumes each live strip before reuse across the odd centre', async () => {
+  const {geometry, correct:reference} = await import('../optics.js');
+  const memory = new WebAssembly.Memory({initial:16,maximum:16384,shared:true});
+  const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
+  const {correct} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const w=29, h=37, span=3, half=Math.ceil(h/2);
+  const profile=[0,0,0,1.001,0.999,-0.1,0,0,0.72];
+  const optics=geometry(w,h,profile,1);
+  assert.ok(optics.future > span);
+  const src=Uint16Array.from({length:3*w*h},(_,i)=>(i*1397)&65535);
+  const expected=src.slice();
+  reference(expected,w,h,profile,1);
+  const result=new Uint16Array(src.length);
+  let cursor=65536;
+  const maps=[optics.offsets,optics.x2,optics.y2,optics.gain,optics.scale].map(v=>{
+    const ptr=cursor;
+    new v.constructor(memory.buffer,ptr,v.length).set(v);
+    cursor+=Math.ceil(v.byteLength/8)*8;
+    return ptr;
+  });
+  const ptr=cursor+12*optics.capacity;
+  const pair=new Uint16Array(memory.buffer,ptr,6*w*span);
+  for (let first=-optics.future, end;first<half;first=end) {
+    end=Math.min(first<0?0:half,first+span);
+    pair.fill(0xa55a);
+    for(let i=0;i<end-first;i++) {
+      const row=first+i+optics.future;
+      if(row>=half) break;
+      pair.set(src.subarray(3*w*row,3*w*(row+1)),3*w*i);
+      pair.set(src.subarray(3*w*(h-row-1),3*w*(h-row)),pair.length-3*w*(i+1));
+    }
+    for(let c=0;c<3;c++)
+      correct(ptr+2*c,w,h,[profile[3],1,profile[4]][c],cursor+4*optics.capacity*c,
+        ...maps,optics.future,first,end,span);
+    if(first<0) continue;
+    const lower=Math.min(end-first,h-half-first);
+    result.set(pair.subarray(0,3*w*(end-first)),3*w*first);
+    result.set(pair.subarray(pair.length-3*w*lower),3*w*(h-first-lower));
+  }
+  assert.deepEqual(result,expected);
 });
