@@ -1,0 +1,63 @@
+name: CR3 full import comparison
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/cr3-import-comparison.yml'
+      - 'scripts/benchmarks/compare_imports.py'
+      - 'scripts/benchmarks/libraw_bench.c'
+  workflow_dispatch:
+    inputs:
+      baseline:
+        description: Control revision
+        default: main
+        required: true
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          path: control
+          ref: ${{ github.event.pull_request.base.sha || inputs.baseline }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-benchmark
+      - name: Build both readers and the independent reference client
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libraw-dev
+          gcc -O2 -std=c11 scripts/benchmarks/libraw_bench.c -lraw_r -lstdc++ -fopenmp -o "$RUNNER_TEMP/libraw-bench"
+          for src in control .; do
+            git -C "$src" rev-parse HEAD
+            (cd "$src" && mvn -B -ntp -Pbenchmarks -pl canon-cr3-benchmark -am -DskipTests package)
+          done
+      - name: Compare original, candidate and LibRaw on this runner
+        run: |
+          mkdir -p target
+          set -o pipefail
+          jar=canon-cr3-benchmark/target/benchmarks.jar
+          compare=(python3 scripts/benchmarks/compare_imports.py "control/$jar" "$jar" "$RUNNER_TEMP/libraw-bench")
+          "${compare[@]}" | tee target/comparison.txt
+          "${compare[@]}" --isolated --output target/isolated.jsonl | tee -a target/comparison.txt
+          echo '### Median per import, with full checksums outside the timer' >> "$GITHUB_STEP_SUMMARY"
+          sed 's/^/    /' target/comparison.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: cr3-import-comparison
+          path: |
+            target/imports.jsonl
+            target/isolated.jsonl
+            target/comparison.txt

@@ -627,7 +627,7 @@ public final class Cr3Decoder implements AutoCloseable {
                 : (color.redBlack() + color.greenRedBlack() + color.greenBlueBlack() + color.blueBlack() + 2) / 4;
         int white = color != null && color.white() > black ? color.white() : (1 << track.depth) - 1;
         BufferedImage image = CellPreview.develop(cells, red, black, white, gains(options), matrix(options),
-                options.applySrgbConversion());
+                options.applySrgbConversion(), options.maxWorkers());
         var lens = resolveLens(options, area);
         if (lens != null) lens.correction().applyToOwned(image, options.applySrgbConversion(), options.maxWorkers(),
                 options.lensShadingStrength());

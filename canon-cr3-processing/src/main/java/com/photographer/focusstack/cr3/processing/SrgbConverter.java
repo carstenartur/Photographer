@@ -67,6 +67,11 @@ public final class SrgbConverter {
         });
     }
 
+    /** Returns the clipped unsigned 16-bit sRGB code in a short, with one final rounding. */
+    public static short encode16(double linear) {
+        return Srgb16Encoder.encode(linear);
+    }
+
     /**
      * Applies sRGB gamma to a single linear value (0.0 - 1.0).
      *
