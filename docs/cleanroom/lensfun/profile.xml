@@ -1,0 +1,11 @@
+<lensdatabase version="1">
+ <camera><maker>Canon</maker><model>Canon EOS R</model><mount>Canon RF</mount><cropfactor>1</cropfactor></camera>
+ <lens><maker>Canon</maker><model>Canon RF 24-105mm F4 L IS USM</model><mount>Canon RF</mount><cropfactor>1</cropfactor>
+ <calibration>
+ <distortion model="ptlens" focal="24" a="0.001" b="-0.02" c="0.003"/>
+ <distortion model="ptlens" focal="48" a="0.002" b="-0.01" c="0.004"/>
+ <tca model="linear" focal="24" kr="1.0003" kb="0.9997"/>
+ <tca model="linear" focal="48" kr="1.0005" kb="0.9995"/>
+ <vignetting model="pa" focal="24" aperture="4" distance="10" k1="-0.4" k2="0.15" k3="-0.03"/>
+ <vignetting model="pa" focal="48" aperture="4" distance="10" k1="-0.2" k2="0.05" k3="-0.01"/>
+ </calibration></lens></lensdatabase>
