@@ -186,6 +186,14 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             source = support();
         }
 
+        /** Reuse this calibration and its immutable axis tables for another full-width strip. */
+        public Selection strip(int y, int height) {
+            if (y < 0 || height <= 0 || y > frame.height - height) {
+                throw new IllegalArgumentException("Invalid lens strip");
+            }
+            return new Selection(frame, new Rectangle(0, y, frame.width, height), 1, 1);
+        }
+
         /** Includes both bilinear taps of every requested colour channel. */
         public Rectangle sourceBounds() {
             return new Rectangle(source);

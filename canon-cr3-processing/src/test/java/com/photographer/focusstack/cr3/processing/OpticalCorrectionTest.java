@@ -136,4 +136,17 @@ class OpticalCorrectionTest {
             }
         }
     }
+
+    @Test
+    void calibratedStripsRetainBothSourceTaps() {
+        var lens = new OpticalCorrection(-.07, .05, -.01, 1.003, .998, -.1, .02, 0);
+        int width = 131, height = 97;
+        var full = lens.select16(width, height, new java.awt.Rectangle(width, height), 1, 1, .8);
+        for (int y = 0; y < height; y += 11) {
+            var window = new java.awt.Rectangle(0, y, width, Math.min(11, height - y));
+            assertEquals(lens.select16(width, height, window, 1, 1, .8).sourceBounds(),
+                    full.strip(y, window.height).sourceBounds());
+        }
+        assertThrows(IllegalArgumentException.class, () -> full.strip(height, 1));
+    }
 }

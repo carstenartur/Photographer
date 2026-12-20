@@ -606,11 +606,13 @@ public final class Cr3Decoder implements AutoCloseable {
         var lens = resolveLens(options, area);
         var raw = prepareRawDevelopment(track, options, area, false, null, null, prepareSensor(track), null);
         var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        var calibration = lens == null || bounds.width < 2 || bounds.height < 2 ? null
+                : lens.correction().select16(bounds.width, bounds.height, new Rectangle(bounds.width, bounds.height),
+                        1, 1, options.lensShadingStrength());
         for (int y = 0; y < bounds.height; y += rows) {
             if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
             var window = new Rectangle(0, y, bounds.width, Math.min(rows, bounds.height - y));
-            var grid = lens == null || bounds.width < 2 || bounds.height < 2 ? null
-                    : lens.correction().select16(bounds.width, bounds.height, window, 1, 1, options.lensShadingStrength());
+            var grid = calibration == null ? null : calibration.strip(y, window.height);
             var source = grid == null ? window : grid.sourceBounds();
             var region = ExifOrientationTransformer.sourceRegion(source, area.width, area.height, orientation);
             var image = BayerDemosaicer.develop16(raw.compactSamples(), area.width, area.height, pattern,

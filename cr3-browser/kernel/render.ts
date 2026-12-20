@@ -113,15 +113,15 @@ function samplePair(cache: i32, rows: i32, l: i32, r: i32, y: i32, fx: v128, fy:
 
 // A worker owns one channel at a time, including its private rolling cache.
 export function correct(data: i32, w: i32, h: i32, chroma: f64, cache: i32,
-    rows: i32, x2: i32, y2: i32, gain: i32, scale: i32, future: i32): void {
-  let cx = (w-1)*0.5, cy = (h-1)*0.5, next = 0;
+    rows: i32, x2: i32, y2: i32, gain: i32, scale: i32, future: i32, first: i32, endRow: i32, span: i32): void {
+  let cx = (w-1)*0.5, cy = (h-1)*0.5, next = first == 0 ? 0 : first+future;
   let half = (h+1)>>1;
-  for (let y=0; y<half; ++y) {
+  for (let y=first; y<endRow; ++y) {
     let end = min(y+future+1,half);
     for (; next<end; ++next) {
       let a = cache+4*load<i32>(rows+next*4);
       let b = cache+4*load<i32>(rows+(h-1-next)*4);
-      let top = data+6*w*next, bottom = data+6*w*(h-1-next);
+      let top = data+6*w*(next-first), bottom = data+6*w*(2*span-1-(next-first));
       for (let x=0; x<(w+1)>>1; ++x) {
         let g = lookup(gain,load<f64>(x2+x*8)+load<f64>(y2+next*8));
         let j = w-1-x;
@@ -131,7 +131,7 @@ export function correct(data: i32, w: i32, h: i32, chroma: f64, cache: i32,
         store<f32>(b+j*4,<f32>(load<u16>(bottom+j*6)*g));
       }
     }
-    let top = data+6*w*y, bottom = data+6*w*(h-1-y);
+    let top = data+6*w*(y-first), bottom = data+6*w*(2*span-1-(y-first));
     for (let x=0; x<(w+1)>>1; ++x) {
       let s = chroma*lookup(scale,load<f64>(x2+x*8)+load<f64>(y2+y*8));
       let dx = (x-cx)*s, dy = (y-cy)*s;
