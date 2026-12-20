@@ -25,6 +25,7 @@ def main():
     parser.add_argument('--iterations', type=int, default=5)
     parser.add_argument('--workers', type=int, default=4)
     parser.add_argument('--npm', action='store_true', help='Compare staged npm single and parallel imports')
+    parser.add_argument('--npm-control', type=Path, help='Previous staged package import probe')
     parser.add_argument('--isolated', action='store_true',
                         help='Use Serial GC and request collection before each timed Java read')
     parser.add_argument('--output', type=Path, default=Path('target/imports.jsonl'))
@@ -38,10 +39,14 @@ def main():
     java = ['java', *heap, '-XX:ActiveProcessorCount=' + str(workers), '-cp']
     engines = {'base': java + [args.base, PROBE], 'head': java + [args.head, PROBE],
                'native': [args.native]}
+    if args.npm_control and not args.npm:
+        parser.error('--npm-control requires --npm')
     if args.npm:
         if args.isolated:
             parser.error('Isolated Java GC is a separate control')
         parallel = 4 if workers >= 4 else 2 if workers >= 2 else 1
+        if args.npm_control:
+            engines['npmBase'] = ['node', str(args.npm_control), '--workers', str(parallel)]
         for count in sorted({1, parallel}):
             engines[f'npm{count}'] = ['node', 'cr3-browser/bench/import.mjs', '--workers', str(count)]
     args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -74,8 +79,9 @@ def main():
                                 fingerprints.add(signature)
                             elif engine.startswith('npm'):
                                 npm_rgb.add(signature)
-                        results[engine].append([median(row[k] for row in rows)
-                                                for k in ('total_ms', 'cpu_ms', 'maxrss_kb')])
+                        results[engine].append([median(row['total_ms'] for row in rows),
+                                                median(row['cpu_ms'] for row in rows),
+                                                max(row['maxrss_kb'] for row in rows)])
                 if len(npm_rgb) > 1:
                     raise ValueError(f'npm RGB changed: {name} {npm_rgb}')
                 if len(fingerprints) != 1:
@@ -83,6 +89,14 @@ def main():
                 summary = {k: list(map(median, zip(*v))) for k, v in results.items()}
                 for engine, (ms, cpu, rss) in summary.items():
                     print(f'{name} {mode} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
+                pairs = [('head', 'base')]
+                if args.npm_control:
+                    pairs.append((f'npm{parallel}', 'npmBase'))
+                for candidate, control in pairs:
+                    time_saved = 1 - summary[candidate][0] / summary['native'][0]
+                    rss_saved = 1 - summary[candidate][2] / summary[control][2]
+                    print(f'{name} {mode} {candidate} time saved vs LibRaw {time_saved:+.1%}, '
+                          f'peak RSS saved vs {control} {rss_saved:+.1%}', flush=True)
                 print('Head time reduction', *(f'{k} {1-summary["head"][0]/summary[k][0]:+.1%}'
                                                for k in ('base', 'native')), flush=True)
 

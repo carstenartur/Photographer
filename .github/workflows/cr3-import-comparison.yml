@@ -51,6 +51,9 @@ jobs:
             (cd "$src" && mvn -B -ntp -Pbenchmarks -pl canon-cr3-benchmark -am -DskipTests package)
           done
           mvn -B -ntp -f cr3-browser/pom.xml package
+          if test -f control/cr3-browser/bench/import.mjs; then
+            (cd control && mvn -B -ntp -f cr3-browser/pom.xml package)
+          fi
       - name: Compare both JVM builds, npm and LibRaw on this runner
         run: |
           mkdir -p target
@@ -58,7 +61,11 @@ jobs:
           jar=canon-cr3-benchmark/target/benchmarks.jar
           compare=(python3 scripts/benchmarks/compare_imports.py "control/$jar" "$jar" "$RUNNER_TEMP/libraw-bench")
           export PATH="$PWD/cr3-browser/target/node:$PATH"
-          "${compare[@]}" --npm --rounds 2 --warmup 2 --iterations 3 | tee target/comparison.txt
+          npm_args=(--npm)
+          if test -f control/cr3-browser/bench/import.mjs; then
+            npm_args+=(--npm-control control/cr3-browser/bench/import.mjs)
+          fi
+          "${compare[@]}" "${npm_args[@]}" --rounds 2 --warmup 2 --iterations 3 | tee target/comparison.txt
           "${compare[@]}" --isolated --output target/isolated.jsonl | tee -a target/comparison.txt
           echo '### Median per import, with full checksums outside the timer' >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' target/comparison.txt >> "$GITHUB_STEP_SUMMARY"

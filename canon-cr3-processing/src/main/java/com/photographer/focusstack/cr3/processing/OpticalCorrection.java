@@ -125,7 +125,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         double[] decode = srgb ? (bits == 16 ? InverseSrgb.USHORT : InverseSrgb.BYTE) : null;
         var packed = Pixels.packed(image);
         Tile[] tiles = new Tile[workers];
-        for (int worker = 0; worker < workers; worker++) tiles[worker] = new Tile();
+        for (int worker = 0; worker < workers; worker++) tiles[worker] = new Tile(mirrored);
         for (int band = 0; band < 3; band++) {
             final int channel = band;
             double colorScale = band == 0 ? redScale : band == 2 ? blueScale : 1;
@@ -284,8 +284,17 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         static final int EDGE = 32;
         // Actual array payload is 56 bytes per output site; reserve 64 for planning.
         static final long RESERVED_BYTES = 64L * EDGE * EDGE;
-        final int[] left = new int[EDGE * EDGE], top = new int[EDGE * EDGE];
-        final double[] fx = new double[EDGE * EDGE], fy = new double[EDGE * EDGE];
+        final int[] left, top;
+        final double[] fx, fy;
+
+        Tile(boolean mirrored) {
+            // Mirrored tiles derive all coordinates while sampling.
+            int sites = mirrored ? 0 : EDGE * EDGE;
+            left = new int[sites];
+            top = new int[sites];
+            fx = new double[sites];
+            fy = new double[sites];
+        }
         final double[] radiance = new double[4 * EDGE * EDGE];
     }
 
@@ -317,7 +326,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         // small displacement inside each 32-pixel source patch. The four
         // mirrored patches share the existing tile's radiance storage.
         private static final int BLOCK = 28;
-        private static final int STRIP = 4 * BLOCK;
+        private static final int STRIP = 2 * BLOCK;
         private static final int BLOCKS_PER_CLAIM = 4;
         private static final int EDGE = Tile.EDGE;
         private static final int PATCH = EDGE * EDGE;

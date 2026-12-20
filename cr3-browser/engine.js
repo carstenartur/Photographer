@@ -17,7 +17,7 @@ export async function execute(operation, input, options, consume) {
     return processDNG(operation,input,options);
   }
   const api = await (runtime ??= initialize());
-  const file = new Int8Array(input);
+  const file = input instanceof Int8Array ? input : new Int8Array(input);
   if (operation === 'preview') {
     const jpeg = api.preview(file);
     if (api.error()) throw Error(api.error());
@@ -29,7 +29,7 @@ export async function execute(operation, input, options, consume) {
     throw RangeError('maxEdge must be between 1 and 8192');
   const partition = operation === 'partition' ? options : null;
   const pixels = api.sensor(file, operation === 'metadata', edge,
-    partition?.part ?? 0, partition?.parts ?? 1, partition?.output ?? null);
+    partition?.part ?? 0, operation === 'directory' ? 0 : partition?.parts ?? 1, partition?.output ?? null);
   if (api.error()) throw Error(api.error());
   const [header, grid] = api.metadata().split(';');
   const fields = header.split(',');
@@ -40,6 +40,7 @@ export async function execute(operation, input, options, consume) {
     pictureStyle: Number(fields[25]), toneSupported: fields[26] === 'true',
     focalLengthMm: Number(fields[27]), lensModel: api.lens(),
     profile: fields.length === 37 ? fields.slice(28).map(Number) : null };
+  if (operation === 'directory') return {metadata,planes:api.planes()};
   if (operation === 'metadata') return metadata;
   const raw = { ...metadata, data: new Uint16Array(pixels.buffer, pixels.byteOffset, pixels.length) };
   if (operation === 'strips') return developStrips(raw, consume, options);

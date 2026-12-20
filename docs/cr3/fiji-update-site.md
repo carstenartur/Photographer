@@ -33,13 +33,22 @@ Open the [Groovy example](../../cr3-imagej/examples/open-cr3-color.groovy) in Fi
 
 For byte-preserving JPEG extraction in Java, use the [embedded-preview extractor](import.md#copy-the-cameras-embedded-jpeg-unchanged). The [ImageIO guide](imageio.md#read-parameters) describes the development controls.
 
+## Open a burst sequence
+
+In builds with **File › Import › CR3 Burst Sequence...**, select the RAW track
+and the first and last sample indices. Indexing starts at zero. Use `-1` for
+the last available sample. The importer opens a virtual stack and loads frames
+on demand. Keep the file accessible. See [output and track choices](../../cr3-imagej/README.md#open-a-burst).
+The CR3 menu commands do not handle DNG. The [ImageIO library](imageio.md#write-and-read-a-bayer-dng)
+and [npm package](../../cr3-browser/README.md#dng) document their DNG support separately.
+
 <a id="opening-large-captures-in-018-development-builds"></a>
 
 ## Opening large captures
 
-Both RAW commands use automatic heap planning. When the normal path fits the estimate, the decoder uses it. With limited headroom, the sensor importer keeps its single dense 16-bit plane and reduces worker workspace; the RGB16 importer can also use compact development and in-place orientation. The worker limit follows the estimated budget. A line beginning `CR3 low-memory:` appears **once per compact read on standard error**. Launching Fiji from a terminal makes this diagnostic visible. If even the one-worker estimate exceeds the budget, the decoder attempts the smallest configuration with one worker. The estimate is advisory and the final image must still fit. Successful compact reads keep the full resolution and sample precision.
+The sensor and color commands use automatic heap planning. When the normal path fits the estimate, the decoder uses it. With limited headroom, the sensor importer keeps its single dense 16-bit plane and reduces worker workspace; the RGB16 importer can also use compact development and in-place orientation. The worker limit follows the estimated budget. A line beginning `CR3 low-memory:` appears **once per compact read on standard error**. Launching Fiji from a terminal makes this diagnostic visible. If even the one-worker estimate exceeds the budget, the decoder attempts the smallest configuration with one worker. The estimate is advisory and the final image must still fit. Successful compact reads keep the full resolution and sample precision.
 
-The sensor window retains one 16-bit plane. The color window normally takes ownership of the three decoded 16-bit RGB planes. Fiji still needs heap to render the composite and keep other open images. If memory runs short, close images you no longer need or increase Fiji's maximum memory and restart. Java 21 supports both commands. Fiji builds using the 0.1.9-SNAPSHOT codec can optionally accelerate eligible C-RAW imports in either menu command when Fiji runs on Java 25 with the Vector API module enabled. [JVM option and memory measurements](wavelet-simd-performance.md)
+The sensor window retains one 16-bit plane. The color window normally takes ownership of the three decoded 16-bit RGB planes. Fiji still needs heap to render the composite and keep other open images. If memory runs short, close images you no longer need or increase Fiji's maximum memory and restart. Java 21 supports both commands. Fiji builds with the vector-enabled codec can optionally accelerate eligible C-RAW imports in either menu command when Fiji runs on Java 25 with the Vector API module enabled. [JVM option and memory measurements](wavelet-simd-performance.md)
 
 The [complete-import measurements](optimization-2026-11-19/README.md) time fresh ImageIO reads and report the corresponding JVM memory measurements. Opening and drawing the Fiji window is a separate host operation. The [installed-plugin QA](fiji-qa-2026-11-19/README.md) checks complete sensor and RGB16 outputs, constrained-heap imports, both menu commands and the interactive composite display.
 

@@ -3,6 +3,7 @@ package browser;
 import com.photographer.focusstack.cr3.container.Cr3Parser;
 import com.photographer.focusstack.cr3.container.Cr3Track;
 import com.photographer.focusstack.cr3.raw.codec.CrxHeader;
+import com.photographer.focusstack.cr3.raw.codec.BrowserPlanes;
 import com.photographer.focusstack.cr3.raw.codec.CrxLosslessRawDecoder;
 import com.photographer.focusstack.cr3.raw.codec.CrxSensorDecoder;
 import com.photographer.focusstack.cr3.raw.codec.BayerCells;
@@ -22,6 +23,8 @@ import java.io.IOException;
 
 public final class Decoder {
     private static String metadata;
+    private static Int32Array planes;
+    @JSExport public static Int32Array planes() { return planes; }
     private static String model;
     private static String lens;
     @JSExport public static String lens() { return lens; }
@@ -39,6 +42,7 @@ public final class Decoder {
     public static Int16Array sensor(Int8Array file, boolean inspect, int maxEdge,
             int part, int parts, Int16Array output) {
         metadata = null;
+        planes = null;
         error = null;
         try {
             var input = new ImageInputStream(file);
@@ -94,6 +98,12 @@ public final class Decoder {
             var version = CrxHeader.detectVersion(cmp, cncv == null ? null : cncv.versionString());
             var decoder = CrxSensorDecoder.prepare(input, frame.offset(), Math.toIntExact(frame.size()),
                     w, h, depth, version, cmp);
+            if (parts == 0) {
+                if (cmp.isLossless()) {
+                    planes = BrowserPlanes.directory(decoder, Math.toIntExact(frame.offset()), file.getLength());
+                }
+                return null;
+            }
             if (maxEdge > 0) {
                 var cells = BayerCells.read(decoder, left, top, width, height, maxEdge, 1);
                 metadata += ";" + cells.width() + "," + cells.height();
