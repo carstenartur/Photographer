@@ -1,23 +1,43 @@
 <!doctype html>
 <meta charset="utf-8">
-<title>Photographer Safari test</title>
-<pre id="status">Decoding…</pre>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photographer HTTP test</title>
+<pre id="status"></pre>
 <script type="module">
-const report = { userAgent: navigator.userAgent, images: [] };
+const report = {userAgent:navigator.userAgent, images:[]};
 try {
-  const {decodePreview, renderPreview} = await import('../index.js');
-  for (const name of ['sample', 'eosr-iso-low']) {
-    const file = await (await fetch('/' + name + '.cr3')).blob();
-    const frame = await decodePreview(file);
-    const preview = renderPreview(frame);
-    if (!frame.corrected || !frame.toned || preview.width < 500 ||
-        !preview.data.some((value, i) => i%4 !== 3 && value > 0)) throw Error('Invalid preview');
-    report.images.push([frame.metadata.cameraModel, frame.width, frame.height]);
+  await import('../viewer.js');
+  const mark = stage => fetch('/mark', {method:'POST', body:stage});
+  for (const name of ['sample','eosr-iso-low']) {
+    const image = document.createElement('cr3-image');
+    image.setAttribute('controls', '');
+    image.setAttribute('loading', 'lazy');
+    const stages = [];
+    const ready = new Promise((resolve,reject) => {
+      image.addEventListener('cr3error', e => reject(e.detail));
+      image.addEventListener('cr3stage', ({detail}) => {
+        stages.push(detail);
+        if (detail.stage === 'preview') resolve();
+      });
+    });
+    image.setAttribute('src', '/' + name + '.cr3');
+    await mark(name + '/jpeg');
+    document.body.prepend(image);
+    await ready;
+    const c = image.shadowRoot.querySelector('canvas');
+    if (stages.length !== 2 || stages[1].bytes > 300000 || c.width < 1000) throw Error('Expected partial JPEG');
+    await mark(name + '/raw');
+    await image.develop();
+    await mark('idle');
+    if (stages[2].bytes !== stages[2].size || c.width < 500 ||
+        !image.shadowRoot.querySelector('output').textContent.includes('Optik korrigiert') ||
+        !c.getContext('2d').getImageData(0,0,c.width,c.height).data.some((v,i)=>i%4!==3 && v>0))
+      throw Error('Invalid RAW');
+    report.images.push({name,stages});
+    image.remove();
   }
   report.ok = true;
-} catch (error) {
-  report.error = String(error);
-}
+} catch (error) { report.error = String(error); }
 document.querySelector('#status').textContent = JSON.stringify(report);
 await fetch('/result', {method:'POST', body:JSON.stringify(report)});
 </script>

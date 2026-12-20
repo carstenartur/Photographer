@@ -2,6 +2,8 @@
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
+import time
 from pathlib import Path
 from queue import Queue
 from subprocess import check_output, run
@@ -13,6 +15,23 @@ fixtures = root.parent / 'canon-cr3-imageio/src/test/resources/samples'
 results = Queue()
 
 
+peaks = {}
+stage = 'idle'
+
+
+def sample_memory():
+    # Report the largest renderer RSS, including the browser baseline.
+    while True:
+        key = stage
+        if key != 'idle':
+            rows = check_output(['ps', '-axo', 'rss=,command='], text=True).splitlines()
+            rss = max((int(row.split()[0]) for row in rows
+                       if 'sandbox-policy' not in row and re.search(r'WebKit[.]WebContent|WebKitWebProcess|WPEWebProcess|--type=renderer', row)), default=0)
+            if stage == key:
+                peaks[key] = max(peaks.get(key, 0), rss)
+        time.sleep(0.05)
+
+
 class Handler(SimpleHTTPRequestHandler):
     def translate_path(self, path):
         name = urlsplit(path).path
@@ -20,7 +39,38 @@ class Handler(SimpleHTTPRequestHandler):
             return str(fixtures / name[1:])
         return super().translate_path(path)
 
+    def do_GET(self):
+        path = Path(self.translate_path(self.path))
+        match = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range', ''))
+        if not match or path.parent != fixtures:
+            return super().do_GET()
+        start, end = map(int, match.groups())
+        total = path.stat().st_size
+        end = min(end, total - 1)
+        if start > end:
+            return self.send_error(416)
+        self.send_response(206)
+        self.send_header('Content-Range', f'bytes {start}-{end}/{total}')
+        self.send_header('Content-Length', str(end-start+1))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        with path.open('rb') as stream:
+            stream.seek(start)
+            remaining = end-start+1
+            while remaining:
+                chunk = stream.read(min(remaining, 65536))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                remaining -= len(chunk)
+
     def do_POST(self):
+        global stage
+        if self.path == '/mark':
+            stage = self.rfile.read(min(64, int(self.headers['Content-Length']))).decode()
+            self.send_response(204)
+            self.end_headers()
+            return
         size = int(self.headers.get('Content-Length', '0'))
         if self.path != '/result' or not 1 <= size <= 4096:
             return self.send_error(400)
@@ -38,8 +88,10 @@ def devices():
 
 
 def check(label, *command):
+    peaks.clear()
     run([*command, f'http://127.0.0.1:{server.server_port}/test/safari.html'], check=True)
     report = results.get(timeout=150)
+    report["rendererKiB"] = peaks.copy()
     print(label, report, flush=True)
     if not report.get('ok'):
         raise RuntimeError(report)
@@ -47,6 +99,7 @@ def check(label, *command):
 
 if __name__ == '__main__':
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(Handler, directory=root))
+    Thread(target=sample_memory, daemon=True).start()
     Thread(target=server.serve_forever, daemon=True).start()
     try:
         check('macOS Safari', 'open', '-a', 'Safari')
