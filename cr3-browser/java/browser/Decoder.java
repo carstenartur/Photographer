@@ -51,7 +51,7 @@ public final class Decoder {
             var gains = color == null ? null : color.whiteBalanceMultipliers();
             if (gains == null) gains = info.whiteBalanceMultipliers();
             int black = color == null ? 0 : (color.redBlack() + color.greenRedBlack()
-                    + color.greenBlueBlack() + color.blueBlack()) / 4;
+                    + color.greenBlueBlack() + color.blueBlack() + 2) / 4;
             int white = color == null || color.white() <= black ? (1 << depth) - 1 : color.white();
             metadata += "," + info.isoSpeed() + "," + info.orientation() + "," + black + "," + white;
             for (double gain : gains == null ? new double[]{1, 1, 1} : gains) metadata += "," + gain;

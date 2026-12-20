@@ -34,6 +34,9 @@ public final class CameraToneCurve {
         String model = cameraModel.strip();
         return ("Canon PowerShot G5 X Mark II".equalsIgnoreCase(model)
                 && (pictureStyle == 0x84 || pictureStyle == 0x85))
+                || ("Canon EOS R5".equalsIgnoreCase(model) && pictureStyle == 0x81)
+                || ("Canon EOS-1D X Mark III".equalsIgnoreCase(model) && pictureStyle == 0x81)
+                || ("Canon EOS R7".equalsIgnoreCase(model) && pictureStyle == 0x87)
                 || ("Canon EOS R".equalsIgnoreCase(model)
                 && (pictureStyle == 0x81 || pictureStyle == 0x83 || pictureStyle == 0x87));
     }

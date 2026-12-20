@@ -10,7 +10,7 @@ decoder. No camera software, server or Java installation is needed at runtime.
 npm install @carstenhammer/cr3-decoder@alpha
 ```
 
-For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.5`.
+For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.0-alpha.6`.
 
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
@@ -169,6 +169,11 @@ awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ".cr3"}' photos/SOURCES
 ```
 
 ## Development and scope
+
+Alpha 6 reads as-shot white balance and sensor levels from Canon ColorData
+versions 16–19, 32, 33, 48 and 65. The gallery uses a display curve for the
+EOS R5 and EOS-1D X Mark III (style 0x81) and EOS R7 (0x87). Use
+`cameraTone: false` for linear output. Camera JPEG colours remain a reference.
 
 Full development uses bilinear demosaicing with reflected edges, a single
 averaged CTMD black level, as-shot gains and the Photographer camera matrix.
