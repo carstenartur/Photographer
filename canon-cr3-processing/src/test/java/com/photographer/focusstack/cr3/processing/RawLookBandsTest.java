@@ -19,7 +19,7 @@ class RawLookBandsTest {
         var a = planar.createBufferedImage(width, height);
         var b = interleaved.createBufferedImage(width, height);
         var samples = new SplittableRandom(723).ints(3L * width * height, 0, 65536).toArray();
-        for (var look : new RawLook[]{RawLook.CAMERA, RawLook.NATURAL}) {
+        for (var look : new RawLook[]{RawLook.DEFAULT, RawLook.CAMERA, RawLook.NATURAL}) {
             a.getRaster().setPixels(0, 0, width, height, samples);
             b.getRaster().setPixels(0, 0, width, height, samples);
             look.apply(a, "Canon EOS R5", 0x81, 3);

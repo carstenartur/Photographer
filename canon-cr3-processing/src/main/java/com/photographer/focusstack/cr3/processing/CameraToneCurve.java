@@ -77,6 +77,16 @@ public final class CameraToneCurve {
         for (int i = first; i < end; i++) {
             int r = Short.toUnsignedInt(red[i]), g = Short.toUnsignedInt(green[i]), b = Short.toUnsignedInt(blue[i]);
             int peak = Math.max(r, Math.max(g, b));
+            if (peak == MAX) continue;
+            // Most pixels have all three channels on the power segment.
+            // Test the lowest once, then reuse the scale for the entire pixel.
+            if (Math.min(r, Math.min(g, b)) > Tables.POWER_CUTOFF[peak]) {
+                double scale = Tables.POWER_SCALE[peak];
+                red[i] = (short) scalePower(r, scale);
+                green[i] = (short) scalePower(g, scale);
+                blue[i] = (short) scalePower(b, scale);
+                continue;
+            }
             red[i] = (short) applyGain(r, peak);
             green[i] = (short) applyGain(g, peak);
             blue[i] = (short) applyGain(b, peak);
@@ -99,9 +109,13 @@ public final class CameraToneCurve {
         // The per-peak cutoff requires both the input and the scaled output to be in that segment.
         if (peak == MAX) return channel;
         if (channel > Tables.POWER_CUTOFF[peak]) {
-            return Math.min(MAX - 1, (int) ((channel + SRGB_OFFSET) * Tables.POWER_SCALE[peak] - SRGB_OFFSET + .5));
+            return scalePower(channel, Tables.POWER_SCALE[peak]);
         }
         return Short.toUnsignedInt(Srgb16Encoder.encode(Tables.LINEAR[channel] * Tables.GAIN[peak]));
+    }
+
+    private static int scalePower(int channel, double scale) {
+        return Math.min(MAX - 1, (int) ((channel + SRGB_OFFSET) * scale - SRGB_OFFSET + .5));
     }
 
     static double mapPeak(double x) {

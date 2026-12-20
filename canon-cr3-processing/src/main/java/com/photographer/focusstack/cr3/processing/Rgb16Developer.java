@@ -277,11 +277,14 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             channels[1][i] = quantize(green);
             channels[2][i] = quantize(blue);
         } else {
-            for (int band = 0; band < 3; band++) {
-                double[] row = matrix[band];
-                channels[band][i] = quantize(row[0] * red + row[1] * green + row[2] * blue);
-            }
+            channels[0][i] = project(matrix[0], red, green, blue);
+            channels[1][i] = project(matrix[1], red, green, blue);
+            channels[2][i] = project(matrix[2], red, green, blue);
         }
+    }
+
+    private short project(double[] row, double red, double green, double blue) {
+        return quantize(row[0] * red + row[1] * green + row[2] * blue);
     }
 
     private short quantize(double linear) {
