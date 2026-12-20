@@ -94,12 +94,21 @@ function lookup(table: i32, index: f64): f64 {
 }
 
 @inline
-function sample(cache: i32, rows: i32, x: i32, y: i32, fx: f64, fy: f64): u16 {
-  let a = cache+4*(load<i32>(rows+y*4)+x);
-  let b = cache+4*(load<i32>(rows+y*4+4)+x);
-  let upper = <f64>load<f32>(a)+fx*(<f64>load<f32>(a+4)-load<f32>(a));
-  let lower = <f64>load<f32>(b)+fx*(<f64>load<f32>(b+4)-load<f32>(b));
-  return <u16>min(65535.0,upper+fy*(lower-upper)+0.5);
+function line(a: i32, b: i32, fx: v128): v128 {
+  let left = pair(load<f32>(a),load<f32>(b));
+  let right = pair(load<f32>(a+4),load<f32>(b+4));
+  return f64x2.add(left,f64x2.mul(fx,f64x2.sub(right,left)));
+}
+
+@inline
+function samplePair(cache: i32, rows: i32, l: i32, r: i32, y: i32, fx: v128, fy: f64,
+                    dst: i32, x: i32, j: i32): void {
+  let a = cache+4*load<i32>(rows+y*4), b = cache+4*load<i32>(rows+y*4+4);
+  let upper = line(a+4*l,a+4*r,fx), lower = line(b+4*l,b+4*r,fx);
+  let value = f64x2.add(upper,f64x2.mul(f64x2.splat(fy),f64x2.sub(lower,upper)));
+  let rounded = f64x2.min(f64x2.splat(65535),f64x2.add(value,f64x2.splat(0.5)));
+  store<u16>(dst+6*x,<u16>f64x2.extract_lane(rounded,0));
+  store<u16>(dst+6*j,<u16>f64x2.extract_lane(rounded,1));
 }
 
 // A worker owns one channel at a time, including its private rolling cache.
@@ -130,10 +139,9 @@ export function correct(data: i32, w: i32, h: i32, chroma: f64, cache: i32,
       let rx = min(<f64>(w-1),cx-dx), by = min(<f64>(h-1),cy-dy);
       let l = <i32>sx, t = <i32>sy, r = min(w-2,<i32>rx), b = min(h-2,<i32>by);
       let j = w-1-x;
-      store<u16>(top+6*x,sample(cache,rows,l,t,sx-l,sy-t));
-      store<u16>(top+6*j,sample(cache,rows,r,t,rx-r,sy-t));
-      store<u16>(bottom+6*x,sample(cache,rows,l,b,sx-l,by-b));
-      store<u16>(bottom+6*j,sample(cache,rows,r,b,rx-r,by-b));
+      let fx = pair(sx-l,rx-r);
+      samplePair(cache,rows,l,r,t,fx,sy-t,top,x,j);
+      samplePair(cache,rows,l,r,b,fx,by-b,bottom,x,j);
     }
   }
 }

@@ -317,6 +317,28 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
     double distortionScale(double r) { return model().distortionScale(r); }
     double attenuation(double rSquared) { return model().attenuation(rSquared); }
 
+    interface MirrorKernel {
+        void interpolate(double[] src, int a, int b, int c, int d, int stride,
+                         double fx, double gx, double fy, double gy, short[] out,
+                         int top, int bottom, int left, int right);
+    }
+
+    private static final MirrorKernel MIRROR = mirrorKernel();
+
+    private static MirrorKernel mirrorKernel() {
+        if (Runtime.version().feature() != 25 || ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
+            return null;
+        }
+        try {
+            return (MirrorKernel) Class.forName("com.photographer.focusstack.cr3.processing.OpticalVectors")
+                    .getDeclaredConstructor().newInstance();
+        } catch (ClassNotFoundException | LinkageError unavailable) {
+            return null;
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
     private final class Frame extends OpticalModel.Grid {
         Frame(int width, int height, double shadingStrength) {
             OpticalCorrection.this.model().super(width, height, shadingStrength);
@@ -439,6 +461,12 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                     int rx = width - 1 - x;
                     double fx = sx - (int) sx, gx = mx - (int) mx;
                     double fy = sy - (int) sy, gy = my - (int) my;
+                    if (MIRROR != null) {
+                        MIRROR.interpolate(shaded, upper * EDGE + left, PATCH + upper * EDGE + right,
+                                2 * PATCH + lower * EDGE + left, 3 * PATCH + lower * EDGE + right,
+                                EDGE, fx, gx, fy, gy, output, top, bottom, x, rx);
+                        continue;
+                    }
                     output[top + x] = sample(shaded, upper * EDGE + left, 1, EDGE, fx, fy);
                     output[top + rx] = sample(shaded, PATCH + upper * EDGE + right, -1, EDGE, gx, fy);
                     output[bottom + x] = sample(shaded, 2 * PATCH + lower * EDGE + left, 1, -EDGE, fx, gy);
