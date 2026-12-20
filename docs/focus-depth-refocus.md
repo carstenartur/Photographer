@@ -334,3 +334,17 @@ saved as [mDFF CSV](../examples/focus-pilot/depth-refocus-mdff.csv),
 - Author [projection](https://github.com/MaximilianStaab/mDFF/blob/master/python/project_pointclouds.py) and [HDF5 packing](https://github.com/MaximilianStaab/mDFF/blob/master/python/pack_to_h5.py) establish depth units, RGB conversion and the storage-order limitation.
 - Tedla, Zhang, Zhang and Xin, [Learning to Refocus with Video Diffusion Models](https://learn2refocus.github.io/), SIGGRAPH Asia 2025; only the existing pinned original-JPEG sample is used.
 - [Guided Image Filtering](https://people.csail.mit.edu/kaiming/eccv10/index.html) discusses edge-preserving guidance and texture transfer. The present implementation uses the explicitly described bilateral filter, not that implementation.
+
+## Calibrated axial distance
+
+Use FocusPlanes.metricDepth before encoding the preview. For each one-based
+focus step measure a planar target's axial distance in metres from the optical
+centre. Bind profile to camera, lens, zoom, aperture and exact sweep. Use
+independent intermediate distances to bound interpolation and calibration
+error in metres and repeated sweeps to bound planeError in steps. Confidence
+only gates validity. Bounds are conditional on these empirical errors.
+MetricDepth.convert linearly interpolates the measured sequence and masks
+uncertain edges with NaN. Map.project needs undistorted pixel coordinates
+and intrinsics in pixels on the registered canvas. Three double maps cost
+24 bytes per pixel in addition to inputs. The synthetic test checks arithmetic,
+not real-world camera accuracy. Relative previews remain the default.
