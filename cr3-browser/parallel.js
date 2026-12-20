@@ -101,33 +101,44 @@ async function processFrame(operation, file, options, module) {
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // After entropy decoding the compressed bytes are dead. Keep the
   // Bayer plane live until the last pair of strips has been rendered.
-  const cacheBytes = corrected ? 4*optics.capacity : 0;
-  const cache = fileStart+3*cacheBytes <= src ? fileStart : src+2*size;
-  let cursor = Math.max(src+2*size,cache+3*cacheBytes);
+  let unused = fileStart, cursor = src+8*Math.ceil(size/4);
+  function allocate(bytes) {
+    // All clients overwrite their slots before reading them. Only reuse
+    // storage on the compressed side of the still-live sensor plane.
+    const aligned = Math.ceil(bytes/8)*8;
+    if (unused+aligned <= src) {
+      unused += aligned;
+      return unused-aligned;
+    }
+    cursor += aligned;
+    return cursor-aligned;
+  }
+  const half = Math.ceil(h/2);
+  const future = corrected ? Math.min(half,optics.future) : 0;
+  const fit = Math.floor((src-fileStart)/(12*w));
+  const span = Math.min(half,fit >= 96 ? Math.min(192,fit) : 192);
+  const dst = allocate(12*w*span);
+  const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
   const tables = [];
   function reserve(array) {
-    cursor = Math.ceil(cursor/8)*8;
-    tables.push([cursor,array]);
-    cursor += array.byteLength;
-    return cursor-array.byteLength;
+    const offset = allocate(array.byteLength);
+    tables.push([offset,array]);
+    return offset;
   }
   const matrix = reserve(Float64Array.from(m));
   const maps = corrected && [optics.offsets,optics.x2,optics.y2,optics.gain,optics.scale].map(reserve);
   const lut = toned && reserve(table);
-  const dst = cursor;
-  const block = 192, half = Math.ceil(h/2);
-  const future = corrected ? Math.min(half,optics.future) : 0;
-  const span = Math.min(half,block+future);
-  ensure(dst+12*w*span);
+  ensure(cursor);
   for (const [offset,array] of tables) new array.constructor(memory.buffer,offset,array.length).set(array);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
   const data = new Uint16Array(3*w*h);
   const band = new Uint16Array(memory.buffer,dst,6*w*span);
   const chroma = corrected && [meta.profile[3],1,meta.profile[4]];
-  for (let first=0; first<half; first+=block) {
-    const end = Math.min(half,first+block);
-    // Previous iterations left the lookahead in the three channel rings.
-    const from = first ? Math.min(half,first+future) : 0;
+  // Negative output indices prime the channel rings. Each subsequent
+  // incoming row is consumed before its slot becomes corrected output.
+  for (let first=-future, end; first<half; first=end) {
+    end = Math.min(first < 0 ? 0 : half, first+span);
+    const from = first+future;
     const until = Math.min(half,end+future);
     if (from < until) await each(i => {
       const bottom = i >= parts/2;
@@ -135,9 +146,9 @@ async function processFrame(operation, file, options, module) {
       const j = i%(parts/2);
       const a = bottom ? h-split(j+1) : split(j);
       const b = bottom ? h-split(j) : split(j+1);
-      const offset = bottom ? 2*span-h+first : -first;
+      const offset = bottom ? 2*span-h+from : -from;
       // Lossless jobs already installed this frame's kernel on every worker.
-      const init = !planes && first === 0 ? {module,memory} : {};
+      const init = !planes && from === 0 ? {module,memory} : {};
       return {task:'render',...init,args:[
         src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
         a,b,corrected ? 0 : lut,table instanceof Float64Array]};
@@ -146,9 +157,10 @@ async function processFrame(operation, file, options, module) {
       await Promise.all(chroma.slice(0,parts).map(async (_,worker) => {
         for (let c=worker; c<3; c+=parts)
           await send(worker,{task:'correct',args:[
-            dst+2*c,w,h,chroma[c],cache+c*cacheBytes,...maps,future,first,end,span]});
+            dst+2*c,w,h,chroma[c],caches[c],...maps,future,first,end,span]});
       }));
     }
+    if (first < 0) continue;
     const count = end-first, lower = Math.min(count,h-first-half);
     if (corrected && toned) await each(i => {
       const bottom = i >= parts/2;

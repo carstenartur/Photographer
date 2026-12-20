@@ -67,9 +67,9 @@ class Cr3MemoryPolicyTest {
 
     @Test
     void reservesToneTablesAlongsideOpticalWorkAndLaterCopies() throws Exception {
-        // Three double tables and one int table remain shared across imports
-        // and later copies; conservatively retain them alongside optical scratch.
-        long toneTables = 65536L * (3 * Double.BYTES + Integer.BYTES);
+        // Gain and scale span all peaks. The cutoff is unsigned 16-bit.
+        // Only the low fifth needs an inverse-transfer table.
+        long toneTables = 65536L * (2 * Double.BYTES + Character.BYTES) + 13108L * Double.BYTES;
         long encoderTables = BayerDemosaicer.estimateSrgb16TableBytes();
         for (var depth : Cr3DecodeOptions.BitDepth.values()) {
             var neutral = Cr3DecodeOptions.rawProcessed(depth)

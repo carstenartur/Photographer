@@ -4,7 +4,14 @@ let base: i32, pos: i32, limit: i32, k: i32, runIndex: i32;
 
 // The coordinator fills the immutable table once in the reserved page.
 const PREFIX: i32 = 32768;
+const WIDTHS: i32 = PREFIX+4096;
 export function initializeRice(): void {
+  for (let k=0; k<=15; k++) {
+    for (let units=0; units<=12; units++) {
+      let next = max(0,min(15,k-<i32>(units==0)+<i32>(units>=6)+<i32>(units>=12)));
+      store<u8>(WIDTHS+16*k+units,<u8>next);
+    }
+  }
   for (let width=0; width<8; ++width) {
     for (let byte=1; byte<256; ++byte) {
       let zeros = clz(byte)-24, size = zeros+1+width;
@@ -160,7 +167,7 @@ export function lossless(start: i32, bytes: i32, out: i32, width: i32, rows: i32
       left = reconstruct(prediction,symbol);
       store<u16>(out+4*x++,left);
       let units = ((symbol&~1)+2*abs(right-above)) >>> widthK;
-      widthK = max(0,min(15,widthK-<i32>(units==0)+<i32>(units>=6)+<i32>(units>=12)));
+      widthK = load<u8>(WIDTHS+16*widthK+min(units,12));
       diagonal = above;
       above = right;
     }

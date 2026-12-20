@@ -125,9 +125,10 @@ the scratch space can reach a full plane.
 [Workspace and sampling measurements](../cr3-results/2026-12-15-windowed-import/README.md)
 [Optical processing](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java)
 
-The heap planner reserves the shared tone tables (1,835,008 array-payload bytes)
-alongside processing workspace and later copies. This existing table storage
-was previously omitted from the shared reserve. The estimate does not initialize
+The heap planner reserves 1,284,512 bytes of shared tone-table payload
+alongside processing workspace and later copies. Scale and gain use doubles,
+and the cutoff is an unsigned 16-bit code. The inverse transfer table covers
+the lowest fifth of the code range because the calibrated gain is at least 0.1. The estimate does not initialize
 it, and conservatively reserves first use even when optical scratch can be
 reclaimed before tone or the tables were already initialized. Only the encoder
 is deducted from optical workspace because that workspace already includes it.

@@ -150,13 +150,13 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
                              double[] originalAbove, double[] originalBelow) {
         // A zero on either end lets the same sums handle borders. Divisors count only real neighbors.
         int rowLength = image.width() + 2;
-        double[] above = new double[rowLength];
+        // Each seam side has a unique reader. The upper halo becomes
+        // writable scratch once its first row has been consumed.
+        double[] above = originalAbove != null ? originalAbove : new double[rowLength];
         double[] current = new double[rowLength];
         double[] below = new double[rowLength];
         if (originalAbove == null) {
             correctRow(first - 1, above);
-        } else {
-            System.arraycopy(originalAbove, 0, above, 0, rowLength);
         }
         correctRow(first, current);
 
@@ -172,7 +172,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         int interiorEnd = Math.min(rowEnd, image.width() - 1);
         for (int y = first; y < end; y++) {
             if (y + 1 == end && originalBelow != null) {
-                System.arraycopy(originalBelow, 0, below, 0, rowLength);
+                below = originalBelow;
             } else {
                 correctRow(y + 1, below);
             }
@@ -265,9 +265,18 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
                 case GREEN_IN_RED_ROW, GREEN_IN_BLUE_ROW -> gains[1];
                 case BLUE -> gains[2];
             };
-            for (int x = from + ((from ^ phase) & 1); x < to; x += 2) {
-                double corrected = Math.max(0.0, (double) image.sample(offset + x) - pedestal);
-                row[x + 1] = corrected * scale / whiteLevel;
+            int start = from + ((from ^ phase) & 1);
+            short[] samples = image.unsignedShorts();
+            if (samples != null && pedestal >= 0) {
+                for (int x = start; x < to; x += 2) {
+                    int corrected = Math.max(0, (samples[offset + x] & 0xffff) - pedestal);
+                    row[x + 1] = corrected * scale / whiteLevel;
+                }
+            } else {
+                for (int x = start; x < to; x += 2) {
+                    double corrected = Math.max(0.0, (double) image.sample(offset + x) - pedestal);
+                    row[x + 1] = corrected * scale / whiteLevel;
+                }
             }
         }
     }
