@@ -1,0 +1,129 @@
+// Memory is allocated by the coordinator. All addresses are byte offsets.
+// No managed allocations or writes to the module's static storage.
+@inline
+function pair(a: f64, b: f64): v128 {
+  return f64x2.replace_lane(f64x2.splat(a), 1, b);
+}
+
+@inline
+function avg(a: v128, b: v128): v128 {
+  return f64x2.mul(f64x2.add(a, b), f64x2.splat(0.5));
+}
+
+@inline
+function pixels(p: i32): v128 {
+  return pair(load<u16>(p), load<u16>(p+2));
+}
+
+@inline
+function horizontal(p: i32, left: i32, right: i32): v128 {
+  return pair((<f64>load<u16>(p+left)+load<u16>(p+2))*0.5,
+              (<f64>load<u16>(p)+load<u16>(p+right))*0.5);
+}
+
+@inline
+function subtract(value: v128, black: f64): v128 {
+  return f64x2.max(f64x2.splat(0), f64x2.sub(value, f64x2.splat(black)));
+}
+
+@inline
+function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
+  let v = f64x2.add(f64x2.add(f64x2.mul(r, f64x2.splat(load<f64>(m))),
+    f64x2.mul(g, f64x2.splat(load<f64>(m+8)))), f64x2.mul(b, f64x2.splat(load<f64>(m+16))));
+  v = f64x2.min(f64x2.splat(65535), f64x2.add(v, f64x2.splat(0.5)));
+  store<u16>(p, <u16><u32>f64x2.extract_lane(v, 0));
+  store<u16>(p+6, <u16><u32>f64x2.extract_lane(v, 1));
+}
+
+// Red site is relative to the cropped origin. Reflect at the active edges.
+export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
+    red: i32, black: f64, matrix: i32, start: i32, end: i32): void {
+  for (let y=start; y<end; ++y) {
+    let up = y == 0 ? stride : -stride, down = y == h-1 ? -stride : stride;
+    let redRow = (y&1) == red>>1;
+    for (let x=0; x<w; x+=2) {
+      // For an odd width the final pair overlaps by one pixel.
+      let col = min(x, w-2);
+      let p = src + y*stride + col*2;
+      let l = col == 0 ? 2 : -2, r = col == w-2 ? 0 : 4;
+      let center = pixels(p), a = horizontal(p,l,r);
+      let b = avg(pixels(p+up), pixels(p+down));
+      let cross = avg(a,b), diag = avg(horizontal(p+up,l,r), horizontal(p+down,l,r));
+      let greenFirst = ((col ^ red)&1) == <i32>redRow;
+      let near = greenFirst ? i64x2.shuffle(a,center,0,3) : i64x2.shuffle(center,a,0,3);
+      let far = greenFirst ? i64x2.shuffle(b,diag,0,3) : i64x2.shuffle(diag,b,0,3);
+      let green = greenFirst ? i64x2.shuffle(center,cross,0,3) : i64x2.shuffle(cross,center,0,3);
+      let rv = subtract(redRow ? near : far,black), gv = subtract(green,black);
+      let bv = subtract(redRow ? far : near,black);
+      let out = dst + (y*w+col)*6;
+      channel(out,matrix,rv,gv,bv);
+      channel(out+2,matrix+24,rv,gv,bv);
+      channel(out+4,matrix+48,rv,gv,bv);
+    }
+  }
+}
+
+export function tone(p: i32, end: i32, lut: i32, peak: bool): void {
+  if (!peak) {
+    for (; p<end; p+=2) store<u16>(p,load<u16>(lut+2*<i32>load<u16>(p)));
+    return;
+  }
+  for (; p<end; p+=6) {
+    let a = load<u16>(p), b = load<u16>(p+2), c = load<u16>(p+4);
+    let g = load<f64>(lut+8*<i32>max(a,max(b,c)));
+    store<u16>(p,<u16>(a*g+0.5));
+    store<u16>(p+2,<u16>(b*g+0.5));
+    store<u16>(p+4,<u16>(c*g+0.5));
+  }
+}
+
+@inline
+function lookup(table: i32, index: f64): f64 {
+  let i = <i32>index, p = table+i*8;
+  return load<f64>(p)+(index-i)*(load<f64>(p+8)-load<f64>(p));
+}
+
+@inline
+function sample(cache: i32, rows: i32, x: i32, y: i32, fx: f64, fy: f64): u16 {
+  let a = cache+4*(load<i32>(rows+y*4)+x);
+  let b = cache+4*(load<i32>(rows+y*4+4)+x);
+  let upper = <f64>load<f32>(a)+fx*(<f64>load<f32>(a+4)-load<f32>(a));
+  let lower = <f64>load<f32>(b)+fx*(<f64>load<f32>(b+4)-load<f32>(b));
+  return <u16>min(65535.0,upper+fy*(lower-upper)+0.5);
+}
+
+// A worker owns one channel at a time, including its private rolling cache.
+export function correct(data: i32, w: i32, h: i32, chroma: f64, cache: i32,
+    rows: i32, x2: i32, y2: i32, gain: i32, scale: i32, future: i32): void {
+  let cx = (w-1)*0.5, cy = (h-1)*0.5, next = 0;
+  let half = (h+1)>>1;
+  for (let y=0; y<half; ++y) {
+    let end = min(y+future+1,half);
+    for (; next<end; ++next) {
+      let a = cache+4*load<i32>(rows+next*4);
+      let b = cache+4*load<i32>(rows+(h-1-next)*4);
+      let top = data+6*w*next, bottom = data+6*w*(h-1-next);
+      for (let x=0; x<(w+1)>>1; ++x) {
+        let g = lookup(gain,load<f64>(x2+x*8)+load<f64>(y2+next*8));
+        let j = w-1-x;
+        store<f32>(a+x*4,<f32>(load<u16>(top+x*6)*g));
+        store<f32>(a+j*4,<f32>(load<u16>(top+j*6)*g));
+        store<f32>(b+x*4,<f32>(load<u16>(bottom+x*6)*g));
+        store<f32>(b+j*4,<f32>(load<u16>(bottom+j*6)*g));
+      }
+    }
+    let top = data+6*w*y, bottom = data+6*w*(h-1-y);
+    for (let x=0; x<(w+1)>>1; ++x) {
+      let s = chroma*lookup(scale,load<f64>(x2+x*8)+load<f64>(y2+y*8));
+      let dx = (x-cx)*s, dy = (y-cy)*s;
+      let sx = max(0.0,cx+dx), sy = max(0.0,cy+dy);
+      let rx = min(<f64>(w-1),cx-dx), by = min(<f64>(h-1),cy-dy);
+      let l = <i32>sx, t = <i32>sy, r = min(w-2,<i32>rx), b = min(h-2,<i32>by);
+      let j = w-1-x;
+      store<u16>(top+6*x,sample(cache,rows,l,t,sx-l,sy-t));
+      store<u16>(top+6*j,sample(cache,rows,r,t,rx-r,sy-t));
+      store<u16>(bottom+6*x,sample(cache,rows,l,b,sx-l,by-b));
+      store<u16>(bottom+6*j,sample(cache,rows,r,b,rx-r,by-b));
+    }
+  }
+}

@@ -13,6 +13,8 @@ import com.photographer.focusstack.cr3.processing.ToneModel;
 import com.photographer.focusstack.cr3.processing.DualIlluminantColorMatrix;
 import com.photographer.focusstack.cr3.processing.LensCalibration;
 import org.teavm.jso.JSExport;
+import org.teavm.jso.JSBody;
+import org.teavm.jso.typedarrays.Int32Array;
 import org.teavm.jso.typedarrays.Int8Array;
 import org.teavm.jso.typedarrays.Int16Array;
 
@@ -29,8 +31,13 @@ public final class Decoder {
     @JSExport public static String metadata() { return metadata; }
     @JSExport public static String error() { return error; }
 
+    @JSBody(params = {"dst", "i", "row"}, script =
+            "for (let x = 0; x < row.length; ++x, i += 2) dst[i] = row[x];")
+    private static native void writeRow(Int16Array dst, int i, Int32Array row);
+
     @JSExport
-    public static Int16Array sensor(Int8Array file, boolean inspect, int maxEdge) {
+    public static Int16Array sensor(Int8Array file, boolean inspect, int maxEdge,
+            int part, int parts, Int16Array output) {
         metadata = null;
         error = null;
         try {
@@ -92,15 +99,21 @@ public final class Decoder {
                 metadata += ";" + cells.width() + "," + cells.height();
                 return Int16Array.copyFromJavaArray(cells.samples());
             }
-            short[] mosaic = new short[w * h];
-            decoder.decodeRows((x, y, row) -> {
-                int i = y * w + x;
-                for (int value : row) {
-                    mosaic[i] = (short) value;
-                    i += 2;
+            // Two workers split row parity, four split both CFA axes.
+            // Write one row at a time into disjoint sites of the JS mosaic.
+            if ((parts != 1 && parts != 2 && parts != 4) || part < 0 || part >= parts
+                    || (output != null && output.getLength() != w * h)) {
+                throw new IOException("Invalid CRX partition");
+            }
+            int dx = parts == 4 ? 2 : 1;
+            int dy = parts == 1 ? 1 : 2;
+            Int16Array mosaic = output == null ? new Int16Array(w * h) : output;
+            decoder.decodeSelectedRows((x, y, row) -> {
+                if (y % dy + x % dx * dy == part) {
+                    writeRow(mosaic, y * w + x, Int32Array.copyFromJavaArray(row));
                 }
-            });
-            return Int16Array.copyFromJavaArray(mosaic);
+            }, 1, (x, y, columns, rows) -> y % dy + x % dx * dy == part ? rows : 0, true);
+            return mosaic;
         } catch (Exception e) {
             error = e.toString();
             return null;

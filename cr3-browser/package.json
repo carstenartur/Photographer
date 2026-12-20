@@ -34,6 +34,9 @@
     "index.d.ts",
     "worker.js",
     "engine.js",
+    "parallel.js",
+    "partition.js",
+    "dist/render.wasm",
     "develop.js",
     "dist/classes.wasm",
     "dist/classes.wasm-runtime.js",
@@ -49,7 +52,7 @@
   ],
   "scripts": {
     "build": "mvn -B process-classes",
-    "sources": "node prepare.mjs",
+    "sources": "node prepare.mjs && node kernel/build.mjs",
     "test": "node --test --test-concurrency=1 test/*.test.js",
     "parity": "node test/parity.mjs",
     "stage": "node package.mjs"

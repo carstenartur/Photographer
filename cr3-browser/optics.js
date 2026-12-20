@@ -9,7 +9,7 @@ function lookup(table, index) {
   const i = index | 0;
   return table[i] + (index - i) * (table[i+1] - table[i]);
 }
-function geometry(w, h, profile, strength) {
+export function geometry(w, h, profile, strength) {
   const [a,b,c,red,blue,k1,k2,k3,crop] = profile;
   const cx = (w-1)/2, cy = (h-1)/2;
   const radius = Math.hypot(cx, cy);
@@ -71,7 +71,7 @@ function geometry(w, h, profile, strength) {
       data[bottom+3*right] = sample(cache,low+r,low1+r,rx-r,by-b);
     }
   }
-  return { fill, write, future, halfH, capacity: 2*w*rows };
+  return { offsets, x2, y2, gain, scale, fill, write, future, halfH, capacity: 2*w*rows };
 }
 
 export function correct(data, w, h, profile, strength) {
@@ -115,7 +115,7 @@ function sample(cache, i, k, fx, fy) {
 }
 
 let curve;
-export function tone(data) {
+export function peakCurve() {
   // Linear-domain counterpart of CameraToneCurve.mapPeak, before sRGB encoding.
   curve ??= Float64Array.from({length: 65536}, (_, i) => {
     if (i === 0 || i === 65535) return 1;
@@ -123,6 +123,11 @@ export function tone(data) {
     const odds = Math.pow(x/(1-x), 1.523)*Math.exp(2);
     return 0.1 + 0.9*odds/((1+odds)*x);
   });
+  return curve;
+}
+
+export function tone(data) {
+  peakCurve();
   for (let i = 0; i < data.length; i+=3) {
     const g = curve[Math.max(data[i], data[i+1], data[i+2])];
     data[i] = data[i]*g+0.5;

@@ -50,8 +50,9 @@ export interface Development {
 }
 export function readMetadata(file: ArrayBuffer | Blob): Promise<Metadata>;
 export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
-export function decodeRaw(file: ArrayBuffer | Blob): Promise<RawImage>;
-export function decodeCR3(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
+export interface Parallelism { workers?: 1 | 2 | 4 }
+export function decodeRaw(file: ArrayBuffer | Blob, options?: Parallelism): Promise<RawImage>;
+export function decodeCR3(file: ArrayBuffer | Blob, options?: Development & Parallelism): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,
