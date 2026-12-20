@@ -1,5 +1,6 @@
 package com.photographer.focusstack.cr3.imageio;
 
+import com.photographer.focusstack.cr3.processing.LensSource;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions.BitDepth;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions.MemoryMode;
@@ -203,5 +204,35 @@ class Cr3CameraRenderingIT {
     private static FileImageInputStream openFixture(String name) throws Exception {
         var resource = Objects.requireNonNull(Cr3CameraRenderingIT.class.getResource("/samples/" + name));
         return new FileImageInputStream(Path.of(resource.toURI()).toFile());
+    }
+
+    @Test void localProfileSurvivesRotationSamplingAndOptOut() throws Exception {
+        var reader = new CanonCr3ImageReader(new CanonCr3ImageReaderSpi());
+        var source = LensSource.load(Path.of("../docs/cleanroom/lensfun"));
+        try (var input = openFixture("eosr-iso-low.cr3")) {
+            reader.setInput(input);
+            var meta = ((Cr3ImageMetadata) reader.getImageMetadata(0)).getCr3Metadata();
+            meta.setOrientation(6);
+            var settings = Cr3DecodeOptions.cameraRendered().lensSource(source);
+            assertSame(source, settings.copy().lensSource());
+            assertTrue(reader.getDecoder().resolveLens(settings).id().startsWith("local/"));
+            int[] reference = readWindowFromFullWorkspace(reader, settings);
+            var param = reader.getDefaultReadParam();
+            param.setDecodeOptions(settings.copy().memoryMode(MemoryMode.LOW_MEMORY));
+            param.setSourceRegion(WINDOW);
+            param.setSourceSubsampling(3, 2, 0, 0);
+            assertArrayEquals(reference, pixels(reader.read(0, param)));
+            param.getDecodeOptions().lensSource(LensSource.BUILT_IN);
+            assertFalse(Arrays.equals(reference, pixels(reader.read(0, param))));
+            for (var option : new Cr3DecodeOptions[]{settings.copy().applyLensCorrection(false),
+                    Cr3DecodeOptions.rawSensor(), Cr3DecodeOptions.defaults()}) {
+                param.setDecodeOptions(option.lensSource(LensSource.BUILT_IN));
+                int[] baseline = pixels(reader.read(0, param));
+                param.setDecodeOptions(option.copy().lensSource(source));
+                assertArrayEquals(baseline, pixels(reader.read(0, param)));
+            }
+        } finally {
+            reader.dispose();
+        }
     }
 }

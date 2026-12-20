@@ -21,7 +21,7 @@ import com.photographer.focusstack.cr3.processing.CameraToneCurve;
 import com.photographer.focusstack.cr3.processing.ColorMatrixProcessor;
 import com.photographer.focusstack.cr3.processing.DualIlluminantColorMatrix;
 import com.photographer.focusstack.cr3.processing.ExifOrientationTransformer;
-import com.photographer.focusstack.cr3.processing.LensProfiles;
+import com.photographer.focusstack.cr3.processing.LensSource;
 import com.photographer.focusstack.cr3.processing.OpticalCorrection;
 import com.photographer.focusstack.cr3.processing.ObBlackLevelEstimator;
 import com.photographer.focusstack.cr3.processing.SrgbConverter;
@@ -516,11 +516,9 @@ public final class Cr3Decoder implements AutoCloseable {
         if (outputRegion != null && (outputRegion.isEmpty() || !bounds.contains(outputRegion))) {
             throw new IllegalArgumentException("RGB region must be within the developed image");
         }
-        OpticalCorrection lens = options.applyLensCorrection() && options.cropToActiveArea() && metadata != null
-                ? LensProfiles.find(metadata.cameraModel(), metadata.lensModel(), metadata.focalLengthMm(),
-                        metadata.fNumber(), metadata.focusDistanceMetres(), fullArea.width, fullArea.height)
-                        .orElse(null)
-                : null;
+        var match = resolveLens(options, fullArea);
+        if (match != null) LOG.info("RGB optical profile {}", match.description());
+        OpticalCorrection lens = match == null ? null : match.correction();
         BufferedImage rgb;
         if (lens == null) {
             rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, fullArea, bounds);
@@ -825,6 +823,18 @@ public final class Cr3Decoder implements AutoCloseable {
         long opticalOnly = Math.max(0, opticalBytes - sharedEncoderBytes(options, processingWidth));
         long workspace = Math.max(opticalOnly, selectionBytes);
         return options.copy().postDecodeMemoryBytes(Math.max(options.postDecodeMemoryBytes(), workspace));
+    }
+
+    /** Returns the same profile the RGB renderer will use, or null if uncorrected. */
+    public LensSource.Match resolveLens(Cr3DecodeOptions options) throws Cr3Exception {
+        return resolveLens(options, processedArea(options, rawTrack()));
+    }
+
+    private LensSource.Match resolveLens(Cr3DecodeOptions options, Rectangle area) {
+        if (!options.applyLensCorrection() || !options.cropToActiveArea() || metadata == null) return null;
+        return options.lensSource().resolve(new LensSource.Capture(metadata.cameraModel(), metadata.lensModel(),
+                metadata.focalLengthMm(), metadata.fNumber(), metadata.focusDistanceMetres(),
+                area.width, area.height)).orElse(null);
     }
 
     private Rectangle processedArea(Cr3DecodeOptions options, RawTrack track) {

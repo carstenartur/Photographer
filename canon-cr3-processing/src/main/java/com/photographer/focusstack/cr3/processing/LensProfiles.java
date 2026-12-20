@@ -62,7 +62,7 @@ public final class LensProfiles {
         return Optional.of(profile.correction(focalMm, fNumber, focusMetres));
     }
 
-    private static String canonModel(String name) {
+    static String canonModel(String name) {
         String model = name.strip().toUpperCase(Locale.ROOT);
         if (model.startsWith("CANON ")) model = model.substring("CANON ".length());
         return model.replace(" ", "").replace("/", "");

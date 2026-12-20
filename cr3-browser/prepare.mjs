@@ -38,9 +38,15 @@ for (const module of ['container', 'codec', 'metadata', 'processing']) {
     }
     if (name === 'OpticalCorrection.java') {
       // Keep the original frame and crop solver, omit AWT raster rendering.
+      const record = code.indexOf('public record OpticalCorrection');
+      const workspace = code.indexOf('    /**\n     * Conservatively estimates', record);
+      const mapping = code.indexOf('    double distortionScale(');
+      const tiles = code.indexOf('        // A 28-pixel');
+      if (!(record >= 0 && record < workspace && workspace < mapping && mapping < tiles)) {
+        throw Error('Review browser optical model and crop solver boundaries');
+      }
       code = code.slice(0, code.indexOf('import ')) +
-        code.slice(code.indexOf('public record OpticalCorrection'), code.indexOf('    /**', code.indexOf('public record OpticalCorrection'))) +
-        code.slice(code.indexOf('    private double distortionScale'), code.indexOf('        // A 28-pixel')) +
+        code.slice(record, workspace) + code.slice(mapping, tiles) +
         '    } public double crop(int w, int h) { return new Frame(w, h, 1).cropScale(); } }';
     }
     if (name === 'CameraToneCurve.java') {

@@ -18,9 +18,15 @@ import java.util.concurrent.atomic.AtomicInteger;
  * unit red and blue scales.
  */
 public record OpticalCorrection(double a, double b, double c, double redScale, double blueScale,
-                                double k1, double k2, double k3) {
+                                double k1, double k2, double k3, double radiusScale) {
+    /** Original short-side normalization for the packaged profiles. */
+    public OpticalCorrection(double a, double b, double c, double redScale, double blueScale,
+                             double k1, double k2, double k3) {
+        this(a, b, c, redScale, blueScale, k1, k2, k3, 1);
+    }
+
     public OpticalCorrection {
-        if (!Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(c)
+        if (!Double.isFinite(radiusScale) || radiusScale <= 0 || !Double.isFinite(a) || !Double.isFinite(b) || !Double.isFinite(c)
                 || !Double.isFinite(k1) || !Double.isFinite(k2) || !Double.isFinite(k3)
                 || !Double.isFinite(redScale) || redScale <= 0
                 || !Double.isFinite(blueScale) || blueScale <= 0) {
@@ -294,11 +300,12 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         }
     }
 
-    private double distortionScale(double r) {
+    double distortionScale(double r) {
+        r *= radiusScale;
         return ((a * r + b) * r + c) * r + (1 - a - b - c);
     }
 
-    private double attenuation(double rSquared) {
+    double attenuation(double rSquared) {
         return 1 + rSquared * (k1 + rSquared * (k2 + rSquared * k3));
     }
 

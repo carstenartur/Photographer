@@ -4,6 +4,7 @@ import com.photographer.focusstack.cr3.Cr3Exception;
 import com.photographer.focusstack.cr3.container.Cr3Track;
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import com.photographer.focusstack.cr3.decode.Cr3Decoder;
+import com.photographer.focusstack.cr3.processing.LensSource;
 import ij.*;
 import ij.gui.GenericDialog;
 import ij.io.OpenDialog;
@@ -42,7 +43,8 @@ public final class Cr3SequenceImporter implements PlugIn {
             if (dialog.invalidNumber() || first != (int) first || last != (int) last) {
                 throw new IOException("Enter integer sample indices");
             }
-            openSequence(path, track.index(), (int) first, last == -1 ? track.sampleCount() - 1 : (int) last, color).show();
+            openSequence(path, track.index(), (int) first, last == -1 ? track.sampleCount() - 1 : (int) last, color,
+                    color ? Cr3ColorImporter.selectedSource() : LensSource.BUILT_IN).show();
         } catch (Cr3Exception | IOException | RuntimeException e) {
             IJ.error("CR3 Burst Sequence", e.getMessage());
         }
@@ -50,6 +52,12 @@ public final class Cr3SequenceImporter implements PlugIn {
 
     /** Opens native or primary developed frames as C × 1 × T, including a one-sample selection. */
     public static ImagePlus openSequence(Path path, int trackIndex, int first, int last, boolean color) throws IOException {
+        return openSequence(path, trackIndex, first, last, color, LensSource.BUILT_IN);
+    }
+
+    /** Resolve all selected frames before ImageJ requests the first virtual slice. */
+    public static ImagePlus openSequence(Path path, int trackIndex, int first, int last, boolean color,
+                                         LensSource source) throws IOException {
         try (var decoder = new Cr3Decoder()) {
             decoder.setInput(path);
             var track = decoder.getRawTracks().stream().filter(t -> t.index() == trackIndex).findFirst()
@@ -58,18 +66,28 @@ public final class Cr3SequenceImporter implements PlugIn {
             boolean secondary = track.type() == Cr3Track.TrackType.CRX_DUAL_PIXEL;
             if (secondary && color) throw new IOException("Secondary tracks require native sensor output");
             Rectangle size;
+            var options = Cr3DecodeOptions.cameraRendered().lensSource(source).maxWorkers(1);
             if (color) {
-                var options = Cr3DecodeOptions.cameraRendered();
-                size = decoder.selectFrame(first).getRawProcessedBounds(options);
-                if (!size.equals(decoder.selectFrame(last).getRawProcessedBounds(options))) {
-                    throw new IOException("Developed frame bounds differ; select a sensor sequence or a uniform range");
+                var initial = decoder.selectFrame(first);
+                size = initial.getRawProcessedBounds(options);
+                var reference = initial.resolveLens(options);
+                for (int i = first + 1; i <= last; i++) {
+                    var frame = decoder.selectFrame(i);
+                    if (!size.equals(frame.getRawProcessedBounds(options))) {
+                        throw new IOException("Developed frame bounds differ; select a sensor sequence or a uniform range");
+                    }
+                    if (options.applyLensCorrection() && !sameField(reference, frame.resolveLens(options))) {
+                        options.applyLensCorrection(false);
+                        IJ.log("CR3: disabling lens correction for all frames, incompatible profile or crop at sample " + i);
+                    }
                 }
+                if (reference != null && options.applyLensCorrection()) IJ.log(reference.description());
             } else {
                 size = track.cmp1() == null ? new Rectangle(track.width(), track.height())
                         : new Rectangle(track.cmp1().imageWidth(), track.cmp1().imageHeight());
             }
             if (size.isEmpty()) throw new IOException("Unknown sensor dimensions");
-            var stack = new Frames(path, trackIndex, first, last, color, secondary, size);
+            var stack = new Frames(path, trackIndex, first, last, color, secondary, size, options);
             var image = new ImagePlus(path.getFileName() + " · track " + trackIndex, stack);
             image.setDimensions(color ? 3 : 1, 1, last - first + 1);
             image.setOpenAsHyperStack(true);
@@ -86,7 +104,12 @@ public final class Cr3SequenceImporter implements PlugIn {
         }
     }
 
+    static boolean sameField(LensSource.Match first, LensSource.Match next) {
+        return first == null ? next == null : first.sharesField(next);
+    }
+
     private static final class Frames extends VirtualStack {
+        final Cr3DecodeOptions options;
         final Path path;
         final int track, first, count, channels;
         final boolean secondary;
@@ -94,8 +117,10 @@ public final class Cr3SequenceImporter implements PlugIn {
         int cached = -1;
         short[][] planes;
 
-        Frames(Path path, int track, int first, int last, boolean color, boolean secondary, Rectangle size) throws IOException {
+        Frames(Path path, int track, int first, int last, boolean color, boolean secondary, Rectangle size,
+               Cr3DecodeOptions options) throws IOException {
             super(size.width, size.height);
+            this.options = options;
             this.path = path;
             this.original = Files.readAttributes(path, BasicFileAttributes.class);
             this.track = track;
@@ -126,7 +151,7 @@ public final class Cr3SequenceImporter implements PlugIn {
                     decoder.setInput(path);
                     var image = secondary ? decoder.readSecondarySensor(track, sample, 1)
                             : decoder.selectFrame(sample).decode(channels == 1 ? Cr3DecodeOptions.rawSensor().maxWorkers(1)
-                            : Cr3DecodeOptions.cameraRendered().maxWorkers(1));
+                            : options.copy());
                     if (image.getWidth() != getWidth() || image.getHeight() != getHeight()) {
                         throw new IOException("Frame dimensions changed");
                     }
