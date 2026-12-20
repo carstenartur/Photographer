@@ -44,7 +44,7 @@ function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
 
 // Red site is relative to the cropped origin. Reflect at the active edges.
 export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
-    red: i32, black: f64, matrix: i32, start: i32, end: i32): void {
+    red: i32, black: f64, matrix: i32, start: i32, end: i32, lut: i32, peak: bool): void {
   for (let y=start; y<end; ++y) {
     let up = y == 0 ? stride : -stride, down = y == h-1 ? -stride : stride;
     let redRow = (y&1) == red>>1;
@@ -67,6 +67,9 @@ export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
       channel(out+2,matrix+24,rv,gv,bv);
       channel(out+4,matrix+48,rv,gv,bv);
     }
+    // Finalize once per row so the overlapping last pair of an odd width
+    // receives the curve exactly once.
+    if (lut != 0) tone(dst+y*6*w,dst+(y+1)*6*w,lut,peak);
   }
 }
 

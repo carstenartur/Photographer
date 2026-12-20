@@ -118,7 +118,7 @@ async function processFrame(operation, file, options, module) {
   const row = i => Math.floor(h*i/parts);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
   await each(i => ({task:'render',module,memory,args:[
-    src+2*(left+top*meta.width),2*meta.width,dst,w,h,phase,black,matrix,row(i),row(i+1)]}));
+    src+2*(left+top*meta.width),2*meta.width,dst,w,h,phase,black,matrix,row(i),row(i+1),corrected ? 0 : lut,table instanceof Float64Array]}));
   if (corrected) {
     const chroma = [meta.profile[3],1,meta.profile[4]];
     await Promise.all(chroma.slice(0,parts).map(async (_,band) => {
@@ -127,7 +127,7 @@ async function processFrame(operation, file, options, module) {
           dst+2*c,w,h,chroma[c],fileStart+band*cacheBytes,...maps,Math.min(h,optics.future)]});
     }));
   }
-  if (toned) await each(i => ({task:'tone',module,memory,args:[
+  if (corrected && toned) await each(i => ({task:'tone',module,memory,args:[
     dst+6*w*row(i),dst+6*w*row(i+1),lut,table instanceof Float64Array]}));
   const data = new Uint16Array(memory.buffer,dst,3*w*h).slice();
   return {width:w,height:h,data,bitDepth:16,metadata:meta,corrected,toned};

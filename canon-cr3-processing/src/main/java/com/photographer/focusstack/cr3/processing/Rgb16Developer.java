@@ -15,7 +15,12 @@ import java.util.Arrays;
 
 /** Bilinear development using three normalized Bayer rows per worker. */
 record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sensorY,
-                      double[] gains, int whiteLevel, double[][] matrix, boolean srgb) {
+                      double[] gains, int whiteLevel, double[][] matrix, boolean srgb, RawLook.Rows tone) {
+
+    Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sensorY,
+                   double[] gains, int whiteLevel, double[][] matrix, boolean srgb) {
+        this(image, black, sensorX, sensorY, gains, whiteLevel, matrix, srgb, null);
+    }
 
     BufferedImage develop(Rectangle region, int orientation, int maxWorkers) {
         return develop(region, orientation, maxWorkers, false);
@@ -209,6 +214,10 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             for (; x < rowEnd; x++, destination += step) {
                 writeInterpolatedPixel(channels, destination, above, current, below, x, verticalCount,
                         (x & 1) == 0 ? even : odd);
+            }
+            if (tone != null) {
+                int start = outputRow * region.width;
+                tone.apply(channels, start, start + region.width);
             }
             double[] old = above;
             above = current;

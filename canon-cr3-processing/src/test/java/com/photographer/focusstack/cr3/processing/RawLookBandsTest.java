@@ -28,4 +28,22 @@ class RawLookBandsTest {
                     a.getRaster().getPixels(0, 0, width, height, (int[]) null));
         }
     }
+
+    @Test void fusedRowsMatchSeparateTonePass() {
+        int w = 1031, h = 769;
+        var samples = new short[w * h];
+        var random = new SplittableRandom(196);
+        for (int i = 0; i < samples.length; i++) samples[i] = (short) random.nextInt(16384);
+        var pattern = com.photographer.focusstack.cr3.raw.Cr3RawImage.BayerPattern.RGGB;
+        var region = new java.awt.Rectangle(w, h);
+        for (var look : RawLook.values()) {
+            var expected = BayerDemosaicer.develop16Owned(samples.clone(), w, h, pattern, null, 0, 0,
+                    null, 16383, RawLook.displayMatrix(), region, 1, true, 2);
+            look.apply(expected, "Canon EOS R5", 0x81, 2);
+            var actual = BayerDemosaicer.develop16Toned(samples.clone(), w, h, pattern, null, 0, 0,
+                    null, 16383, RawLook.displayMatrix(), region, 2, look.rows("Canon EOS R5", 0x81));
+            assertArrayEquals(expected.getRaster().getPixels(0, 0, w, h, (int[]) null),
+                    actual.getRaster().getPixels(0, 0, w, h, (int[]) null), look.name());
+        }
+    }
 }

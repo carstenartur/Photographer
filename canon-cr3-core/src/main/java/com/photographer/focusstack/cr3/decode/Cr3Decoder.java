@@ -523,7 +523,10 @@ public final class Cr3Decoder implements AutoCloseable {
         OpticalCorrection lens = match == null ? null : match.correction();
         BufferedImage rgb;
         if (lens == null) {
-            rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, fullArea, bounds);
+            RawLook.Rows tone = destination == null && orientation == 1 && xStep == 1 && yStep == 1
+                    && options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN ? toneRows(options) : null;
+            rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, fullArea, bounds, tone);
+            if (tone != null) return rgb;
         } else if (options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && options.applySrgbConversion()
                 && bounds.width >= 2 && bounds.height >= 2) {
             Rectangle region = outputRegion == null ? bounds : outputRegion;
@@ -531,7 +534,7 @@ public final class Cr3Decoder implements AutoCloseable {
             var grid = lens.select16(bounds.width, bounds.height, region, xStep, yStep, options.lensShadingStrength());
             var planned = opticalMemoryOptions(options, grid.workspaceBytes(options.maxWorkers()), 0, fullArea.width);
             var source = developRegion(planned, grid.sourceBounds(), select ? null : destination,
-                    1, 1, track, fullArea, bounds);
+                    1, 1, track, fullArea, bounds, null);
             rgb = grid.render(source, options.maxWorkers());
         } else {
             Rectangle region = outputRegion == null ? bounds : outputRegion;
@@ -543,7 +546,7 @@ public final class Cr3Decoder implements AutoCloseable {
                     * Math.ceilDiv(region.height, yStep) * (sampleBytes == 2 ? 6 : 4) : 0;
             // Remapping and extracting the requested raster are successive allocations.
             var planned = opticalMemoryOptions(options, opticalBytes, selectionBytes, fullArea.width);
-            rgb = developRegion(planned, null, select ? null : destination, 1, 1, track, fullArea, bounds);
+            rgb = developRegion(planned, null, select ? null : destination, 1, 1, track, fullArea, bounds, null);
             rgb = lens.applyToOwned(rgb, options.applySrgbConversion(), options.maxWorkers(),
                     options.lensShadingStrength());
             if (select) {
@@ -552,6 +555,12 @@ public final class Cr3Decoder implements AutoCloseable {
         }
         finishLook(options, rgb);
         return rgb;
+    }
+
+    private RawLook.Rows toneRows(Cr3DecodeOptions options) {
+        return options.applyCameraTone() && options.applySrgbConversion()
+                ? options.look().rows(metadata == null ? null : metadata.cameraModel(),
+                        metadata == null ? -1 : metadata.pictureStyle()) : null;
     }
 
     private void finishLook(Cr3DecodeOptions options, BufferedImage image) {
@@ -663,7 +672,7 @@ public final class Cr3Decoder implements AutoCloseable {
     }
 
     private BufferedImage developRegion(Cr3DecodeOptions options, Rectangle outputRegion, BufferedImage destination,
-            int xStep, int yStep, RawTrack track, Rectangle fullArea, Rectangle bounds)
+            int xStep, int yStep, RawTrack track, Rectangle fullArea, Rectangle bounds, RawLook.Rows tone)
             throws Cr3Exception, IOException {
         int orientation = orientation();
         boolean sampled = xStep != 1 || yStep != 1;
@@ -720,6 +729,11 @@ public final class Cr3Decoder implements AutoCloseable {
                         prepared.whiteLevel(), prepared.colorMatrix(), localRegion, columnStep, rowStep,
                         options.applySrgbConversion(), options.maxWorkers());
                 return ExifOrientationTransformer.applyToOwnedImageCompact(rgb, orientation);
+            }
+            if (tone != null) {
+                return BayerDemosaicer.develop16Toned(prepared.compactSamples(), area.width, area.height,
+                        pattern, prepared.blackLevel(), area.x, area.y, prepared.whiteBalance(), prepared.whiteLevel(),
+                        prepared.colorMatrix(), localRegion, options.maxWorkers(), tone);
             }
             BufferedImage rgb = BayerDemosaicer.develop16Owned(prepared.compactSamples(), area.width, area.height,
                     pattern, prepared.blackLevel(), area.x, area.y,
