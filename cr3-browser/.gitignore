@@ -4,3 +4,4 @@
 *.tgz
 /photos/*.jpg
 /photos/*.cr3
+/photos/*.dng

@@ -120,9 +120,12 @@ export class CR3Image extends HTMLElement {
   }
   async #load(run, src) {
     this.#out.textContent = 'Vorschau wird geladen …';
-    const reader = run.reader = openCR3(src, {signal:run.abort.signal, allowFull:this.hasAttribute('allow-full')});
+    run.dng = /[.]dng$/i.test(new URL(src,document.baseURI).pathname);
+    const open = run.dng ? (await import('./dng.js')).openDNG : openCR3;
+    run.abort.signal.throwIfAborted();
+    const reader = run.reader = open(src, {signal:run.abort.signal, allowFull:this.hasAttribute('allow-full')});
     this.#root.querySelector('a').href = src;
-    const thumb = await reader.thumbnail();
+    const thumb = await reader.thumbnail?.();
     if (thumb) await this.#show(run, 'thumbnail', thumb, run.start, 'Miniatur');
     run.jpeg = await reader.preview();
     if (run.jpeg) await this.#show(run, 'preview', run.jpeg, run.start, 'Kamera-JPEG');
@@ -137,7 +140,8 @@ export class CR3Image extends HTMLElement {
     try {
       if (url) canvas.parentElement.style.backgroundImage = 'url("' + url + '")';
       canvas.style.visibility = 'hidden';
-      return await decoder.decodeStrips(file, decoder.canvasWriter(canvas), {look, signal:run.abort.signal});
+      const decode = run.dng ? decoder.decodeDNGStrips : decoder.decodeStrips;
+      return await decode(file, decoder.canvasWriter(canvas), {look, signal:run.abort.signal});
     } finally {
       if (url) URL.revokeObjectURL(url);
       if (run === this.#run) {
@@ -146,12 +150,13 @@ export class CR3Image extends HTMLElement {
       }
     }
   }
-  async develop(full = false, look = 'camera') {
+  async develop(full = false, look) {
     const run = this.#run;
     if (!run?.reader || this.#button.disabled) throw Error('Image not ready');
     const started = performance.now();
     this.#button.disabled = true;
     try {
+      look ??= run.dng ? 'natural' : 'camera';
       if (run.raw && run.look === look && !full && run.jpeg) {
         await this.#show(run, 'preview', run.jpeg, started, 'Kamera-JPEG');
         run.raw = false;
@@ -162,10 +167,10 @@ export class CR3Image extends HTMLElement {
         run.abort.signal.throwIfAborted();
         const rgb = full
           ? await this.#full(run, file, decoder, look)
-          : await decoder.decodePreview(file, {look});
+          : await (run.dng ? decoder.decodeDNGPreview : decoder.decodePreview)(file, {look});
         run.abort.signal.throwIfAborted();
         const info = rgb.metadata;
-        const label = [info.cameraModel, 'ISO ' + info.iso, rgb.width + ' × ' + rgb.height,
+        const label = [info.cameraModel, run.dng ? 'DNG' : 'ISO ' + info.iso, rgb.width + ' × ' + rgb.height,
           rgb.corrected ? 'Optik korrigiert' : 'Ohne Profil'].join(' · ');
         await this.#show(run, full ? 'full' : 'raw', full ? null : decoder.renderPreview(rgb), started, label);
         run.look = look;
