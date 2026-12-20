@@ -15,6 +15,7 @@ export class CR3Image extends HTMLElement {
       <style>
         :host{display:block;max-width:100%;font:inherit}
         figure{margin:0;max-width:100%}
+        .frame{background:center/contain no-repeat;border-radius:6px}
         canvas{display:block;width:100%;aspect-ratio:3/2;object-fit:contain;background:#15191a;border-radius:6px}
         output{display:block;font:normal .85rem/1.5 system-ui;font-variant-numeric:tabular-nums;margin:.55rem 0}
         button,a{display:inline-block;font:inherit;color:inherit;cursor:pointer;padding:.6em .8em;
@@ -23,7 +24,7 @@ export class CR3Image extends HTMLElement {
         nav{display:flex;gap:.45rem;flex-wrap:wrap;font-size:.88rem}
         [hidden]{display:none}
       </style>
-      <figure><canvas role="img"></canvas><section hidden><output aria-live="polite"></output>
+      <figure><div class="frame"><canvas role="img"></canvas></div><section hidden><output aria-live="polite"></output>
       <nav><button disabled>RAW-Vorschau</button><button>Zoom</button><a download>Original</a></nav>
       </section></figure>`;
     this.#canvas = this.#root.querySelector('canvas');
@@ -47,7 +48,9 @@ export class CR3Image extends HTMLElement {
     this.#observer = null;
     this.#run?.abort.abort();
     this.#run = null;
+    this.#canvas.parentElement.style.backgroundImage = '';
     this.#canvas.width = 0;
+    this.#canvas.style.visibility = '';
   }
   attributeChangedCallback(name) {
     if (!this.isConnected) return;
@@ -100,12 +103,12 @@ export class CR3Image extends HTMLElement {
         run.abort.signal.throwIfAborted();
         canvas.width = image.naturalWidth;
         canvas.height = image.naturalHeight;
-        canvas.getContext('2d').drawImage(image, 0, 0);
+        canvas.getContext('2d', {willReadFrequently:true}).drawImage(image, 0, 0);
       } finally { URL.revokeObjectURL(image.src); }
-    } else {
+    } else if (source) {
       canvas.width = source.width;
       canvas.height = source.height;
-      canvas.getContext('2d').putImageData(source, 0, 0);
+      canvas.getContext('2d', {willReadFrequently:true}).putImageData(source, 0, 0);
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     run.abort.signal.throwIfAborted();
@@ -126,6 +129,23 @@ export class CR3Image extends HTMLElement {
     else if (!thumb) this.#out.textContent = 'Kein eingebettetes Vorschaubild';
     this.#button.disabled = false;
   }
+  async #full(run, file, decoder) {
+    // Compositing a partially drawn large canvas every frame can cause the
+    // browser to retain multiple copies. Keep the small JPEG visible instead.
+    const canvas = this.#canvas;
+    const url = run.jpeg && URL.createObjectURL(run.jpeg);
+    try {
+      if (url) canvas.parentElement.style.backgroundImage = 'url("' + url + '")';
+      canvas.style.visibility = 'hidden';
+      return await decoder.decodeStrips(file, decoder.canvasWriter(canvas), {signal:run.abort.signal});
+    } finally {
+      if (url) URL.revokeObjectURL(url);
+      if (run === this.#run) {
+        canvas.parentElement.style.backgroundImage = '';
+        canvas.style.visibility = '';
+      }
+    }
+  }
   async develop(full = false) {
     const run = this.#run;
     if (!run?.reader || this.#button.disabled) throw Error('Image not ready');
@@ -140,19 +160,25 @@ export class CR3Image extends HTMLElement {
         this.#out.textContent = 'RAW wird entwickelt …';
         const [file, decoder] = await Promise.all([run.reader.file(), import('./index.js')]);
         run.abort.signal.throwIfAborted();
-        const rgb = await (full ? decoder.decodeCR3(file) : decoder.decodePreview(file));
+        const rgb = full
+          ? await this.#full(run, file, decoder)
+          : await decoder.decodePreview(file);
         run.abort.signal.throwIfAborted();
         const info = rgb.metadata;
         const label = [info.cameraModel, 'ISO ' + info.iso, rgb.width + ' × ' + rgb.height,
           rgb.corrected ? 'Optik korrigiert' : 'Ohne Profil'].join(' · ');
-        await this.#show(run, full ? 'full' : 'raw', decoder.renderPreview(rgb, full ? Math.max(rgb.width,rgb.height) : 1600), started, label);
+        await this.#show(run, full ? 'full' : 'raw', full ? null : decoder.renderPreview(rgb), started, label);
         run.raw = true;
         this.#button.textContent = run.jpeg ? 'Kamera-JPEG' : 'RAW-Vorschau';
       }
     } catch (error) {
       this.#error(run, error);
       throw error;
-    } finally { if (run === this.#run) this.#button.disabled = false; }
+    } finally {
+      if (run === this.#run) {
+        this.#button.disabled = false;
+      }
+    }
   }
 }
 if (!customElements.get('cr3-image')) customElements.define('cr3-image', CR3Image);
