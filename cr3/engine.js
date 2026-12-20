@@ -11,6 +11,11 @@ async function initialize() {
 }
 
 export async function execute(operation, input, options, consume) {
+  if (operation.startsWith('dng')) {
+    const {processDNG} = await import('./dng.js');
+    if (operation==='dngStrips') return developStrips(await processDNG('dngRaw',input),consume,options);
+    return processDNG(operation,input,options);
+  }
   const api = await (runtime ??= initialize());
   const file = new Int8Array(input);
   if (operation === 'preview') {

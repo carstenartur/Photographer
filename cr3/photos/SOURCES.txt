@@ -5,3 +5,5 @@ ID SHA-256 URL
 4696 a5f4935e0331cc16003c0b1ab6c657272739e82175557aaae576e78a8262511b https://raw.pixls.us/getfile.php/4696/nice/Canon%20-%20EOS%20R5%20-%203:2.CR3
 4654 e5755d1414a2dd51fb0120b272058f00b0199861646070c00304d927eb119560 https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3
 
+3496 c84cc5081293fbe5a84030e5a7673d33ddc94aded1c1f6e2b98e763be71bf1f9 https://raw.pixls.us/getfile.php/3496/nice/Google%20-%20Pixel%203a%20-%2016bit%20(4:3).dng
+# 3496 hosted copy excludes GPS fields. Original SHA-256 78c7bec867f3f739d43df6f027fad36ead73502d062570ce6ca14f59cdc4a0dd

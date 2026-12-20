@@ -2,7 +2,7 @@
 <html lang="de">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Photographer · CR3</title>
+<title>Photographer · CR3 und DNG</title>
 <style>
 :root{color-scheme:dark;font:16px/1.5 system-ui;background:#101718;color:#f2f6f5}
 body{max-width:1100px;margin:4vh auto;padding:0 5vw}
@@ -11,42 +11,57 @@ h1{font-size:clamp(1.7rem,5vw,3rem);margin:.4em 0;letter-spacing:-.04em}
 label{display:inline-block;background:#92d9c5;color:#142222;padding:.6rem 1rem;border-radius:.4rem;font-weight:600;cursor:pointer}
 input{position:absolute;width:1px;opacity:0}
 label:focus-within{outline:2px solid white}
+select{background:#242823;color:inherit;font:inherit;border:1px solid #5b6866;border-radius:.4rem;padding:.54rem .8rem;margin:.5rem 0}
 output{display:block;color:#b9cccc;padding:1rem 0}
 canvas{display:block;max-width:100%;max-height:70vh;margin:auto}
 </style>
-<header>PHOTOGRAPHER / CR3</header>
-<a style="color:#92d9c5" href="./gallery.html">Galerie · CR3 direkt vom Webserver →</a>
-<h1>Canon RAW lokal entwickeln</h1>
-<p>Die Aufnahme bleibt im Browser. Die Vorschau entsteht aus ausgewählten RAW-Sensorwerten und wird in sRGB angezeigt.</p>
-<label>CR3-Datei wählen<input type="file" accept=".cr3"></label>
+<header>PHOTOGRAPHER / CR3 + DNG</header>
+<a style="color:#92d9c5" href="./gallery.html">Galerie · CR3 und DNG direkt vom Webserver →</a>
+<h1>CR3 und DNG lokal entwickeln</h1>
+<p>Die Aufnahme bleibt im Browser. Die Vorschau entsteht aus RAW-Daten und wird in sRGB angezeigt.</p>
+<label>CR3- oder DNG-Datei wählen<input type="file" accept=".cr3,.dng"></label>
+<select aria-label="RAW-Darstellung" disabled>
+  <option value="camera">Camera Look</option>
+  <option value="natural">Natural</option>
+  <option value="linear">Linear RGB16</option>
+</select>
 <output aria-live="polite">Für große Bilder werden mehrere hundert MB Arbeitsspeicher benötigt.</output>
 <canvas width="0" height="0"></canvas>
 <script type="module">
-import { decodePreview, renderPreview } from './index.js';
+import { decodePreview, decodeDNGPreview, renderPreview } from './index.js';
 const input = document.querySelector('input');
 const status = document.querySelector('output');
 const canvas = document.querySelector('canvas');
-input.onchange = async () => {
-  const file = input.files[0];
-  if (!file) return;
-  input.disabled = true;
+const look = document.querySelector('select');
+let file;
+input.onchange = () => {
+  if (!input.files[0]) return;
+  file = input.files[0];
+  const dng = /[.]dng$/i.test(file.name);
+  look.options[0].disabled = dng;
+  look.value = dng ? 'natural' : 'camera';
+  render();
+};
+look.onchange = render;
+async function render() {
+  look.disabled = input.disabled = true;
   canvas.width = 0;
   status.textContent = 'RAW wird entwickelt …';
   try {
     if (file.size > 128 * 1024 * 1024) throw Error('Datei größer als 128 MiB');
     const start = performance.now();
-    const image = await decodePreview(file);
+    const image = await (/\.dng$/i.test(file.name) ? decodeDNGPreview : decodePreview)(file, {look:look.value});
     const preview = renderPreview(image);
     canvas.width = preview.width;
     canvas.height = preview.height;
     canvas.getContext('2d').putImageData(preview, 0, 0);
     const seconds = ((performance.now() - start) / 1000).toFixed(2);
     status.textContent = [image.metadata.cameraModel, image.metadata.width + ' × ' + image.metadata.height,
-      'ISO ' + image.metadata.iso, 'RGB16-Vorschau', image.corrected ? 'Optik korrigiert' : 'Ohne Profil', seconds + ' s'].join(' · ');
+      image.metadata.iso ? 'ISO ' + image.metadata.iso : 'DNG', 'RGB16-Vorschau', image.corrected ? 'Optik korrigiert' : 'Ohne Profil', seconds + ' s'].join(' · ');
   } catch (error) {
     status.textContent = 'Fehler beim Lesen – ' + error.message;
   } finally {
-    input.disabled = false;
+    look.disabled = input.disabled = false;
     input.value = '';
   }
 };

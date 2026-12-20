@@ -2,7 +2,7 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Canon CR3 · Photographer</title>
+<title>CR3 and DNG · Photographer</title>
 <style>
 :root{color-scheme:dark;--bg:#141716;--ink:#f7f6ef;--muted:#b3bab4;--line:#39413c;--accent:#d1ef97;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
 *{box-sizing:border-box}
@@ -21,8 +21,8 @@ main{display:grid;grid-template-columns:minmax(0,2.1fr) minmax(320px,1fr);gap:cl
 #frame button{position:absolute;right:12px;bottom:12px;background:#101411c9;border:1px solid #ffffff50;font-size:1.3rem;line-height:1;padding:.55rem .7rem}
 #frame.large{position:fixed;inset:0;z-index:2;aspect-ratio:auto;display:grid;place-content:center}
 .large cr3-image{width:min(100vw,150vh);margin:auto}
-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:18px}
-nav button{display:block;min-width:0;text-align:left;border:none;padding:0;color:var(--muted);font-size:.85rem}
+nav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin-top:18px}
+nav button{display:block;overflow-wrap:anywhere;min-width:0;text-align:left;border:none;padding:0;color:var(--muted);font-size:.85rem}
 nav img{display:block;width:100%;aspect-ratio:1.7;object-fit:cover;border-radius:4px;margin-bottom:8px;opacity:.63}
 nav button[aria-pressed=true],nav button:hover{color:var(--ink)}
 nav button[aria-pressed=true] img,nav button:hover img{opacity:1}
@@ -31,6 +31,7 @@ small,.metric{font:600 .75rem/1.4 ui-monospace,monospace;text-transform:uppercas
 h1{font:normal clamp(2.2rem,4vw,3.8rem)/1.06 Georgia,serif;letter-spacing:-.045em;margin:16px 0}
 p,details,footer{color:var(--muted);font-size:.92rem}
 #spec{color:var(--ink);margin:0}
+select{background:#242823;color:inherit;font:inherit;border:1px solid var(--line);border-radius:6px;padding:4px 8px;margin-bottom:6px}
 #switch{width:100%;background:var(--accent);color:#182111;font-weight:650;margin-top:5px}
 #status{display:block;margin:10px 0 18px;font-size:.85rem;color:var(--muted)}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.87rem}
@@ -62,6 +63,9 @@ footer div{display:flex;gap:1rem;flex-wrap:wrap}
   <h1></h1>
   <p id="spec"></p>
   <p id="tip"></p>
+  <label class="row"><span id="lookLabel"></span><select id="look">
+    <option value="camera">Camera Look</option><option value="natural">Natural</option>
+    <option value="linear">Linear RGB16</option></select></label>
   <button id="switch" disabled></button>
   <output id="status" aria-live="polite"></output>
   <table><thead><tr><th id="stage"></th><th id="time"></th><th id="total"></th></tr></thead><tbody></tbody></table>
@@ -70,7 +74,7 @@ footer div{display:flex;gap:1rem;flex-wrap:wrap}
 </section>
 </main>
 <footer><span id="credit"></span><div><a href="https://www.npmjs.com/package/@carstenhammer/cr3-decoder">npm</a>
-<a href="https://github.com/carstenartur/Photographer/pull/545">GitHub</a>
+<a href="https://github.com/carstenartur/Photographer/tree/main/cr3-browser">GitHub</a>
 <a id="bench" href="./benchmark.html"></a><a id="lang"></a></div></footer>
 <script type="module">
 const $ = selector => document.querySelector(selector);
@@ -78,7 +82,7 @@ const locale = new URLSearchParams(location.search).get('lang') || navigator.lan
 const de = locale.startsWith('de');
 document.documentElement.lang = de ? 'de' : 'en';
 const t = (en, german) => de ? german : en;
-const sources = {'3506': 'https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3', '5634': 'https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3', '4696': 'https://raw.pixls.us/getfile.php/4696/nice/Canon%20-%20EOS%20R5%20-%203:2.CR3', '4654': 'https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3'};
+const sources = {'3496':'https://raw.pixls.us/getfile.php/3496/nice/Google%20-%20Pixel%203a%20-%2016bit%20(4:3).dng','3506': 'https://raw.pixls.us/getfile.php/3506/nice/Canon%20-%20PowerShot%20G5%20X%20Mark%20II%20-%20C-RAW%20(3:2).CR3', '5634': 'https://raw.pixls.us/getfile.php/5634/nice/Canon%20-%20EOS%20R7%20-%203:2.CR3', '4696': 'https://raw.pixls.us/getfile.php/4696/nice/Canon%20-%20EOS%20R5%20-%203:2.CR3', '4654': 'https://raw.pixls.us/getfile.php/4654/nice/Canon%20-%20EOS-1D%20X%20Mark%20III%20-%203:2.CR3'};
 const shots = [
   [5634,'EOS R7',150,100,t('Close-up','Nahaufnahme'),t('Wild mallow','Wilde Malve'),
     t('Compare the fine veins in the petals and the softness of the green background.','Vergleiche die feinen Adern der Blütenblätter und das weiche Grün im Hintergrund.')],
@@ -87,15 +91,18 @@ const shots = [
   [4654,'EOS-1D X Mark III',35,100,t('Portrait','Porträt'),t('Quiet morning','Morgenruhe'),
     t('Compare the shadows in the dark fur with the saturated colours of the quilt.','Vergleiche die Schatten im dunklen Fell mit den kräftigen Farben der Decke.')],
   [4696,'EOS R5',50,100,t('Still life','Stillleben'),t('Kitchen colours','Küchenfarben'),
-    t('Compare the highlights on the tomatoes and the texture of the avocado.','Vergleiche die Glanzlichter der Tomaten und die Struktur der Avocadoschale.')]
+    t('Compare the highlights on the tomatoes and the texture of the avocado.','Vergleiche die Glanzlichter der Tomaten und die Struktur der Avocadoschale.')],
+  [3496,'Google Pixel 3a',4.44,55,'DNG',t('On the path','Auf dem Weg'),
+    t('Compare the texture of the yellow ball with the shaded pavement. This DNG uses lossless JPEG compression.',
+      'Vergleiche die Struktur des gelben Balls mit dem schattigen Asphalt. Das DNG ist verlustfrei JPEG-komprimiert.')]
 ];
 const labels = {thumbnail:t('Thumbnail','Miniatur'),preview:t('Camera JPEG','Kamera-JPEG'),raw:t('RAW preview','RAW-Vorschau'),full:'RGB16'};
 const texts = {
-  local:t('Open your own CR3','Eigene CR3 öffnen'),stage:t('Stage','Stufe'),time:t('Time','Zeit'),
-  total:t('CR3 received','CR3 gesamt'),more:t('Full resolution','Volle Auflösung'),
+  local:t('Open CR3 or DNG','CR3 oder DNG öffnen'),stage:t('Stage','Stufe'),time:t('Time','Zeit'),
+  total:t('RAW received','RAW gesamt'),more:t('Full resolution','Volle Auflösung'),
   warning:t('Full RGB16 development can use several hundred MiB. On phones the browser may close this tab.','RGB16 benötigt mehrere hundert MiB. Auf Mobilgeräten kann der Browser den Tab schließen.'),
   full:t('Develop RGB16','RGB16 entwickeln'),source:'raw.pixls.us',
-  credit:t('CC0 photographs from raw.pixls.us · Local RAW processing · Alpha 6','CC0-Aufnahmen von raw.pixls.us · Lokale RAW-Entwicklung · Alpha 6'),
+  credit:t('CC0 photographs from raw.pixls.us · Local RAW processing','CC0-Aufnahmen von raw.pixls.us · Lokale RAW-Entwicklung'),
   bench:t('Benchmarks','Messbilder'), lang:t('Deutsch','English')
 };
 for (const [id,label] of Object.entries(texts)) $('#'+id).textContent = label;
@@ -104,28 +111,35 @@ $('#zoom').ariaLabel=t('Toggle large view','Großansicht umschalten');
 const toggle = $('#switch'), full = $('#full'), status = $('#status');
 const number = n => n.toLocaleString(de ? 'de-DE' : 'en-US',{maximumFractionDigits:2});
 const size = n => number(n/1e6)+' MB';
+const look = $('#look');
+$('#lookLabel').textContent=t('RAW rendering','RAW-Darstellung');
 let image, ready = false;
 function busy(working) {
-  toggle.disabled = full.disabled = working;
+  look.disabled = toggle.disabled = full.disabled = working;
   if (working) status.textContent = t('Processing locally…','Wird lokal verarbeitet …');
 }
 function select(i) {
   const [id,model,mm,iso,genre,title,tip] = shots[i];
-  if (ready && image.getAttribute('src') === './photos/'+id+'.cr3') return;
+  const dng=id===3496, format=dng?'DNG':'CR3';
+  const src='./photos/'+id+'.'+format.toLowerCase();
+  if (ready && image.getAttribute('src')===src) return;
+  look.querySelector('[value=camera]').disabled=dng;
+  look.value=dng?'natural':'camera';
   for (const [j,button] of [...$('nav').children].entries()) button.setAttribute('aria-pressed',j===i);
   history.replaceState(null,'','#'+id);
   $('#lang').href='?lang='+t('de','en')+'#'+id;
-  $('#number').textContent='CR3   /   0'+(i+1)+'   —   04';
+  $('#number').textContent=format+'   /   0'+(i+1)+'   —   0'+shots.length;
   $('#mode').textContent='';
-  document.title=title+' · Canon '+model+' · Photographer';
+  const camera=dng?model:'Canon '+model;
+  document.title=title+' · '+camera+' · Photographer';
   $('h1').textContent=title;
-  $('#spec').textContent='Canon '+model+' · '+mm+' mm · ISO '+iso;
+  $('#spec').textContent=camera+' · '+mm+' mm · ISO '+iso;
   $('#tip').textContent=tip;
   $('tbody').replaceChildren();
   $('details').open=false;
-  const src='./photos/'+id+'.cr3';
+
   $('#download').href=src;
-  $('#download').textContent=t('Original CR3','Originaldatei');
+  $('#download').textContent=t('Original '+format,'Originaldatei');
   $('#source').href=sources[id];
   toggle.textContent=t('Develop RAW preview','RAW-Vorschau entwickeln');
   busy(true);
@@ -152,7 +166,7 @@ function select(i) {
     ready=true;
     const jpeg = stage==='preview';
     toggle.textContent=jpeg ? t('Develop RAW preview','RAW-Vorschau entwickeln') : t('Show camera JPEG','Kamera-JPEG anzeigen');
-    $('#download').textContent=t('Original CR3','Originaldatei')+' · '+size(total);
+    $('#download').textContent=t('Original '+format,'Originaldatei')+' · '+size(total);
     status.textContent=bytes<total ? t('RAW needs another ','RAW lädt weitere ')+size(total-bytes)+'.'
       : t('Complete file in memory.','Vollständige Datei im Speicher.');
     busy(false);
@@ -168,8 +182,16 @@ for (const [i,[id,,,,genre]] of shots.entries()) {
   button.onclick=()=>select(i);
   $('nav').append(button);
 }
-toggle.onclick=()=>image.develop().catch(()=>{});
-full.onclick=()=>image.develop(true).catch(()=>{});
+function render(fullSize=false) {
+  busy(true);
+  image.develop(fullSize,look.value).catch(()=>busy(!ready));
+}
+toggle.onclick=()=>render();
+look.onchange=()=>{
+  if ($('#mode').textContent===labels.raw || $('#mode').textContent===labels.full)
+    render($('#mode').textContent===labels.full);
+};
+full.onclick=()=>render(true);
 $('#zoom').onclick=()=>$('#frame').classList.toggle('large');
 document.addEventListener('keydown',event=>{if(event.key==='Escape') $('#frame').classList.remove('large')});
 select(Math.max(0,shots.findIndex(([id])=>'#'+id===location.hash)));
