@@ -210,6 +210,11 @@ final class FocusPlanes {
                 - integral[y1 * stride + x0] + integral[y0 * stride + x0]) / ((x1 - x0) * (y1 - y0)));
     }
 
+    MetricDepth.Map metricDepth(MetricDepth.Calibration calibration, String profile, double planeError) {
+        if (count != calibration.metres().size()) throw new IllegalArgumentException("Plane count mismatch");
+        return MetricDepth.convert(calibration, profile, width, height, depthValues(), confidenceValues(), planeError);
+    }
+
     /** Relative plane winners on all pixels, including ones whose confidence is zero. */
     float[] depthValues() {
         finishEstimates();
