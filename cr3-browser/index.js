@@ -13,7 +13,7 @@ async function run(operation, input, options, consume, signal, destination) {
     if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
     if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
       const {parallel} = await import('./parallel.js');
-      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count}, destination);
+      const result = await parallel(operation, input, {...options, workers:count}, destination);
       if (result) return result;
     }
   }

@@ -43,9 +43,20 @@ test('SIMD quantization saturates each lane independently at both RGB16 limits',
 });
 
 test('partition parity, error recovery, concurrent callers and transferable results', async () => {
-  const file = new Blob([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
+  class ChunkedInput extends Blob {
+    arrayBuffer() { throw Error('Unexpected full-file allocation'); }
+    slice(start, end) {
+      assert.ok(end-start < this.size);
+      return super.slice(start,end);
+    }
+  }
+  const file = new ChunkedInput([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
   await assert.rejects(decodeRaw(file,{workers:3}),RangeError);
   await assert.rejects(decodeRaw(file.slice(0,128),{workers:2}));
+  class TruncatedInput extends Blob {
+    slice() { return new Blob([]); }
+  }
+  await assert.rejects(decodeRaw(new TruncatedInput([new Uint8Array(32)]),{workers:2}),/Short CR3 read/);
   const [raw,rgb] = await Promise.all([decodeRaw(file,{workers:2}),decodeCR3(file,{workers:4})]);
   const digest = readFileSync('test/hashes.txt','utf8').match(/^sample\.cr3 (\w+)/m)[1];
   assert.equal(hash(raw.data),digest);

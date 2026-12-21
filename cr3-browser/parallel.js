@@ -11,6 +11,7 @@ async function loadKernel() {
 
 let scratch, kernel, idle, queue = Promise.resolve();
 const pool = [];
+const localWorker = typeof globalThis.Worker === 'undefined' && typeof process !== 'undefined' && !!process.versions?.node;
 function close() {
   scratch = null;
   for (const worker of pool.splice(0)) worker.terminate();
@@ -45,7 +46,7 @@ export function parallel(operation, file, options, destination) {
       const module = await (kernel ??= loadKernel());
       if (!module) return null;
       const WorkerClass = globalThis.Worker ?? (await import('node:worker_threads')).Worker;
-      const count = options.workers - (typeof file === 'function' ? 1 : 0);
+      const count = options.workers - (localWorker ? 1 : 0);
       while (pool.length < count)
         pool.push(new WorkerClass(new URL('./partition.js', import.meta.url), {type:'module'}));
       return await processFrame(operation, file, options, module, destination);
@@ -82,14 +83,25 @@ async function processFrame(operation, file, options, module, destination) {
     return input;
   }
   if (typeof file === 'function') await file(allocateInput);
+  else if (typeof Blob !== 'undefined' && file instanceof Blob) {
+    // Limit temporary storage for File-backed inputs. Only the current slice
+    // needs to coexist with the shared compressed bytes.
+    const dest = allocateInput(file.size);
+    const chunk = 4 * 1024 * 1024;
+    for (let i=0; i<file.size; i+=chunk) {
+      const slice = await file.slice(i,i+chunk).arrayBuffer();
+      if (slice.byteLength !== Math.min(chunk,file.size-i)) throw Error('Short CR3 read');
+      dest.set(new Int8Array(slice),i);
+    }
+  }
   else allocateInput(file.byteLength).set(new Int8Array(file));
   const {metadata:meta,planes} = await send(0,{task:'directory',input});
   const size = meta.width*meta.height;
   ensure(src+2*size);
   const raw = {...meta,data:new Uint16Array(memory.buffer,src,size)};
-  // For Node file imports let the caller run the last lossless partition
+  // For Node imports let the caller run the last lossless partition
   // after dispatching the others. Keep browser UI threads free of this work.
-  const local = typeof file === 'function' && planes &&
+  const local = localWorker && planes &&
     new WebAssembly.Instance(module,{env:{memory}}).exports;
   if (!local && pool.length < parts) {
     // The fallback codec requires a separate TeaVM runtime per partition.

@@ -194,3 +194,14 @@ showed 11.2% and 3.1% longer import times on two of the three inputs.
 The production encoder therefore retains its exact boundary lookup.
 Use the full ImageIO comparison for import times and compare_reflections.py
 for per-import allocation with EXIF orientations 2–4.
+
+### Parallel Blob input
+
+Run BandFit with `blob-srgb.txt` to fit the copy size in KiB. Each row gives
+the runtime, capture, slice size and median process CPU milliseconds for
+three complete sRGB16 imports following three warmups per capture. The Node 24
+sweep used four workers and file-backed Blobs with fresh output arrays.
+SHA-256 of every RGB16 result matched the warmup for its capture.
+Regelsuche selected 4096 KiB across the three inputs. Individual minima
+varied, so this is a bound on each temporary copy, not a universal optimum.
+The ArrayBuffer and Node file benchmarks report their own peak RSS separately.
