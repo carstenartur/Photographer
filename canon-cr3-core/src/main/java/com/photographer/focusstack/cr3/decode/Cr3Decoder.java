@@ -580,6 +580,48 @@ public final class Cr3Decoder implements AutoCloseable {
         return rgb;
     }
 
+    /**
+     * Render the active area in sensor orientation with browser camera calibration,
+     * optical correction and linear RGB16 storage. The camera contrast curve is
+     * applied when supported. No EXIF rotation or sRGB transfer is applied.
+     * The green plane is scratch space and can be partially overwritten on failure.
+     *
+     * @param destination optional reusable planar linear RGB16 image
+     * @param maxWorkers maximum worker count, zero for automatic selection
+     * @return the developed image
+     * @throws Cr3Exception if RAW decoding fails
+     * @throws IOException if reading fails
+     */
+    public BufferedImage decodeCameraLinear16(BufferedImage destination, int maxWorkers)
+            throws Cr3Exception, IOException {
+        var track = rawTrack();
+        var options = Cr3DecodeOptions.cameraRendered().maxWorkers(maxWorkers);
+        Rectangle area = processedArea(options, track);
+        if (destination == null) destination = BayerDemosaicer.newRgb16(area.width, area.height, false);
+        var bands = BayerDemosaicer.rgb16DestinationBanks(destination, area.width, area.height, false);
+        if (bands == null) throw new IllegalArgumentException("Expected matching dense linear RGB16 destination");
+        var color = getCaptureColorData();
+        int black = color == null ? 0
+                : (color.redBlack() + color.greenRedBlack() + color.greenBlueBlack() + color.blueBlack() + 2) / 4;
+        int white = color != null && color.white() > black ? color.white() : (1 << track.depth) - 1;
+        double[] wb = color == null ? null : color.whiteBalanceMultipliers();
+        if (wb == null && metadata != null) wb = metadata.whiteBalanceMultipliers();
+        if (wb == null) wb = new double[]{1, 1, 1};
+        String model = metadata == null ? null : metadata.cameraModel();
+        int style = metadata == null ? -1 : metadata.pictureStyle();
+        boolean fitted = RawLook.CAMERA.fitted(model, style);
+        var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        int red = pattern.name().indexOf('R') ^ (area.x & 1) ^ ((area.y & 1) << 1);
+        prepareSensor(track).decodeSelectedRows((x, y, row) -> copyBayerRow(null, bands[1], area, x, y, row),
+                maxWorkers, CrxSensorDecoder.PlaneRowLimit.ALL_ROWS, true);
+        BayerDemosaicer.developCapture16(destination, red, black, white, wb,
+                fitted ? RawLook.displayMatrix() : resolveColorMatrix(), maxWorkers);
+        var lens = resolveLens(options, area);
+        if (lens != null) lens.correction().correctCameraLinear16(destination, maxWorkers);
+        if (CameraToneCurve.supports(model, style)) CameraToneCurve.applyLinear16(destination, fitted, maxWorkers);
+        return destination;
+    }
+
     private RawLook.Rows toneRows(Cr3DecodeOptions options) {
         return options.applyCameraTone() && options.applySrgbConversion()
                 ? options.look().rows(metadata == null ? null : metadata.cameraModel(),

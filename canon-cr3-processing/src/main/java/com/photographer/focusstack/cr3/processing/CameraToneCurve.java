@@ -76,6 +76,60 @@ public final class CameraToneCurve {
         return true;
     }
 
+    private static final class Display {
+        static final short[] LUT = new short[MAX + 1];
+        static {
+            for (int i = 0; i <= MAX; i++) {
+                double x = (double) i / MAX;
+                LUT[i] = Pixels.linear16(MAX * (.1 * x + .9 / (1 + Math.exp(-2.215) * Math.pow((1 - x) / x, 1.508))));
+            }
+        }
+    }
+
+    private static final class Linear {
+        static final double[] SCALE = new double[MAX + 1];
+
+        static {
+            SCALE[0] = SCALE[MAX] = 1;
+            for (int i = 1; i < MAX; i++) {
+                double x = (double) i / MAX;
+                SCALE[i] = mapPeak(x) / x;
+            }
+        }
+    }
+
+    /**
+     * Apply the default camera contrast before the display transfer function.
+     * The image must be an owned dense linear RGB16 development.
+     * @param image image to update in place
+     * @param fitted whether the capture uses the fitted display matrix
+     * @param maxWorkers maximum parallelism or zero for the available processors
+     */
+    public static void applyLinear16(BufferedImage image, boolean fitted, int maxWorkers) {
+        int width = image.getWidth(), height = image.getHeight();
+        var bands = BayerDemosaicer.rgb16DestinationBanks(image, width, height, false);
+        if (bands == null) throw new IllegalArgumentException("Expected dense linear RGB16");
+        int workers = Cr3Workers.count(maxWorkers, Pixels.maxStripes(width, height));
+        Cr3Workers.run(workers, worker -> {
+            int first = width * Pixels.stripeStart(worker, height, workers);
+            int end = width * Pixels.stripeStart(worker + 1, height, workers);
+            if (fitted) {
+                for (short[] band : bands) {
+                    for (int i = first; i < end; i++) band[i] = Display.LUT[band[i] & MAX];
+                }
+                return;
+            }
+            short[] red = bands[0], green = bands[1], blue = bands[2];
+            for (int i = first; i < end; i++) {
+                int r = red[i] & MAX, g = green[i] & MAX, b = blue[i] & MAX;
+                double scale = Linear.SCALE[Math.max(r, Math.max(g, b))];
+                red[i] = (short) (r * scale + 0.5);
+                green[i] = (short) (g * scale + 0.5);
+                blue[i] = (short) (b * scale + 0.5);
+            }
+        });
+    }
+
     static void transform16(short[] red, short[] green, short[] blue, int first, int end) {
         for (int i = first; i < end; i++) {
             int r = Short.toUnsignedInt(red[i]), g = Short.toUnsignedInt(green[i]), b = Short.toUnsignedInt(blue[i]);

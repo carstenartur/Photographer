@@ -40,6 +40,8 @@ import java.util.Set;
  * {@code --warmup N}, {@code --iterations N}, {@code --workers N},
  * {@code --memory-mode AUTO|LOW_MEMORY|FAST}, {@code --orientation 1..8},
  * {@code --subsample-x N}, {@code --subsample-y N}, and {@code --dump FILE}.
+ * The direct rgb16camera-linear path uses FAST in sensor orientation.
+ * With reuse enabled it allocates the destination during the first warmup.
  * Memory-mode values are case-insensitive. Sampling applies to the explicit RGB modes.
  * Boolean flags include {@code --checksum} and {@code --gc-between}. For full-size
  * {@code rgb16}, {@code rgb16camera}, {@code rgb16neutral}, or {@code rgb16linear}, either {@code --staged-destination} or
@@ -111,7 +113,11 @@ public final class Cr3ImportProbe {
 
         ImageIO.scanForPlugins();
         BufferedImage destination = null;
-        if (!mode.equals("sensor-path")) {
+        if (mode.equals("rgb16camera-linear")) {
+            if (staged || (reuse && warmup < 1)) {
+                throw new IllegalArgumentException("Linear camera reuse requires warmup and a workspace destination");
+            }
+        } else if (!mode.equals("sensor-path")) {
             for (Path file : files) {
                 destination = prepareInput(file, mode, orientationOverride, reuse, destination);
             }
@@ -137,6 +143,7 @@ public final class Cr3ImportProbe {
             long heapUsed = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage().getUsed();
             long maxRss = statusKb("VmHWM");
             validateOutput(image, mode);
+            if (reuse && destination == null && mode.equals("rgb16camera-linear")) destination = image;
             if (reuse && image != destination) {
                 throw new IOException("The ImageIO reader did not return the supplied destination");
             }
@@ -297,10 +304,10 @@ public final class Cr3ImportProbe {
     }
 
     private static void validateReadRequest(String mode, int workers, MemoryMode memoryMode, int orientationOverride) {
-        if (mode == null || !Set.of("default", "rgb8", "rgb16", "rgb16camera", "rgb16neutral", "rgb16linear",
+        if (mode == null || !Set.of("default", "rgb8", "rgb16", "rgb16camera", "rgb16neutral", "rgb16linear", "rgb16camera-linear",
                 "sensor", "sensor-path").contains(mode)) {
             throw new IllegalArgumentException("Unsupported --mode: " + mode
-                    + "; expected default, rgb8, rgb16, rgb16camera, rgb16neutral, rgb16linear, sensor, or sensor-path");
+                    + "; expected default, rgb8, rgb16, rgb16camera, rgb16neutral, rgb16linear, rgb16camera-linear, sensor, or sensor-path");
         }
         if (workers < 0) {
             throw new IllegalArgumentException("--workers must be an integer >= 0: " + workers);
@@ -341,6 +348,15 @@ public final class Cr3ImportProbe {
                 throw new IOException("No reader");
             }
             return image;
+        }
+        if (mode.equals("rgb16camera-linear")) {
+            if (memoryMode != MemoryMode.FAST || xStep != 1 || yStep != 1 || orientationOverride != 0) {
+                throw new IllegalArgumentException("Camera linear mode requires a full native read");
+            }
+            try (Cr3Decoder decoder = new Cr3Decoder()) {
+                decoder.setInput(file);
+                return decoder.decodeCameraLinear16(destination, workers);
+            }
         }
         Cr3DecodeOptions options = switch (mode) {
             case "rgb16camera" -> Cr3DecodeOptions.cameraRendered();

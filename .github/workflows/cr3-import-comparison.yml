@@ -11,6 +11,9 @@ on:
       - 'canon-cr3-processing/**/OpticalCorrection.java'
       - 'canon-cr3-processing/**/BayerDemosaicer.java'
       - 'scripts/benchmarks/compare_imports.py'
+      - 'scripts/benchmarks/compare_linear.py'
+      - 'cr3-browser/bench/quality.mjs'
+      - 'canon-cr3-processing/**/CameraToneCurve.java'
       - 'scripts/benchmarks/libraw_bench.c'
       - 'cr3-browser/bench/import.mjs'
       - 'cr3-browser/kernel/**'
@@ -74,7 +77,8 @@ jobs:
           if test -f control/cr3-browser/bench/import.mjs; then
             npm_args+=(--npm-control control/cr3-browser/bench/import.mjs)
           fi
-          "${compare[@]}" "${npm_args[@]}" --rounds 2 --warmup 2 --iterations 3 | tee target/comparison.txt
+          python3 scripts/benchmarks/compare_linear.py "$jar" | tee target/comparison.txt
+          "${compare[@]}" "${npm_args[@]}" --rounds 2 --warmup 2 --iterations 3 | tee -a target/comparison.txt
           "${compare[@]}" --isolated --output target/isolated.jsonl | tee -a target/comparison.txt
           "${compare[@]}" --streaming --rounds 2 --warmup 2 --iterations 3 --output target/streaming.jsonl | tee -a target/comparison.txt
           if test -f control/cr3-browser/target/npm/index.js; then
@@ -87,6 +91,7 @@ jobs:
         with:
           name: cr3-import-comparison
           path: |
+            target/linear.jsonl
             target/imports.jsonl
             target/isolated.jsonl
             target/streaming.jsonl
