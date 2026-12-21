@@ -210,7 +210,7 @@ public final class BayerDemosaicer {
      * Develops straight into a caller-owned planar RGB16 image. The calibration, crop and
      * orientation have the same meaning as in {@link #develop16Owned}. The caller must have
      * exclusive access to the destination while this method runs. The input is read-only,
-     * except that a complete, unrotated mosaic may occupy the destination's green bank.
+     * except that a complete mosaic with orientation 1 or 2 may occupy the destination's green bank.
      * In that case RGB values replace the original sensor codes. A failure during processing
      * can leave the destination partially written.
      *
@@ -238,6 +238,39 @@ public final class BayerDemosaicer {
                                              boolean srgb, int maxWorkers, BufferedImage destination) {
         return new Rgb16Developer(BayerSamples.of(samples, width, height, pattern), blackLevel, sensorX, sensorY,
                 whiteBalance, whiteLevel, matrix, srgb).developInto(region, orientation, maxWorkers, destination);
+    }
+
+    /**
+     * Develop a complete non-transposed RGB16 image using its green bank for Bayer storage.
+     * Raw rows must already occupy their final output rows (bottom-up for EXIF 3 and 4).
+     * Columns within each row remain in sensor order. The rolling rows retain original
+     * neighbour samples even when a horizontal reflection overwrites the current row.
+     *
+     * @param destination exclusively owned planar RGB16 image containing the mosaic
+     * @param pattern crop-local pattern in sensor order
+     * @param blackLevel sensor pedestal or null
+     * @param sensorX active-area left edge
+     * @param sensorY active-area top edge
+     * @param whiteBalance channel gains or null
+     * @param whiteLevel normalization level
+     * @param matrix camera to RGB matrix or null
+     * @param orientation EXIF orientation from 1 through 4
+     * @param srgb whether to apply the sRGB transfer
+     * @param maxWorkers maximum parallelism or zero for automatic selection
+     * @return the supplied destination
+     */
+    public static BufferedImage develop16Workspace(BufferedImage destination, Cr3RawImage.BayerPattern pattern,
+            BlackLevel blackLevel, int sensorX, int sensorY, double[] whiteBalance, int whiteLevel,
+            double[][] matrix, int orientation, boolean srgb, int maxWorkers) {
+        int width = destination.getWidth(), height = destination.getHeight();
+        var banks = rgb16DestinationBanks(destination, width, height, srgb);
+        if (banks == null || orientation < 1 || orientation > 4) {
+            throw new IllegalArgumentException("Expected a complete non-transposed RGB16 workspace");
+        }
+        var image = new BayerSamples(width, height, pattern, null, banks[1],
+                ExifOrientationTransformer.reversesY(orientation));
+        return new Rgb16Developer(image, blackLevel, sensorX, sensorY, whiteBalance, whiteLevel, matrix, srgb)
+                .developInto(new Rectangle(width, height), orientation, maxWorkers, destination);
     }
 
     /**

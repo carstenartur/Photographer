@@ -1,14 +1,12 @@
 package com.photographer.focusstack.cr3.processing;
 
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.parallel.Isolated;
 
 import java.util.SplittableRandom;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 /** Preserve the original continuous transfer and final rounding, especially at half codes. */
-@Isolated("Temporarily replaces encoder seed entries to exercise the exception fallback")
 class Srgb16EncoderTest {
     @Test
     void preservesClippingSpecialValuesAndTheTransferJoin() {
@@ -79,9 +77,9 @@ class Srgb16EncoderTest {
     }
 
     @Test
-    void preservesBothSidesOfEveryDirectSeedBucketEdge() {
-        for (int edge = 0; edge <= 294912; edge++) {
-            double value = Double.longBitsToDouble(0x3f60000000000000L + ((long) edge << 37));
+    void preservesBothSidesOfEverySegmentEdge() {
+        for (int edge = 0; edge <= 9 * 2048; edge++) {
+            double value = Double.longBitsToDouble(0x3f60000000000000L + ((long) edge << 41));
             assertSameCode(Math.nextDown(value));
             assertSameCode(value);
             assertSameCode(Math.nextUp(value));
@@ -89,21 +87,16 @@ class Srgb16EncoderTest {
     }
 
     @Test
-    void preservesCodesInExceptionBuckets() throws Exception {
-        Class<?> table = Class.forName("com.photographer.focusstack.cr3.processing.Srgb16Encoder$Tables");
-        var field = table.getDeclaredField("SEEDS");
-        field.setAccessible(true);
-        short[] seeds = (short[]) field.get(null);
-        long first = Double.doubleToRawLongBits(0.0031308) >>> 37;
-        assertEquals((Double.doubleToRawLongBits(1.0) >>> 37) - first, seeds.length);
-        for (double value : new double[]{Math.nextUp(0.0031308), 0.37, 0.5, Math.nextDown(1.0)}) {
-            int bucket = (int) ((Double.doubleToRawLongBits(value) >>> 37) - first);
-            short original = seeds[bucket];
-            try {
-                seeds[bucket] = 0;
-                assertSameCode(value);
-            } finally {
-                seeds[bucket] = original;
+    void preservesCodesAcrossTheFixedPointGuard() {
+        // Probe both sides of each half-code in units of 1/65536 output code.
+        for (int code = 1; code <= 65535; code++) {
+            for (int delta : new int[]{-80, -41, -40, -39, -1, 1, 39, 40, 41, 80}) {
+                double encoded = (code - 0.5 + delta / 65536.0) / 65535;
+                double x = encoded <= 0.04045 ? encoded / 12.92
+                        : Math.pow((encoded + 0.055) / 1.055, 2.4);
+                assertSameCode(Math.nextDown(x));
+                assertSameCode(x);
+                assertSameCode(Math.nextUp(x));
             }
         }
     }

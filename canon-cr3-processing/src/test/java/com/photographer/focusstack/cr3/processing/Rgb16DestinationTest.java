@@ -25,6 +25,27 @@ class Rgb16DestinationTest {
     private static final BlackLevel BLACK = BlackLevel.perChannel(11, 23, 37, 41);
 
     @Test
+    void fullRowsMayBeDepositedInOutputOrderBeforeDemosaicing() {
+        int width = 1051, height = 777;
+        short[] mosaic = samples(width, height);
+        for (int orientation = 1; orientation <= 4; orientation++) {
+            for (boolean srgb : new boolean[]{true, false}) {
+                var expected = BayerDemosaicer.develop16(mosaic, width, height, BayerPattern.GRBG, BLACK, 1, 3,
+                        GAINS, 41123, MATRIX, new Rectangle(width, height), orientation, srgb, 1);
+                var target = banded(width, height, srgb);
+                var banks = BayerDemosaicer.rgb16DestinationBanks(target, width, height, srgb);
+                for (int y = 0; y < height; y++) {
+                    int outputRow = orientation >= 3 ? height - 1 - y : y;
+                    System.arraycopy(mosaic, y * width, banks[1], outputRow * width, width);
+                }
+                assertSame(target, BayerDemosaicer.develop16Workspace(target, BayerPattern.GRBG, BLACK, 1, 3,
+                        GAINS, 41123, MATRIX, orientation, srgb, 3));
+                assertArrayEquals(pixels(expected), pixels(target));
+            }
+        }
+    }
+
+    @Test
     void developsCropsIntoPermutedBanksAcrossAllOrientationsAndEncodings() {
         int width = 39;
         int height = 27;

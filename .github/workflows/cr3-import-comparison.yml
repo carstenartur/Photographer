@@ -7,6 +7,9 @@ on:
       - 'canon-cr3-core/**/Cr3Decoder.java'
       - 'canon-cr3-core/**/CrxRowWindow.java'
       - 'canon-cr3-processing/**/Rgb16Developer.java'
+      - 'canon-cr3-processing/**/Srgb16Encoder.java'
+      - 'canon-cr3-core/**/Cr3MemoryPolicy.java'
+      - 'scripts/benchmarks/compare_reflections.py'
       - 'canon-cr3-processing/**/TransposedRgb16Rows.java'
       - 'canon-cr3-processing/**/OpticalCorrection.java'
       - 'canon-cr3-processing/**/BayerDemosaicer.java'
@@ -84,6 +87,7 @@ jobs:
           if test -f control/cr3-browser/target/npm/index.js; then
             "${compare[@]}" --reuse-control control/cr3-browser/target/npm/index.js --rounds 3 --warmup 3 --iterations 3 --output target/reuse.jsonl | tee -a target/comparison.txt
           fi
+          python3 scripts/benchmarks/compare_reflections.py "control/$jar" "$jar" | tee -a target/comparison.txt
           echo '### Median per import. Only strip callbacks include full checksum time.' >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' target/comparison.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

@@ -969,14 +969,26 @@ public final class Cr3Decoder implements AutoCloseable {
                         suppliedSamples != null || destinationBanks != null);
         options = memoryOptions(options, track, imageBytes, area.width);
         boolean compact = options.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY;
-        // For an unrotated full frame, each source row fits directly in the final green bank.
-        short[] suppliedMosaic = destinationBanks != null && orientation == 1 ? destinationBanks[1] : null;
+        // EXIF 2–4 preserve the row axis. Deposit each native row in its final
+        // green row, leaving CFA phase and pedestal lookup in sensor coordinates.
+        boolean reflect = sixteenBit && !partial && !sampled && orientation >= 2 && orientation <= 4;
+        if (reflect && destinationBanks == null) {
+            destination = BayerDemosaicer.newRgb16(bounds.width, bounds.height, options.applySrgbConversion());
+            destinationBanks = BayerDemosaicer.rgb16DestinationBanks(destination, bounds.width, bounds.height,
+                    options.applySrgbConversion());
+        }
+        short[] suppliedMosaic = destinationBanks != null && (orientation == 1 || reflect) ? destinationBanks[1] : null;
         var prepared = prepareRawDevelopment(track, options, area, partial, suppliedSamples, suppliedMosaic, sensor, null);
 
         Rectangle localRegion = new Rectangle(fullArea.x + region.x - area.x, fullArea.y + region.y - area.y,
                 region.width, region.height);
         if (sixteenBit) {
             var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+            if (reflect) {
+                return BayerDemosaicer.develop16Workspace(destination, pattern, prepared.blackLevel(), area.x, area.y,
+                        prepared.whiteBalance(), prepared.whiteLevel(), prepared.colorMatrix(), orientation,
+                        options.applySrgbConversion(), options.maxWorkers());
+            }
             if (destinationBanks != null) {
                 return BayerDemosaicer.develop16Into(prepared.compactSamples(), area.width, area.height,
                         pattern, prepared.blackLevel(), area.x, area.y, prepared.whiteBalance(), prepared.whiteLevel(),
@@ -1112,11 +1124,13 @@ public final class Cr3Decoder implements AutoCloseable {
                 ? ObBlackLevelEstimator.forSensor(track.width, track.height, blackColumns) : null;
         CrxSensorDecoder.RowConsumer write;
         if (grid == null) {
+            boolean bottomUp = suppliedMosaic != null && (orientation() == 3 || orientation() == 4);
             write = (x, y, row) -> {
                 if (ob != null) {
                     ob.addPlaneRow(x, y, row);
                 }
-                copyBayerRow(samples, compactSamples, area, x, y, row);
+                int outputY = bottomUp ? area.y + area.height - 1 - (y - area.y) : y;
+                copyBayerRow(samples, compactSamples, area, x, outputY, row);
             };
         } else {
             write = grid.consumer(compactSamples, area, ob);

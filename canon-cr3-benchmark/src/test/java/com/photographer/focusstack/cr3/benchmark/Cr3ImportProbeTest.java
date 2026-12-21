@@ -70,6 +70,28 @@ class Cr3ImportProbeTest {
         assertTrue(result.error().contains("CR3 low-memory: requested"), result.error());
     }
 
+    @ParameterizedTest
+    @CsvSource({"2,1,0,3,2", "3,3,2,1,0", "4,2,3,0,1"})
+    void fullCameraReadsUseSensorCalibrationInReflectedRows(int orientation, int a, int b, int c, int d)
+            throws Exception {
+        Path source = fixture();
+        Path normal = directory.resolve("normal.ppm");
+        run("--input", source.toString(), "--mode", "rgb16camera", "--memory-mode", "FAST",
+                "--orientation", "1", "--dump", normal.toString());
+        byte[] rgb = pixels(normal);
+        var expected = new ByteArrayOutputStream();
+        for (int site : new int[]{a, b, c, d}) expected.write(rgb, 6 * site, 6);
+        for (boolean supplied : new boolean[]{true, false}) {
+            Path reflected = directory.resolve("reflected.ppm");
+            var args = new java.util.ArrayList<>(java.util.List.of("--input", source.toString(),
+                    "--mode", "rgb16camera", "--memory-mode", "FAST", "--orientation",
+                    Integer.toString(orientation), "--dump", reflected.toString()));
+            if (supplied) args.add("--reuse-destination");
+            run(args.toArray(String[]::new));
+            assertArrayEquals(expected.toByteArray(), pixels(reflected));
+        }
+    }
+
     @Test
     void orientationOverrideRotatesEveryFullPrecisionPixel() throws Exception {
         Path source = fixture();

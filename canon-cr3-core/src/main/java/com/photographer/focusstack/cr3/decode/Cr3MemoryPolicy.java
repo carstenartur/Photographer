@@ -30,9 +30,9 @@ final class Cr3MemoryPolicy {
             long visited = transpose && !partial ? multiply(Math.ceilDiv(outputSites, 64), Long.BYTES) : 0;
             if (sixteenBit) {
                 if (suppliedDestination) {
-                    // The three caller-owned banks are already live. Only a non-identity
+                    // The three caller-owned banks are already live. Only a transposed
                     // orientation needs a separate mosaic, which expires before returning.
-                    long mosaic = orientation == 1 ? 0 : multiply(areaSites, Short.BYTES);
+                    long mosaic = orientation >= 1 && orientation <= 4 ? 0 : multiply(areaSites, Short.BYTES);
                     return new ImageBytes(mosaic, mosaic, 0);
                 }
                 long rgb = multiply(outputSites, 6);
@@ -41,7 +41,7 @@ final class Cr3MemoryPolicy {
                     return new ImageBytes(withMosaic, withMosaic, rgb);
                 }
                 // Compact development always reuses the complete native mosaic as the green bank.
-                return new ImageBytes(orientation == 1 ? rgb : withMosaic, add(rgb, visited), rgb);
+                return new ImageBytes(orientation >= 1 && orientation <= 4 ? rgb : withMosaic, add(rgb, visited), rgb);
             }
 
             long packed = suppliedDestination ? 0 : multiply(areaSites, Integer.BYTES);
