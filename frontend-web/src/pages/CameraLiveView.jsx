@@ -4,6 +4,8 @@ import PreviewStage from '../components/liveview/PreviewStage';
 import { aspects, defaultGuides, readPresets } from '../components/liveview/geometry';
 
 function CameraDisplay({ id }) {
+  const [mode,setMode] = useState('Off');
+  const [limit,setLimit] = useState(245);
   const [enabled,setEnabled] = useState(true);
   const [guides,setGuides] = useState(defaultGuides);
   const [presets,setPresets] = useState(() => readPresets(id));
@@ -77,8 +79,20 @@ function CameraDisplay({ id }) {
     <header className="camera-live-heading"><div><h1>Live view</h1><p>{id}</p></div>
       <button type="button" onClick={() => setEnabled(!enabled)}>{enabled ? 'Stop preview' : 'Start preview'}</button>
     </header>
-    <PreviewStage id={id} enabled={enabled} guides={guides} reference={reference}/>
+    <PreviewStage mode={mode} limit={limit} id={id} enabled={enabled} guides={guides} reference={reference}/>
     <div className="camera-live-controls">
+      <fieldset><legend>Preview analysis</legend>
+        <label>Display aid <select value={mode} onChange={e => setMode(e.target.value)}>
+          {['Off','Zebra','Focus peaking','False colour','RGB histogram','Waveform'].map(m => <option key={m}>{m}</option>)}
+        </select></label>
+        {mode !== 'Off' && <>
+          <label>Highlight threshold · {limit}<input type="range" min="200" max="255" value={limit}
+            onChange={e => setLimit(Number(e.target.value))}/></label>
+          <small>Sampled preview values, 0–255. RAW headroom may differ.</small>
+          {mode === 'False colour' && <small>Luma · violet ≤5, blue 6–49, grey 50–189, yellow up to threshold, red at and above.</small>}
+          {mode === 'Focus peaking' && <small>Green marks local contrast. Check fine focus at full resolution.</small>}
+        </>}
+      </fieldset>
       <fieldset><legend>Framing guides</legend>
         <label>Crop aspect <select value={guides.aspect} onChange={e => change('aspect',e.target.value)}>
           {aspects.map(a => <option key={a}>{a}</option>)}</select></label>

@@ -52,6 +52,7 @@ public record CameraCapabilitySnapshot(
     /** User-facing availability of one semantic camera capability. */
     public enum Availability {
         AVAILABLE,
+        ADVERTISED_ONLY,
         UNSUPPORTED,
         TEMPORARILY_UNAVAILABLE,
         ADVERTISED_NOT_IMPLEMENTED,

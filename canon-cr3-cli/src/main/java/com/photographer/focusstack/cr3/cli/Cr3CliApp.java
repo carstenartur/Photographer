@@ -45,6 +45,7 @@ import java.util.concurrent.Callable;
  * java -jar canon-cr3-cli.jar decode  &lt;file.cr3&gt; [output.jpg]
  * java -jar canon-cr3-cli.jar decode-compare &lt;file.cr3&gt; [outBase]
  * java -jar canon-cr3-cli.jar pedestal-report &lt;file.cr3&gt;
+ * java -jar canon-cr3-cli.jar exposure-report &lt;file.cr3&gt;
  * </pre>
  */
 @Command(
@@ -54,6 +55,7 @@ import java.util.concurrent.Callable;
         exitCodeOnInvalidInput = 1,
         description = {
                 "Command-line debug tool for Canon CR3 files.",
+                "exposure-report FILE | pedestal-report FILE",
                 "list-tracks FILE | list-frames FILE [TRACK] | export-frames FILE TRACK FIRST LAST FORMAT DIRECTORY",
                 "Exit codes: 0=success, 1=usage error, 2=file-not-found, 3=decode/runtime error."
         })
@@ -148,6 +150,7 @@ public final class Cr3CliApp implements Callable<Integer> {
             case "thumb" -> extractThumbnail(filePath, extraArgs.isEmpty() ? "thumbnail.jpg" : extraArgs.getFirst());
             case "decode" -> decodeRaw(filePath, extraArgs.isEmpty() ? null : extraArgs.getFirst(), /*compare*/ false);
             case "decode-compare" -> decodeRaw(filePath, extraArgs.isEmpty() ? null : extraArgs.getFirst(), /*compare*/ true);
+            case "exposure-report" -> RawExposure.print(Path.of(filePath));
             case "pedestal-report" -> pedestalReport(filePath);
             default -> throw new CommandLine.ParameterException(parsedCommandLine, "Unknown command: " + command);
         }
