@@ -6,14 +6,17 @@ import re
 import time
 import sys
 from pathlib import Path
-from queue import Queue
+from queue import Queue, Empty
+from uuid import uuid4
 from subprocess import check_output, run, TimeoutExpired
-from threading import Thread
+from threading import Thread, Event
 from urllib.parse import urlsplit
 
 root = Path.cwd()
 fixtures = root.parent / 'canon-cr3-imageio/src/test/resources/samples'
 results = Queue()
+ready = Event()
+active = None
 
 
 peaks = {}
@@ -70,6 +73,13 @@ class Handler(SimpleHTTPRequestHandler):
         return super().translate_path(path)
 
     def do_GET(self):
+        if self.path == '/ready':
+            self.send_response(200)
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(b'Safari ready')
+            ready.set()
+            return
         path = Path(self.translate_path(self.path))
         match = re.fullmatch(r'bytes=(\d+)-(\d+)', self.headers.get('Range', ''))
         if not match or path.parent != fixtures:
@@ -104,9 +114,9 @@ class Handler(SimpleHTTPRequestHandler):
             self.end_headers()
             return
         size = int(self.headers.get('Content-Length', '0'))
-        if self.path != '/result' or not 1 <= size <= 4096:
+        if self.path != '/result/' + str(active) or not 1 <= size <= 4096:
             return self.send_error(400)
-        results.put(json.loads(self.rfile.read(size)))
+        results.put((self.path, json.loads(self.rfile.read(size))))
         self.send_response(204)
         self.end_headers()
 
@@ -119,10 +129,40 @@ def devices():
                    if device['name'].startswith(family) and device['state'] == 'Shutdown')
 
 
+def launch(command, url):
+    args = [*command, url]
+    if command[0] != 'xcrun':
+        run(args, check=True)
+        return
+    for attempt in range(3):
+        try:
+            result = run(args, timeout=90, capture_output=True, text=True)
+            if result.returncode == 0:
+                return
+            if 'code=60' not in result.stderr or attempt == 2:
+                print(result.stderr, flush=True)
+                result.check_returncode()
+        except TimeoutExpired:
+            if attempt == 2:
+                raise
+        print('Simulator openurl timed out, retrying', flush=True)
+        time.sleep(5 * (attempt + 1))
+
+
 def check(label, *command, query=''):
+    global active
+    active = uuid4().hex
     peaks.clear()
-    run([*command, f'http://127.0.0.1:{server.server_port}/test/safari.html{query}'], check=True)
-    report = results.get(timeout=240)
+    separator = '&' if query else '?'
+    launch(command, f'http://127.0.0.1:{server.server_port}/test/safari.html{query}{separator}run={active}')
+    deadline = time.monotonic() + 240
+    while True:
+        try:
+            path, report = results.get(timeout=max(0, deadline - time.monotonic()))
+        except Empty as error:
+            raise TimeoutError(f'No result for {label}') from error
+        if path == '/result/' + active:
+            break
     report["rendererKiB"] = peaks.copy()
     print(label, report, flush=True)
     if not report.get('ok'):
@@ -142,6 +182,10 @@ if __name__ == '__main__':
             run(['xcrun', 'simctl', 'boot', udid], check=True)
             try:
                 run(['xcrun', 'simctl', 'bootstatus', udid], check=True, timeout=180)
+                ready.clear()
+                launch(('xcrun', 'simctl', 'openurl', udid), f'http://127.0.0.1:{server.server_port}/ready')
+                if not ready.wait(60):
+                    raise TimeoutError(f"Safari did not reach the server on {device['name']}")
                 check(device['name'], 'xcrun', 'simctl', 'openurl', udid)
                 check(device['name'] + ' full', 'xcrun', 'simctl', 'openurl', udid, query='?full')
             finally:
