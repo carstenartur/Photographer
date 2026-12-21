@@ -410,11 +410,21 @@ Automatic black-level normalization can depend on masked rows at the end of
 the frame. In that case the reader first scans the planes covering the left
 border, then opens independent cursors for development. Budget extra reads
 when using range requests. The strip callback runs on the calling thread.
-Rotated output and overlapping sequences retain the random-access mosaic.
+The decoder retains the row calibration for repeated strip reads of the
+same sample and masked margin. It clears that calibration on reset or input
+replacement. Changing the left margin triggers a new measurement.
 
-For an unrotated full RGB16 read without a supplied destination, explicit
-`MemoryMode.LOW_MEMORY` also assembles the image from strips when using
-sRGB or when no optical remapping is needed. The returned full image still
+With at least two workers and up to 256 rows per strip, the reader can decode
+the next Bayer window while developing the current one. The callback stays
+on the calling thread. Set `maxWorkers(1)` or use `MemoryMode.LOW_MEMORY` to
+keep only one window. For display-ordered callbacks, rotated output and
+overlapping sequences still need the random-access mosaic.
+
+For a full RGB16 read without a supplied destination, explicit
+`MemoryMode.LOW_MEMORY` assembles 128-row bands directly into the final
+image. With no lens remapping this works for all eight EXIF orientations,
+including transposed bands that fill columns of the result. With lens
+remapping it applies to unrotated sRGB. The returned full image still
 occupies six bytes per pixel. Use the callback for smaller heaps.
 
 CAMERA uses a fitted

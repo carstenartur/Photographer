@@ -58,3 +58,13 @@ mvn -B clean verify -pl plugin-api -am -Djava.awt.headless=true
 ## Canonical documentation
 
 Cross-module ownership and the public extension-surface classification are maintained in [Modules and public surfaces](../docs/developer/modules.md). This README documents the SPI-specific contract only.
+
+## Plugins
+
+The `plugin-api` module defines three extension points discovered at runtime via `java.util.ServiceLoader`:
+
+- **`AnalysisPlugin`** — custom image analysis steps inserted into capture workflows.
+- **`CameraBackendPlugin`** — additional camera backends (supplement the built-in CCAPI and PTP backends).
+- **`VisionProviderPlugin`** — additional AI vision providers for the Observer workflow.
+
+To add a plugin, implement the interface, register the implementation in `META-INF/services/`, and drop the JAR into the directory configured by `FOCUSSTACK_PLUGINS_DIR`. The application discovers it on the next startup without recompilation.

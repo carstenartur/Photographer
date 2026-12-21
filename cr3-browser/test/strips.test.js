@@ -139,3 +139,46 @@ test('CRX cursor delivers borrowed rows in order and survives reentrant decoding
   await assert.rejects(decodeCR3Rows(file,()=>{throw Error('cancel');}),/cancel/);
   await assert.rejects(decodeCR3Rows(file,()=>{},{signal:AbortSignal.abort()}),{name:'AbortError'});
 });
+
+test('forward sequence limits lookahead and awaits the previous frame',async()=>{
+  const blob = new Blob([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
+  const rows=[0,0];
+  const options={streaming:true,rows:47};
+  let height;
+  await decodeSequence([blob,blob],async (frame,strip)=>{
+    if(frame===1) assert.equal(rows[0],height);
+    assert.equal(rows[frame],strip.y);
+    assert.ok(strip.height<=47);
+    height=strip.imageHeight;
+    await Promise.resolve();
+    rows[frame]+=strip.height;
+  },options);
+  assert.deepEqual(rows,[height,height]);
+  let reads=0, closed=false;
+  function* inputs() {
+    try { while(reads<5) { reads++; yield blob; } }
+    finally { closed=true; }
+  }
+  await assert.rejects(decodeSequence(inputs(),()=>{throw Error('stop');},options),/stop/);
+  assert.equal(reads,2);
+  assert.equal(closed,true);
+});
+
+test('worker range reader reuses nearby bytes, evicts older pages and checks short reads',async()=>{
+  const {blobRanges}=await import('../engine.js');
+  const bytes=new Int8Array(5*1024*1024);
+  bytes[31]=-7;
+  let loads=0;
+  const blob={size:bytes.length,slice:(start,end)=>bytes.slice(start,end)};
+  const read=blobRanges(blob,{readAsArrayBuffer(part){loads++; return part.buffer;}});
+  assert.equal(read(31,32)[0],-7);
+  assert.equal(read(30,32)[1],-7);
+  assert.equal(loads,1);
+  for(let i=1;i<=32;i++) read(i*131072,i*131072+1);
+  assert.equal(read(31,32)[0],-7);
+  assert.equal(loads,34);
+  assert.equal(read(131071,131073).length,2);
+  assert.throws(()=>read(-1,1),RangeError);
+  const short=blobRanges(blob,{readAsArrayBuffer:()=>new ArrayBuffer(1)});
+  assert.throws(()=>short(0,42),/Short CRX range/);
+});

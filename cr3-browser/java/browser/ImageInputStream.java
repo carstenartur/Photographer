@@ -4,18 +4,41 @@ import java.io.EOFException;
 import java.nio.ByteOrder;
 import java.util.ArrayDeque;
 import org.teavm.jso.JSBody;
+import org.teavm.jso.JSFunctor;
+import org.teavm.jso.JSObject;
 import org.teavm.jso.typedarrays.Int8Array;
 
 /** Seekable JS buffer. Only copy the ranges currently required by the codec. */
 public final class ImageInputStream {
-    private final Int8Array source;
+    @JSFunctor
+    public interface RangeReader extends JSObject {
+        Int8Array read(int start, int end);
+    }
+
+    private final RangeReader reader;
+    private Int8Array page;
+    private int base;
+
+    public ImageInputStream(int length, RangeReader reader) {
+        this.length = length;
+        this.reader = reader;
+    }
+
+    private byte next() {
+        if (page == null || pos < base || pos - base >= page.getLength()) {
+            base = pos;
+            page = reader.read(base, Math.min(length, base + 4096));
+        }
+        return page.get(pos++ - base);
+    }
     private final ArrayDeque<Integer> marks = new ArrayDeque<>();
     private final int length;
     private int pos;
     private ByteOrder order = ByteOrder.BIG_ENDIAN;
 
     public ImageInputStream(Int8Array bytes) {
-        source = bytes;
+        page = bytes;
+        reader = (start, end) -> slice(bytes, start, end);
         length = bytes.getLength();
     }
 
@@ -30,10 +53,10 @@ public final class ImageInputStream {
     public void skipBytes(int count) throws EOFException { seek((long) pos + count); }
     public ByteOrder getByteOrder() { return order; }
     public void setByteOrder(ByteOrder value) { order = value; }
-    public int read() { return pos < length ? source.get(pos++) & 255 : -1; }
+    public int read() { return pos < length ? next() & 255 : -1; }
     public byte readByte() throws EOFException {
         if (pos == length) throw new EOFException();
-        return source.get(pos++);
+        return next();
     }
     public int readUnsignedByte() throws EOFException { return readByte() & 255; }
     public short readShort() throws EOFException {
@@ -56,7 +79,7 @@ public final class ImageInputStream {
     public void readFully(byte[] data) throws EOFException { readFully(data, 0, data.length); }
     public void readFully(byte[] data, int offset, int count) throws EOFException {
         if (count < 0 || count > length - pos) throw new EOFException();
-        System.arraycopy(slice(source, pos, pos + count).copyToJavaArray(), 0, data, offset, count);
+        System.arraycopy(reader.read(pos, pos + count).copyToJavaArray(), 0, data, offset, count);
         pos += count;
     }
     public void readFully(short[] data, int offset, int count) throws EOFException {

@@ -90,12 +90,48 @@ async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) 
 }
 
 // A single speculative read bounds the queue even when a consumer stalls.
-export async function decodeSequence(files, onStrip, {signal, ...options} = {}) {
+export async function decodeSequence(files, onStrip, {signal, streaming = false, ...options} = {}) {
   if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
   signal?.throwIfAborted();
   const stop = new AbortController();
   const active = signal ? AbortSignal.any([signal,stop.signal]) : stop.signal;
   const inputs = files[Symbol.iterator]();
+  if (streaming) {
+    // A worker can prepare the first band of the next capture, but cannot
+    // reuse its buffer until the preceding frame has finished delivery.
+    let queued;
+    function start(frame) {
+      active.throwIfAborted();
+      const item = inputs.next();
+      if (item.done) return null;
+      let release;
+      const ready = new Promise(resolve => { release = resolve; });
+      const done = decodeCR3Rows(item.value, async strip => {
+        await ready;
+        active.throwIfAborted();
+        await onStrip(frame, strip);
+      }, {...options, signal:active});
+      done.catch(() => {}); // observed below, including during cancellation
+      return {done, release};
+    }
+    try {
+      queued = start(0);
+      for (let frame=1; queued; frame++) {
+        const current = queued;
+        queued = start(frame);
+        current.release();
+        await current.done;
+      }
+    } finally {
+      stop.abort();
+      if (queued) {
+        queued.release();
+        await queued.done.catch(() => {});
+        inputs.return?.();
+      }
+    }
+    return;
+  }
   function read() {
     active.throwIfAborted();
     const item = inputs.next();

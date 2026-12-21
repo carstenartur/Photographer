@@ -54,3 +54,30 @@ java -cp "$out:$JAR" de.regelsuche.math.algorithms.scientific.BandFit "$D/timing
 ```
 
 Pass "$out/timings.txt" as the last argument to fit fresh measurements.
+
+## Full RGB16 process comparison on Linux
+
+This separate probe reopens each file four times in the same process, discards
+the first duration and reports the median and all three remaining durations
+in milliseconds. Peak RSS in MiB includes warm-up, runtime and output.
+Each file and engine gets its own process. Keep the machine idle and check
+the individual times before drawing conclusions.
+
+Java explicitly selects LOW_MEMORY. Node uses the single-worker full decoder.
+Both use their camera rendering defaults. The shared native probe requests
+LibRaw linear RGB16 with camera white balance, bilinear interpolation and
+no automatic brightness or rotation. Cropping, tone and optical corrections
+differ. This measures application costs for these configurations. For
+the normal ImageIO path and worker comparisons see the
+[import benchmark](../../../scripts/benchmarks/compare_imports.py).
+
+From the repository root with CP, S, CRAW, D and out as above, and LibRaw
+development headers installed, run the following commands.
+
+```sh
+c++ -O3 "$D/../cr2/compare.cpp" -lraw -o "$out/compare"
+javac -cp "$CP" -d "$out" "$D/Full.java"
+export OMP_NUM_THREADS=2 MALLOC_ARENA_MAX=2
+export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xms12m"
+LIBRAW_BENCH="$out/compare" CP="$out:$CP" python3 "$D/full.py" "$S" "$CRAW"
+```

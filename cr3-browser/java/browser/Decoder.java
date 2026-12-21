@@ -58,12 +58,21 @@ public final class Decoder {
     @JSExport
     public static Int16Array sensor(Int8Array file, boolean inspect, int maxEdge,
             int part, int parts, Int16Array output) {
+        return sensor(new ImageInputStream(file), inspect, maxEdge, part, parts, output);
+    }
+
+    @JSExport
+    public static Int16Array sensorRanges(int length, ImageInputStream.RangeReader reader) {
+        return sensor(new ImageInputStream(length, reader), false, 0, 0, -1, null);
+    }
+
+    private static Int16Array sensor(ImageInputStream input, boolean inspect, int maxEdge,
+            int part, int parts, Int16Array output) {
         metadata = null;
         planes = null;
         rows = null;
         error = null;
         try {
-            var input = new ImageInputStream(file);
             var container = Cr3Parser.parse(input);
             var track = container.primaryRawTrack();
             if (track == null || track.cmp1() == null) throw new IOException("Missing primary CRX track or CMP1");
@@ -135,7 +144,7 @@ public final class Decoder {
             }
             if (parts == 0) {
                 if (cmp.isLossless()) {
-                    planes = BrowserPlanes.directory(decoder, Math.toIntExact(frame.offset()), file.getLength());
+                    planes = BrowserPlanes.directory(decoder, Math.toIntExact(frame.offset()), Math.toIntExact(input.length()));
                 }
                 return null;
             }

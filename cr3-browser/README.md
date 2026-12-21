@@ -88,12 +88,18 @@ import {decodeSequence} from '@carstenhammer/cr3-decoder';
 
 await decodeSequence(files, async (frame, strip) => {
   await writeRows(frame, strip.y, strip.width, strip.data);
-}, {look: 'natural'});
+}, {look: 'natural', streaming: true, rows: 64});
 ```
 
+With `streaming: true`, the current frame and one subsequent frame use
+independent CRX cursors. The second pauses at its first band until the
+current frame completes. Rows arrive in ascending order and callbacks
+never overlap. Each frame retains its own compressed input. For the lowest
+peak memory, await `decodeCR3Rows` for one file at a time instead.
+
 The callback borrows the RGB16 data until it settles. A rejected callback
-or an AbortSignal stops delivery. Allow for two Bayer mosaics and worker
-scratch. Use decodeCR3Rows to avoid retaining a full mosaic. Browsers run the
+or an AbortSignal stops delivery. The default sequence mode retains up to
+two Bayer mosaics and worker scratch. In this mode browsers run the
 two stages in separate workers. Node uses two decode workers when shared
 memory and SIMD are available and develops strips on the calling thread.
 
@@ -112,9 +118,17 @@ Peak RSS is the high-water mark of the process including warmup.
 The CR3 viewer uses `decodeCR3Rows` for full resolution. The single-worker
 `decodeCR3` path uses the same forward decoder and retains its RGB16 result.
 Both consume interleaved rows from native lossless or C-RAW tile planes
-through TeaVM. They retain the compressed input, a sensor band, three
+through TeaVM. They retain a sensor band, three
 interpolation rows and a lens-dependent RGB window. They avoid allocating
 a complete Bayer array. The multi-worker path keeps its parallel partitioning.
+
+When a browser worker supports `FileReaderSync`, these two paths read
+a Blob or File on demand. A per-file cache holds up to 32 pages of 128 KiB.
+Large reads can bypass the cache. The browser may also retain the backing
+Blob. The HTTP viewer still downloads the remainder of the original on RAW
+development. This change saves a contiguous input copy in the worker.
+Node, ArrayBuffer inputs and browsers without synchronous worker reads use
+the in-memory byte path.
 
 For a custom canvas use the forward path directly.
 
@@ -131,7 +145,7 @@ console.log(info.width, info.height, info.corrected);
 
 For RGB16 processing supply your own callback instead of canvasWriter. It receives
 `{ data, width, height, imageHeight, y }` with interleaved unsigned RGB16.
-Set `rows` to an integer from 1 to 256. Strips start at row `y` and arrive
+Set `rows` to an integer from 1 to 256 (default 64). Strips start at row `y` and arrive
 in ascending order. The last strip may be shorter. The decoder
 awaits each callback before reusing its buffer. Do not detach it. Use
 `data.slice()` if you must retain a strip after the callback completes.

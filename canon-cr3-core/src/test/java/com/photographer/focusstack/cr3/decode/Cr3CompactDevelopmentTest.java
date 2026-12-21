@@ -24,7 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class Cr3CompactDevelopmentTest {
     @ParameterizedTest
-    @CsvSource({"1, 1", "3, 1", "5, 1", "64, 1", "3, 6"})
+    @CsvSource({"1, 1", "3, 1", "5, 1", "64, 1", "3, 2", "3, 3", "3, 4", "3, 5", "3, 6", "3, 7", "3, 8"})
     void orderedStripsRetainMaskedRowsAndCfaAtOddBoundaries(int rows, int orientation) throws Exception {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(sensorFile(5)));
              var decoder = new Cr3Decoder()) {
@@ -39,8 +39,15 @@ class Cr3CompactDevelopmentTest {
             var options = Cr3DecodeOptions.rawProcessed(Cr3DecodeOptions.BitDepth.SIXTEEN)
                     .memoryMode(Cr3DecodeOptions.MemoryMode.FAST);
             var expected = decoder.decodeRawProcessedRegion(options, null);
+            var compact = decoder.decodeRawProcessedRegion(options.copy()
+                    .memoryMode(Cr3DecodeOptions.MemoryMode.LOW_MEMORY), null);
+            int width = expected.getWidth(), height = expected.getHeight();
+            assertArrayEquals(expected.getRaster().getPixels(0,0,width,height,(int[]) null),
+                    compact.getRaster().getPixels(0,0,width,height,(int[]) null));
+            var caller = Thread.currentThread();
             int[] next = {0};
             decoder.decodeRgb16Strips(options, rows, (y, strip) -> {
+                assertEquals(caller, Thread.currentThread());
                 assertEquals(next[0], y);
                 int w = expected.getWidth(), h = strip.getHeight();
                 assertArrayEquals(expected.getRaster().getPixels(0,y,w,h,(int[]) null),
@@ -110,15 +117,42 @@ class Cr3CompactDevelopmentTest {
                 actual.getRaster().getPixels(0, 0, region.width, region.height, (int[]) null));
     }
 
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8})
+    void assemblesMultipleBandsInDisplayOrientation(int orientation) throws Exception {
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(sensorFile(5, 270)));
+             var decoder = new Cr3Decoder()) {
+            decoder.setInput(input);
+            var meta = decoder.getMetadata();
+            meta.setOrientation(orientation);
+            meta.setActiveAreaLeft(5);
+            meta.setActiveAreaTop(3);
+            meta.setActiveAreaRight(13);
+            meta.setActiveAreaBottom(269);
+            var options = Cr3DecodeOptions.cameraRendered().memoryMode(Cr3DecodeOptions.MemoryMode.LOW_MEMORY);
+            var actual = decoder.decode(options);
+            var reference = decoder.decode(options.copy().memoryMode(Cr3DecodeOptions.MemoryMode.FAST));
+            int w = reference.getWidth(), h = reference.getHeight();
+            assertEquals(w, actual.getWidth());
+            assertEquals(h, actual.getHeight());
+            assertArrayEquals(reference.getRaster().getPixels(0,0,w,h,(int[]) null),
+                    actual.getRaster().getPixels(0,0,w,h,(int[]) null));
+        }
+    }
+
     private static byte[] sensorFile(int blackColumns) throws Exception {
+        return sensorFile(blackColumns, 10);
+    }
+
+    private static byte[] sensorFile(int blackColumns, int height) throws Exception {
         int width = 14;
-        int height = 10;
+
         int tileWidth = 6;
         var sensor = Raster.createInterleavedRaster(DataBuffer.TYPE_USHORT, width, height, 1, null);
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 int pedestal = 12 + (y / 2) * 31 + (2 * (y & 1) + (x & 1)) * 7;
-                sensor.setSample(x, y, 0, x < blackColumns ? pedestal : 2048 + y * 1100 + x * 223);
+                sensor.setSample(x, y, 0, x < blackColumns ? pedestal : 2048 + (y % 10) * 1100 + x * 223);
             }
         }
 

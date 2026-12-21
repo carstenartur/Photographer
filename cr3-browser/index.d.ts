@@ -74,10 +74,10 @@ export function decodeStrips(file: ArrayBuffer | Blob,
 export function decodeCR3Rows(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & { signal?: AbortSignal, rows?: number }): Promise<Omit<RGB16, 'data'>>;
-/** Decode one capture ahead while developing the current frame. Holds up to two mosaics. */
+/** Set streaming to decode ordered rows with one band of lookahead in the next frame. */
 export function decodeSequence(files: Iterable<ArrayBuffer | Blob>,
   onStrip: (frame: number, strip: RGB16Strip) => void | Promise<void>,
-  options?: Development & { signal?: AbortSignal }): Promise<void>;
+  options?: Development & { signal?: AbortSignal, streaming?: boolean, rows?: number }): Promise<void>;
 export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;
 
 export interface DNGMetadata {
