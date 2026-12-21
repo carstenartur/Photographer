@@ -7,7 +7,7 @@ const tags = new Set([254,256,257,258,259,262,266,272,273,274,277,278,279,284,31
 function check(ok, message='Invalid DNG') {
   if (!ok) throw Error(message);
 }
-function local(file) {
+export function local(file) {
   check(file instanceof ArrayBuffer || file instanceof Blob);
   const size = file.byteLength ?? file.size;
   check(size>=16 && size<=limit);
@@ -86,7 +86,10 @@ export async function extractDNGPreview(file) {
   const read=local(file);
   return embedded(await directories(read),read);
 }
-export function openDNG(src,{signal}={}) {
+export function openDNG(src,options) {
+  return openTiff(src,options,directories,summary,embedded);
+}
+export function openTiff(src,{signal}={},directories,summary,embedded) {
   const url=new URL(src,globalThis.document?.baseURI);
   check(['http:','https:'].includes(url.protocol));
   const cache=[];
@@ -241,9 +244,12 @@ async function mosaic(file) {
 export async function processDNG(operation,input,options={}) {
   const raw=await mosaic(input);
   if(operation==='dngRaw') return raw;
+  return developMosaic(raw,operation,options);
+}
+export async function developMosaic(raw,operation,options={}) {
   const {developCells,developRaw}=await import('./develop.js');
   const opt={look:'natural',...options};
-  if(operation==='dngRGB') return developRaw(raw,opt);
+  if(operation==='dngRGB'||operation==='cr2RGB') return developRaw(raw,opt);
   const edge=options.maxEdge??1600;
   check(Number.isInteger(edge)&&edge>0&&edge<=8192);
   const [x,y,w,h]=raw.activeArea, step=2*Math.ceil(Math.max(w,h)/(2*edge));

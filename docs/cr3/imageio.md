@@ -520,3 +520,8 @@ mvn -B -pl canon-cr3-imageio -am clean verify -Djava.awt.headless=true
 ```
 
 For direct Java file access, command-line examples and imports in Photographer, see [CR3 import](import.md). See the [ImageIO module](../../canon-cr3-imageio/README.md), [API compatibility boundaries](../cr3-api-boundaries.md) and [CR3 manual](index.md).
+
+### Canon CR2
+
+The same ImageIO artifact registers a [dedicated CR2 provider](cr2.md).
+For supported files, `ImageIO.read(file)` returns active-area linear RGB16.

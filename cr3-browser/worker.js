@@ -14,7 +14,7 @@ self.onmessage = async ({ data: { operation, input, options, raw } }) => {
     const value = raw
       ? await developStrips(raw, sendPair, options)
       : await (await import('./engine.js')).execute(operation,
-          input instanceof Blob ? await input.arrayBuffer() : input, options);
+          input instanceof Blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, options);
     const buffer = value.data?.buffer ?? value.buffer;
     self.postMessage({ value }, buffer ? [buffer] : []);
   } catch (error) {

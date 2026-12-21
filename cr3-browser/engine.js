@@ -11,6 +11,11 @@ async function initialize() {
 }
 
 export async function execute(operation, input, options, consume) {
+  if (operation.startsWith('cr2')) {
+    const {processCR2} = await import('./cr2.js');
+    if (operation==='cr2Strips') return developStrips(await processCR2('cr2Raw',input),consume,options);
+    return processCR2(operation,input,options);
+  }
   if (operation.startsWith('dng')) {
     const {processDNG} = await import('./dng.js');
     if (operation==='dngStrips') return developStrips(await processDNG('dngRaw',input),consume,options);

@@ -1,4 +1,4 @@
-# Canon CR3 import for ImageJ and Fiji
+# Canon CR3 and CR2 import for ImageJ and Fiji
 
 Install the plugin and its decoder using the [Fiji installation and update-site instructions](../docs/cr3/fiji-update-site.md). Start Fiji with Java 21 or later. Choose **File › Import › CR3 Sensor Data...** and select a Canon CR3 file.
 
@@ -104,3 +104,12 @@ After installing this plugin, open **Plugins › Measurement Design**. The three
 - **Read Optical Marker Trace…** takes one registered grayscale plane per known symbol slot of a single-channel stack or time series. Select a fixed area ROI around the marker, or use the whole frame. The mean raw intensity at or below the guard maximum is skipped. Above the guard, a mean at or below the zero maximum means 0. A mean at or above the one minimum means 1. Intermediate or nonfinite means flag an ambiguous slot and withhold the trace. Repeated symbols retain their multiplicity. At thresholds 10, 70 and 100, means `5,45,60,155,5` produce `001`. Guard-only input yields the empty trace. Register frames and establish slot timing before running the command.
 
 The public headless entry points are `ParticleRechecks.analyze`, `ProjectionDesign.solve` and `OpticalMarkerTrace.extract` in `com.photographer.focusstack.cr3.imagej.design`. Both design results export a UTF-8 TSV through the menu, or through `writeTable(Writer,…)` / `writeTable(Writer)` in Java. Its columns are `id`, `class`, `baseline`, then the integer-valued probes. A particle class is a component count. A projection class identifies the complete grid. The blank baseline means the supplied observations have already been used to restrict the hypotheses.
+
+## Canon CR2
+
+With a build containing the [CR2 reader](../docs/cr3/cr2.md), choose
+**File › Import › CR2 Sensor Data...** for the full single-plane mosaic
+or **CR2 Color Image...** for an active-area linear RGB16 composite.
+Both preserve sensor orientation. Sensor properties include CR2.CameraModel,
+CR2.CFA and CR2.BitDepth. These entries require matching versions of the
+plugin and ImageIO library.

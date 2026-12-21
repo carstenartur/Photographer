@@ -1,6 +1,6 @@
 {
   "name": "@carstenhammer/cr3-decoder",
-  "description": "Canon CR3 and DNG decoding, embedded JPEG previews and RGB16 development in browser workers",
+  "description": "Canon CR3, CR2 and DNG decoding, embedded JPEG previews and RGB16 development in browser workers",
   "license": "MIT",
   "publishConfig": {
     "access": "public",
@@ -37,6 +37,7 @@
     "parallel.js",
     "partition.js",
     "dist/render.wasm",
+    "dist/canon.wasm",
     "develop.js",
     "dist/classes.wasm",
     "dist/classes.wasm-runtime.js",
@@ -47,6 +48,8 @@
     "viewer.js",
     "viewer.d.ts",
     "gallery.html",
+    "comparison.js",
+    "cr2.js",
     "dng.js",
     "lossless.js"
   ],

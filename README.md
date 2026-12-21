@@ -16,9 +16,9 @@
 
 Control a compatible Canon camera over Wi-Fi (CCAPI) or USB (PTP), capture a focus sweep and merge it in the browser. You can also try the mock camera or process existing photographs without connecting a camera.
 
-[Try the CR3 gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) or [open your own RAW file](https://carstenartur.github.io/Photographer/cr3/) without uploading it. The [browser decoder](#display-canon-cr3-files-in-the-browser) also works on static websites.
+[Try the RAW gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) or [open your own RAW file](https://carstenartur.github.io/Photographer/cr3/) without uploading it. The [browser decoder](#display-canon-cr3-files-in-the-browser) also works on static websites.
 
-For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read supported Canon RAW and C-RAW files as RGB16, import Bayer and LinearRaw DNG, and write lossless CR3 and uncompressed Bayer DNG.
+For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read [selected CR2 files](docs/cr3/cr2.md) and supported Canon CR3 RAW and C-RAW files as RGB16, import Bayer and LinearRaw DNG, and write lossless CR3 and uncompressed Bayer DNG.
 
 | What would you like to do? | Start here |
 |---|---|

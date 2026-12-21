@@ -104,3 +104,23 @@ export function decodeDNGPreview(file: ArrayBuffer | Blob, options?: Development
 export function decodeDNGStrips(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & {signal?:AbortSignal}): Promise<Omit<DNGImage,'data'>>;
+
+export function readCR2Metadata(file: ArrayBuffer | Blob): Promise<Metadata>;
+export function extractCR2Preview(file: ArrayBuffer | Blob): Promise<Blob>;
+export function openCR2(src: string | URL, options?: {signal?: AbortSignal}): {
+  readonly bytes: number;
+  readonly size: number | undefined;
+  metadata(): Promise<Metadata>;
+  preview(): Promise<Blob>;
+  file(): Promise<Blob>;
+};
+export function decodeCR2Raw(file: ArrayBuffer | Blob): Promise<RawImage>;
+export function decodeCR2(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
+export function decodeCR2Preview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<RGB16>;
+export const decodeCR2Strips: typeof decodeStrips;
+/** Runs on the calling thread. The destination must be the exact uncropped size. */
+export function decodeCR2RawInto(file: ArrayBuffer | Blob, destination: Uint16Array): Promise<RawImage>;
+/** Synchronous consumer. Copy the borrowed data before returning to retain it. */
+export function decodeCR2Segments(file: ArrayBuffer | Blob,
+  consume: (segment: {x:number,y:number,width:number,data:Uint16Array}) => void,
+  options?: Development): Promise<Omit<RGB16,'data'>>;

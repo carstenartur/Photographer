@@ -1,6 +1,6 @@
-# Photographer CR3 and DNG for the browser
+# Photographer CR3, CR2 and DNG for the browser
 
-Display Canon CR3 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
+Display Canon CR3, CR2 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
@@ -97,7 +97,7 @@ two stages in separate workers. Node uses two decode workers when shared
 memory and SIMD are available and develops strips on the calling thread.
 
 Maven installs the locked AssemblyScript compiler under kernel/ at build
-time and compiles kernel/render.ts and kernel/plane.ts alongside the TeaVM decoder. No compiler
+time and compiles kernel/render.ts, kernel/plane.ts and kernel/canon.ts alongside the TeaVM decoder. No compiler
 is shipped. Run `python3 test/parallel.py` after packaging with Playwright
 and Chromium available to compare full RGB16 in an isolated browser.
 The CR3 full import comparison workflow calls compare_imports.py with
@@ -366,3 +366,68 @@ channels matched LibRaw. This is basic ProRAW import, without Apple's gain
 maps, semantic masks or proprietary rendering. `decodeDNGRaw` returns interleaved
 camera RGB with pattern `RGB` for this layout. A LinearRaw input is limited
 to 32 MP. Full development may consume several hundred MiB on mobile devices.
+
+## Canon CR2
+
+Full-size 14-bit Bayer files tested on EOS 7D, 5D Mark III, 6D and 80D.
+Other models, sRAW and mRAW are outside the supported subset. The CR2
+reader returns sensor coordinates and reports orientation without rotating.
+
+```js
+import {openCR2, decodeCR2Preview, decodeCR2} from '@carstenhammer/cr3-decoder';
+const remote = openCR2('https://example.org/photo.cr2');
+const jpeg = await remote.preview(); // embedded JPEG Blob via HTTP ranges
+const file = await remote.file();
+const preview = await decodeCR2Preview(file, {maxEdge: 1200});
+const rgb = await decodeCR2(file, {look: 'linear'});
+```
+
+Local File and ArrayBuffer inputs also work with readCR2Metadata,
+extractCR2Preview, decodeCR2Raw and decodeCR2Strips. Natural applies
++0.45 EV by default and a display curve. Choose linear for scientific use
+or decodeCR2Raw for untouched samples. Color and clipping are approximate.
+
+To stage the extra CC0 gallery images, run `node photos/prepare-cr2.mjs`
+from cr3-browser with curl and ImageMagick installed. Serve the resulting
+photos directory with HTTP range support alongside the original CR3/DNG
+assets. The npm tarball contains no camera originals.
+
+For a series with matching sensor dimensions, use
+`await decodeCR2RawInto(file, previous.data)` after consuming the previous
+frame. This overwrites the unsigned 16-bit array and runs on the calling
+thread. In browsers, call it in your own worker. For single frames use
+`decodeCR2Raw(file)` with a Blob or File. Predictor 1 uses bounded input
+windows and the quick preview keeps only sampled cells and one sensor row.
+
+The gallery serves each CR2 in six static parts prepared by the staging
+script. The first contains the embedded JPEG. Subsequent requests complete
+the original for local RAW decoding. The download link points to raw.pixls.us.
+
+### Stream CR2 RGB16 segments
+
+For predictor 1, `decodeCR2` develops directly into its RGB16 result.
+A private WebAssembly instance unpacks the lossless scan using
+`dist/canon.wasm`. Serve that file alongside the existing kernels.
+JavaScript handles missing WebAssembly support and small inputs.
+Other predictors retain the general SOF3 decoder.
+
+Use `decodeCR2Segments` inside your own worker to skip both the full Bayer
+and the full RGB allocation. Pass a File or Blob for bounded input reads.
+
+```js
+import {decodeCR2Segments} from '@carstenhammer/cr3-decoder';
+let clipped = 0;
+const info = await decodeCR2Segments(file, ({x, y, width, data}) => {
+  for (let i = 0; i < 3 * width; i += 3) {
+    if (data[i] === 65535) clipped++;
+  }
+}, {look: 'linear'});
+console.log(info.width, info.height, clipped);
+```
+
+Each callback receives a borrowed interleaved Uint16Array at (x, y) in
+the output image. Copy with `data.slice()` if retaining the segment.
+Callbacks run synchronously in vertical slice order. Several segments
+can share a y coordinate. Discard partial output if decoding rejects.
+The existing async `decodeCR2Strips` interface still produces complete
+horizontal strips and retains the mosaic.
