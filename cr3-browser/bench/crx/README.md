@@ -141,3 +141,35 @@ Rendering algorithms differ across engines. Include destination storage
 in peak RSS, exclude checksums from timing and check each capture and
 round separately. A green correctness check alone says nothing about
 the 0.80 elapsed and strictly below 1.00 RSS thresholds.
+
+### Linear camera comparison
+
+The initial Java 25 vector experiment compared the existing four-site
+interpolator with contiguous reflected quartets. The extra lane handling
+did not consistently beat scalar sampling. Processing all three full
+channel rings together also increased storage. Keep the planar rolling
+window and reuse it across channels. The browser camera mode rounds the
+shaded taps to float before interpolation to match Wasm.
+
+Run BandFit with `linear.txt` for the linear optical block sweep. The fields
+are engine, capture, square block side and median process CPU milliseconds.
+The sweep used three warmups and three observations at each side with
+two blocks per strip. The fit selected 26 inside the 32-pixel patch.
+These measurements used Java calibration before aligning the pedestal
+and float taps. Verify the resulting pipeline independently.
+
+After staging npm and building the benchmark jar on Linux, run
+
+```sh
+python3 scripts/benchmarks/compare_linear.py canon-cr3-benchmark/target/benchmarks.jar
+```
+
+This alternates Java and Node in fresh processes. Both open the input
+each time, warm up on the same frame and reuse one destination. Report
+the largest per-round median elapsed ratio and largest peak RSS ratio.
+For exact equality require matching hashes and compare the entire P6
+raster separately. The diagnostic reports per-channel maxima, MSE, PSNR,
+RMSE below 10% and above 90% of the npm RGB peak, mean absolute error
+of R-G and B-G differences, and of horizontal gradients. The timings
+exclude dumps and quality checks. Speed and RSS are reported independently
+of the correctness gate.

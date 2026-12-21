@@ -113,12 +113,27 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         return correct(image, srgb, workers, bits, new Frame(width, height, shadingStrength));
     }
 
+    /**
+     * Apply the browser profile to an owned linear camera development.
+     * Shaded taps use the same float precision as the Wasm channel rings.
+     * @param image dense linear RGB16 image
+     * @param maxWorkers maximum parallelism or zero for automatic selection
+     */
+    public void correctCameraLinear16(BufferedImage image, int maxWorkers) {
+        int width = image.getWidth(), height = image.getHeight();
+        if (width < 2 || height < 2 || BayerDemosaicer.rgb16DestinationBanks(image, width, height, false) == null) {
+            throw new IllegalArgumentException("Expected dense linear RGB16");
+        }
+        int workers = Cr3Workers.count(maxWorkers, Pixels.maxStripes(width, height));
+        correct(image, false, workers, 16, new Frame(width, height, 1, true));
+    }
+
     private BufferedImage correct(BufferedImage image, boolean srgb, int workers, int bits, Frame frame) {
         int width = frame.width, height = frame.height;
         var raster = image.getRaster();
         short[][] banks = Pixels.denseRgb16Bands(image);
         int count = Math.multiplyExact(width, height);
-        boolean mirrored = banks != null && srgb && frame.canMirror();
+        boolean mirrored = banks != null && frame.canMirror();
         int outputSize = mirrored ? frame.windowSize() : count;
         short[] output16 = bits == 16 ? new short[outputSize] : null;
         byte[] output8 = bits == 8 ? new byte[count] : null;
@@ -384,15 +399,24 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
     }
 
     private final class Frame extends OpticalModel.Grid {
+        private final boolean browser;
+        private final int block;
+        private final int strip;
+
         Frame(int width, int height, double shadingStrength) {
+            this(width, height, shadingStrength, false);
+        }
+
+        Frame(int width, int height, double shadingStrength, boolean browser) {
             OpticalCorrection.this.model().super(width, height, shadingStrength);
+            this.browser = browser;
+            block = browser ? 26 : 28;
+            strip = 2 * block;
         }
 
         // A 28-pixel output block leaves room for both bilinear taps and a
         // small displacement inside each 32-pixel source patch. The four
         // mirrored patches share the existing tile's radiance storage.
-        private static final int BLOCK = 28;
-        private static final int STRIP = 2 * BLOCK;
         private static final int BLOCKS_PER_CLAIM = 2;
         private static final int EDGE = Tile.EDGE;
         private static final int PATCH = EDGE * EDGE;
@@ -411,7 +435,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             maximum *= Math.max(1, Math.max(redScale, blueScale));
             double lag = Math.max(0, maximum - 1) * cy;
             int half = height / 2;
-            int rows = lag < half ? Math.min(half, STRIP + EDGE / 2 + 1 + (int) Math.ceil(lag)) : half;
+            int rows = lag < half ? Math.min(half, strip + EDGE / 2 + 1 + (int) Math.ceil(lag)) : half;
             return 2 * rows * width;
         }
 
@@ -421,27 +445,27 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         private void renderMirrors(double scale, short[] bank, double[] decode, short[] output,
                                    Tile[] tiles, Source source) {
             int rows = output.length / width / 2;
-            int columns = Math.ceilDiv(width / 2, BLOCK);
+            int columns = Math.ceilDiv(width / 2, block);
             int workers = Math.min(tiles.length, columns);
             int committed = 0;
-            for (int first = 0; first < height / 2; first += STRIP) {
-                int from = first, to = Math.min(height / 2, first + STRIP);
-                int blocks = columns * Math.ceilDiv(to - from, BLOCK);
+            for (int first = 0; first < height / 2; first += strip) {
+                int from = first, to = Math.min(height / 2, first + strip);
+                int blocks = columns * Math.ceilDiv(to - from, block);
                 var next = new AtomicInteger();
                 Cr3Workers.run(workers, worker -> {
                     Tile tile = tiles[worker];
                     for (int start; (start = next.getAndAdd(BLOCKS_PER_CLAIM)) < blocks;) {
                         int end = Math.min(start + BLOCKS_PER_CLAIM, blocks);
                         for (int item = start; item < end; item++) {
-                            int y = from + (item / columns) * BLOCK;
-                            int bottom = Math.min(to, y + BLOCK);
-                            int x = item % columns * BLOCK;
-                            int right = Math.min(width / 2, x + BLOCK);
+                            int y = from + (item / columns) * block;
+                            int bottom = Math.min(to, y + block);
+                            int x = item % columns * block;
+                            int right = Math.min(width / 2, x + block);
                             renderFour(x, y, right, bottom, scale, bank, decode, output, tile.radiance, source);
                         }
                     }
                 });
-                int limit = to == height / 2 ? to : to - (rows - STRIP);
+                int limit = to == height / 2 ? to : to - (rows - strip);
                 while (committed < limit) {
                     int slot = committed % rows;
                     int count = Math.min(limit - committed, rows - slot);
@@ -475,10 +499,10 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                 for (int x = sx0; x < sx0 + EDGE; x++, i++) {
                     double correction = lookup(gain, xSquare[x] + ry);
                     int rx = width - 1 - x;
-                    shaded[i] = decode[bank[top + x] & 0xffff] * correction;
-                    shaded[i + PATCH] = decode[bank[top + rx] & 0xffff] * correction;
-                    shaded[i + 2 * PATCH] = decode[bank[bottom + x] & 0xffff] * correction;
-                    shaded[i + 3 * PATCH] = decode[bank[bottom + rx] & 0xffff] * correction;
+                    shaded[i] = shade(decode, bank[top + x] & 0xffff, correction);
+                    shaded[i + PATCH] = shade(decode, bank[top + rx] & 0xffff, correction);
+                    shaded[i + 2 * PATCH] = shade(decode, bank[bottom + x] & 0xffff, correction);
+                    shaded[i + 3 * PATCH] = shade(decode, bank[bottom + rx] & 0xffff, correction);
                 }
             }
             int sx2 = width - 1 - sx0, sy2 = height - 1 - sy0;
@@ -505,16 +529,16 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
                     int rx = width - 1 - x;
                     double fx = sx - (int) sx, gx = mx - (int) mx;
                     double fy = sy - (int) sy, gy = my - (int) my;
-                    if (MIRROR != null) {
+                    if (MIRROR != null && decode != null) {
                         MIRROR.interpolate(shaded, upper * EDGE + left, PATCH + upper * EDGE + right,
                                 2 * PATCH + lower * EDGE + left, 3 * PATCH + lower * EDGE + right,
                                 EDGE, fx, gx, fy, gy, output, top, bottom, x, rx);
                         continue;
                     }
-                    output[top + x] = sample(shaded, upper * EDGE + left, 1, EDGE, fx, fy);
-                    output[top + rx] = sample(shaded, PATCH + upper * EDGE + right, -1, EDGE, gx, fy);
-                    output[bottom + x] = sample(shaded, 2 * PATCH + lower * EDGE + left, 1, -EDGE, fx, gy);
-                    output[bottom + rx] = sample(shaded, 3 * PATCH + lower * EDGE + right, -1, -EDGE, gx, gy);
+                    output[top + x] = sample(shaded, upper * EDGE + left, 1, EDGE, fx, fy, decode != null);
+                    output[top + rx] = sample(shaded, PATCH + upper * EDGE + right, -1, EDGE, gx, fy, decode != null);
+                    output[bottom + x] = sample(shaded, 2 * PATCH + lower * EDGE + left, 1, -EDGE, fx, gy, decode != null);
+                    output[bottom + rx] = sample(shaded, 3 * PATCH + lower * EDGE + right, -1, -EDGE, gx, gy, decode != null);
                 }
             }
         }
@@ -529,11 +553,16 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             renderRow(ry, rx, rx + 1, scale, source, decode, output, null);
         }
 
-        private static short sample(double[] src, int i, int dx, int dy, double fx, double fy) {
+        private double shade(double[] decode, int code, double correction) {
+            double value = (decode == null ? code : decode[code]) * correction;
+            return browser ? (float) value : value;
+        }
+
+        private static short sample(double[] src, int i, int dx, int dy, double fx, double fy, boolean srgb) {
             double tl = src[i], tr = src[i + dx], bl = src[i + dy], br = src[i + dy + dx];
             double upper = tl + fx * (tr - tl);
             double value = upper + fy * (bl + fx * (br - bl) - upper);
-            return Srgb16Encoder.encode(value / 65535);
+            return srgb ? Srgb16Encoder.encode(value / 65535) : Pixels.linear16(value);
         }
 
         void renderStripe(int first, int end, double colorScale, Source source, double[] decode,
@@ -638,7 +667,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
 
         private double radiance(Source source, double[] decode, int x, int y) {
             int code = source.at(x, y);
-            return (decode == null ? code : decode[code]) * lookup(gain, xSquare[x] + ySquare[y]);
+            return shade(decode, code, lookup(gain, xSquare[x] + ySquare[y]));
         }
 
         private static double lookup(double[] table, double index) {

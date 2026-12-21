@@ -560,3 +560,32 @@ For direct Java file access, command-line examples and imports in Photographer, 
 
 The same ImageIO artifact registers a [dedicated CR2 provider](cr2.md).
 For supported files, `ImageIO.read(file)` returns active-area linear RGB16.
+
+## Matching the npm camera development
+
+The direct Java API has a separate full-resolution path for comparing with
+`decodeCR3File` from the npm package. Both return the active area in sensor
+orientation with linear RGB16 storage, applying supported optics and camera
+contrast. Display requires the sRGB transfer. The ordinary ImageIO read keeps
+its established sRGB and EXIF orientation behaviour.
+
+```java
+try (var decoder = new com.photographer.focusstack.cr3.decode.Cr3Decoder()) {
+    decoder.setInput(path);
+    var image = decoder.decodeCameraLinear16(null, 4);
+    // Consume image before using it as the next destination.
+}
+```
+
+Pass a previous result as the first argument for another capture of the
+same dimensions. Its green bank doubles as the Bayer plane. Each worker
+retains neighbouring rows before overwriting the plane. Discard partial
+output after an error. This direct import uses the full destination, with
+no automatic low-memory fallback.
+
+The calibration uses the recorded mean black and white codes, reflected
+CFA edges and black subtraction after interpolation. It stores shaded
+taps at float precision and interpolates them in double precision like
+the Wasm workers. The [paired import test](../../scripts/benchmarks/compare_linear.py)
+checks every sample on the bundled G5 X II and EOS R fixtures. Other cameras,
+styles and lens profiles need separate verification.

@@ -124,4 +124,11 @@ final class Pixels {
             }
         });
     }
+
+    // Match Math.round after clipping. Below 0.5 the addition alone
+    // would round nextDown(0.5) up to 1. NaN also maps to black.
+    static short linear16(double value) {
+        if (!(value >= 0.5)) return 0;
+        return (short) Math.min(65535, (int) (value + 0.5));
+    }
 }

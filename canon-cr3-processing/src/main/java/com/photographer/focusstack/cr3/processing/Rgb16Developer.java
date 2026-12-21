@@ -15,7 +15,13 @@ import java.util.Arrays;
 
 /** Bilinear development using three normalized Bayer rows per worker. */
 record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sensorY,
-                      double[] gains, int whiteLevel, double[][] matrix, boolean srgb, RawLook.Rows tone) {
+                      double[] gains, int whiteLevel, double[][] matrix, boolean srgb, RawLook.Rows tone,
+                      int postInterpolationBlack) {
+
+    Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sensorY,
+                   double[] gains, int whiteLevel, double[][] matrix, boolean srgb, RawLook.Rows tone) {
+        this(image, black, sensorX, sensorY, gains, whiteLevel, matrix, srgb, tone, -1);
+    }
 
     Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sensorY,
                    double[] gains, int whiteLevel, double[][] matrix, boolean srgb) {
@@ -257,7 +263,10 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             boolean redRow = site == PixelColor.GREEN_IN_RED_ROW;
             write(channels, destination, redRow ? across : along, current[i], redRow ? along : across);
         } else {
-            double green = (horizontal + vertical) / Math.max(1, horizontalCount + verticalCount);
+            // The browser reflects the missing neighbour at each active edge.
+            double green = postInterpolationBlack >= 0
+                    ? 0.5 * (horizontal / horizontalCount + vertical / verticalCount)
+                    : (horizontal + vertical) / Math.max(1, horizontalCount + verticalCount);
             double diagonal = (above[i - 1] + above[i + 1] + below[i - 1] + below[i + 1])
                     / Math.max(1, horizontalCount * verticalCount);
             boolean red = site == PixelColor.RED;
@@ -277,6 +286,11 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         }
         // The pedestal uses sensor coordinates. Gains and interpolation follow the crop-local CFA.
         int offset = y * image.width();
+        if (postInterpolationBlack >= 0) {
+            short[] samples = image.unsignedShorts();
+            for (int x = from; x < to; x++) row[x + 1] = samples[offset + x] & 0xffff;
+            return;
+        }
         for (int phase = 0; phase < 2; phase++) {
             int pedestal = black == null ? 0 : black.levelAt(sensorX + phase, sensorY + y, image.bayerPattern());
             double scale = gains == null ? 1.0 : switch (color(phase, y)) {
@@ -309,6 +323,16 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
     }
 
     private void write(short[][] channels, int i, double red, double green, double blue) {
+        if (postInterpolationBlack >= 0) {
+            double r = Math.max(0, red - postInterpolationBlack);
+            double g = Math.max(0, green - postInterpolationBlack);
+            double b = Math.max(0, blue - postInterpolationBlack);
+            for (int band = 0; band < 3; band++) {
+                double[] m = matrix[band];
+                channels[band][i] = Pixels.linear16(m[0] * r + m[1] * g + m[2] * b);
+            }
+            return;
+        }
         if (matrix == null) {
             channels[0][i] = quantize(red);
             channels[1][i] = quantize(green);
@@ -325,7 +349,6 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         if (srgb) {
             return Srgb16Encoder.encode(linear);
         }
-        double value = Math.clamp(linear, 0.0, 1.0);
-        return (short) Math.round(65535.0 * value);
+        return Pixels.linear16(65535.0 * linear);
     }
 }

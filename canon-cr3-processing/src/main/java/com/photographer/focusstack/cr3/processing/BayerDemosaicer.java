@@ -241,6 +241,41 @@ public final class BayerDemosaicer {
     }
 
     /**
+     * Develop a sensor-order active Bayer area stored in the destination's green plane.
+     * Match browser calibration by subtracting the common capture pedestal after
+     * interpolation and combining the white point and gains with the matrix.
+     * @param destination owned planar linear RGB16 image
+     * @param redSite red CFA position relative to the crop, in row-major order
+     * @param black common black code
+     * @param white capture white code
+     * @param gains three white balance factors
+     * @param matrix camera to RGB matrix
+     * @param maxWorkers maximum parallelism or zero for automatic selection
+     */
+    public static void developCapture16(BufferedImage destination, int redSite, int black, int white,
+                                        double[] gains, double[][] matrix, int maxWorkers) {
+        int width = destination.getWidth(), height = destination.getHeight();
+        var bands = rgb16DestinationBanks(destination, width, height, false);
+        if (bands == null || width < 2 || height < 2 || black < 0 || white <= black || gains.length != 3) {
+            throw new IllegalArgumentException("Invalid linear RGB16 capture");
+        }
+        var pattern = switch (redSite) {
+            case 0 -> Cr3RawImage.BayerPattern.RGGB;
+            case 1 -> Cr3RawImage.BayerPattern.GRBG;
+            case 2 -> Cr3RawImage.BayerPattern.GBRG;
+            case 3 -> Cr3RawImage.BayerPattern.BGGR;
+            default -> throw new IllegalArgumentException("Invalid red site");
+        };
+        double scale = 65535.0 / (white - black);
+        double[][] m = new double[3][3];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) m[i][j] = matrix[i][j] * gains[j] * scale;
+        }
+        new Rgb16Developer(BayerSamples.of(bands[1], width, height, pattern), null, 0, 0, null,
+                1, m, false, null, black).developInto(new Rectangle(width, height), 1, maxWorkers, destination);
+    }
+
+    /**
      * Develops a sampled RGB16 region from a full-resolution Bayer mosaic. The
      * supplied mosaic must include each selected site's interpolation neighbours.
      */
