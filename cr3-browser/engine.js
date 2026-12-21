@@ -34,7 +34,9 @@ export async function execute(operation, input, options, consume) {
   if (operation === 'quick' && (!Number.isInteger(edge) || edge < 1 || edge > 8192))
     throw RangeError('maxEdge must be between 1 and 8192');
   const partition = operation === 'partition' ? options : null;
-  const forward = operation==='rgb' || operation==='rows';
+  // A full RGB16 result already owns the output frame. For in-memory files
+  // the bulk path avoids repeated Wasm transfers across the JS boundary.
+  const forward = operation==='rows' || (operation==='rgb' && blob);
   const pixels = blob ? api.sensorRanges(input.size, blobRanges(input, new FileReaderSync()))
     : api.sensor(file, operation === 'metadata', edge,
     partition?.part ?? 0, forward ? -1 : operation === 'directory' ? 0 : partition?.parts ?? 1, partition?.output ?? null);

@@ -115,12 +115,16 @@ Peak RSS is the high-water mark of the process including warmup.
 
 ## Full resolution with bounded RGB storage
 
-The CR3 viewer uses `decodeCR3Rows` for full resolution. The single-worker
-`decodeCR3` path uses the same forward decoder and retains its RGB16 result.
-Both consume interleaved rows from native lossless or C-RAW tile planes
-through TeaVM. They retain a sensor band, three
-interpolation rows and a lens-dependent RGB window. They avoid allocating
-a complete Bayer array. The multi-worker path keeps its parallel partitioning.
+The CR3 viewer uses `decodeCR3Rows` for full resolution. This path consumes
+interleaved rows from lossless or C-RAW tile planes through TeaVM. It holds
+a sensor band, three interpolation rows and a lens-dependent RGB window.
+
+For a complete RGB16 image, `decodeCR3` uses the same forward decoder with
+a Blob or File in a single browser worker that supports `FileReaderSync`.
+For in-memory ArrayBuffers and Node it uses bulk transfers to avoid repeated
+Wasm calls. That path retains the Bayer mosaic during development. The
+multi-worker path keeps its parallel partitioning. Use `decodeCR3Rows` to
+avoid allocating a complete mosaic on all platforms.
 
 When a browser worker supports `FileReaderSync`, these two paths read
 a Blob or File on demand. A per-file cache holds up to 32 pages of 128 KiB.
