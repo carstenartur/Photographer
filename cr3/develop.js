@@ -90,30 +90,10 @@ export function developCells(raw, w, h, options = {}) {
   return finish(rgb, w, h, metadata, options);
 }
 
-export function sensorRows(raw, options) {
-  const { m, black, metadata } = calibration(raw, options);
-  const { data, width: stride, height, pattern } = raw;
-  const [left,top,w,h] = options.crop === false || !raw.activeArea
-    ? [0,0,stride,height] : raw.activeArea;
-  const linear = pattern==='RGB';
-  const min = linear ? 1 : 2;
-  if (data.length !== stride*height*(linear?3:1) || ![left,top,w,h].every(Number.isInteger) ||
-      left < 0 || top < 0 || w < min || h < min || left+w > stride || top+h > height)
-    throw RangeError('Invalid sensor area');
-  if (linear) return {w,h,metadata,demosaic(y,rgb,j) {
-    for(let x=0,i=3*((y+top)*stride+left);x<w;x++,i+=3,j+=3) {
-      const r=Math.max(0,data[i]-black),g=Math.max(0,data[i+1]-black),b=Math.max(0,data[i+2]-black);
-      rgb[j]=clip(m[0]*r+m[1]*g+m[2]*b);
-      rgb[j+1]=clip(m[3]*r+m[4]*g+m[5]*b);
-      rgb[j+2]=clip(m[6]*r+m[7]*g+m[8]*b);
-    }
-  }};
-  const redSite = pattern.indexOf('R');
-  function demosaic(y, rgb, j) {
-    const up = y === 0 ? stride : -stride;
-    const down = y === h - 1 ? -stride : stride;
+function bayerSegment(data,left,top,w,pattern,redSite,m,black) {
+  return function render(y,rgb,j,base,up,down,from,to) {
     const phase = 2 * ((y+top) & 1);
-    for (let x = 0, i = (y+top)*stride+left; x < w; x++, i++, j+=3) {
+    for (let x = from, i = base+left+from; x < to; x++, i++, j+=3) {
       const l = x === 0 ? i + 1 : i - 1;
       const r = x === w - 1 ? i - 1 : i + 1;
       const site = phase + ((x+left) & 1);
@@ -138,6 +118,75 @@ export function sensorRows(raw, options) {
       rgb[j+1] = clip(m[3]*red + m[4]*green + m[5]*blue);
       rgb[j+2] = clip(m[6]*red + m[7]*green + m[8]*blue);
     }
+  }
+}
+
+// Canon stores narrow vertical slices. Keep two boundary columns across slices
+// and wait for the next row before interpolating each horizontal segment.
+export function canonRows(meta, options, consume) {
+  const {width:stride,height,pattern}=meta;
+  const [left,top,w,h]=options.crop===false?[0,0,stride,height]:meta.activeArea;
+  const data=new Uint16Array(3*stride), seam=new Uint16Array(2*h);
+  const {m,black,metadata}=calibration({...meta,data},options);
+  const {corrected,toned}=settings(w,h,meta,options);
+  const render=bayerSegment(data,left,top,w,pattern,pattern.indexOf('R'),m,black);
+  const rgb=new Uint16Array(3*w*(consume?1:h));
+  function emit(y,from,to) {
+    const base=y%3*stride;
+    const up=(y===0?1:(y-1)%3)*stride-base;
+    const down=(y===h-1?(y-1)%3:(y+1)%3)*stride-base;
+    const j=consume?0:3*(y*w+from);
+    render(y,rgb,j,base,up,down,from,to);
+    if(toned || consume) {
+      const segment=rgb.subarray(j,j+3*(to-from));
+      if(toned) applyLook(segment,metadata,options);
+      if(consume && consume({x:from,y,width:to-from,data:segment})?.then)
+        throw TypeError('CR2 segment consumers must be synchronous');
+    }
+  }
+  function collect(row,v,start,n) {
+    const y=v-top,lo=Math.max(left,start),hi=Math.min(left+w,start+n);
+    if(y<0 || y>=h || lo>=hi) return;
+    const base=y%3*stride;
+    if(lo>left) data[base+lo-1]=seam[2*y+1];
+    if(lo>left+1) data[base+lo-2]=seam[2*y];
+    data.set(row.subarray(lo,hi),base+lo);
+    if(hi>left+1) seam[2*y]=data[base+hi-2];
+    seam[2*y+1]=data[base+hi-1];
+    const from=Math.max(0,lo-left-1),to=hi-left===w?w:hi-left-1;
+    if(from>=to || !y) return;
+    emit(y-1,from,to);
+    if(y===h-1) emit(y,from,to);
+  }
+  const result={width:w,height:h,bitDepth:16,metadata,corrected,toned};
+  if(!consume) result.data=rgb;
+  return {collect,result};
+}
+
+export function sensorRows(raw, options) {
+  const { m, black, metadata } = calibration(raw, options);
+  const { data, width: stride, height, pattern } = raw;
+  const [left,top,w,h] = options.crop === false || !raw.activeArea
+    ? [0,0,stride,height] : raw.activeArea;
+  const linear = pattern==='RGB';
+  const min = linear ? 1 : 2;
+  if (data.length !== stride*height*(linear?3:1) || ![left,top,w,h].every(Number.isInteger) ||
+      left < 0 || top < 0 || w < min || h < min || left+w > stride || top+h > height)
+    throw RangeError('Invalid sensor area');
+  if (linear) return {w,h,metadata,demosaic(y,rgb,j) {
+    for(let x=0,i=3*((y+top)*stride+left);x<w;x++,i+=3,j+=3) {
+      const r=Math.max(0,data[i]-black),g=Math.max(0,data[i+1]-black),b=Math.max(0,data[i+2]-black);
+      rgb[j]=clip(m[0]*r+m[1]*g+m[2]*b);
+      rgb[j+1]=clip(m[3]*r+m[4]*g+m[5]*b);
+      rgb[j+2]=clip(m[6]*r+m[7]*g+m[8]*b);
+    }
+  }};
+  const redSite = pattern.indexOf('R');
+  const render = bayerSegment(data,left,top,w,pattern,redSite,m,black);
+  function demosaic(y, rgb, j) {
+    const up = y === 0 ? stride : -stride;
+    const down = y === h - 1 ? -stride : stride;
+    render(y,rgb,j,(y+top)*stride,up,down,0,w);
   }
   return {w, h, metadata, demosaic, left, top, m, black, redSite};
 }

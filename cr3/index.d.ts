@@ -120,3 +120,7 @@ export function decodeCR2Preview(file: ArrayBuffer | Blob, options?: Development
 export const decodeCR2Strips: typeof decodeStrips;
 /** Runs on the calling thread. The destination must be the exact uncropped size. */
 export function decodeCR2RawInto(file: ArrayBuffer | Blob, destination: Uint16Array): Promise<RawImage>;
+/** Synchronous consumer. Copy the borrowed data before returning to retain it. */
+export function decodeCR2Segments(file: ArrayBuffer | Blob,
+  consume: (segment: {x:number,y:number,width:number,data:Uint16Array}) => void,
+  options?: Development): Promise<Omit<RGB16,'data'>>;

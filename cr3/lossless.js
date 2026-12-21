@@ -173,12 +173,65 @@ function fused(table) {
   return lut;
 }
 
+let compiled;
+async function loadCanon() {
+  const url=new URL('./dist/canon.wasm',import.meta.url);
+  const bytes=url.protocol==='file:' && typeof process!=='undefined'
+    ? await (await import('node:fs/promises')).readFile(url)
+    : await (await fetch(url)).arrayBuffer();
+  return WebAssembly.compile(bytes);
+}
+
+async function wasmScan(module,bytes,p,width,height,scan,{count,span,last,data,window,quick},tables) {
+  const reserve=8*width+16;
+  const output=16384+4*(scan.length<<PREFIX),input=output+2*width;
+  const capacity=Math.max(524288,reserve);
+  const memory=new WebAssembly.Memory({initial:Math.ceil((input+capacity)/65536)});
+  const api=new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const heap=new Uint8Array(memory.buffer),words=new Int32Array(memory.buffer);
+  const row=new Uint16Array(memory.buffer,output,width);
+  words.fill(8192,1024,1028);
+  scan.forEach((t,c)=>{
+    const base=8192+512*c;
+    words.set(t.limits,base/4);
+    words.set(t.offsets,base/4+16);
+    heap.set(t.symbols,base+128);
+    words.set(tables[c],4096+(c<<PREFIX));
+  });
+  const length=window?window.length:bytes.length;
+  let base=0,end=Math.min(capacity,bytes.length);
+  heap.set(bytes.subarray(0,end),input);
+  for(let slice=0;slice<=count;slice++) {
+    const n=slice===count?last:span,start=slice*span;
+    for(let y=0;y<height;y++) {
+      if(p+reserve>end && base+end<length) {
+        base+=p;
+        end=Math.min(capacity,length-base);
+        heap.set(window?await window.read(base,end):bytes.subarray(base,base+end),input);
+        p=0;
+      }
+      p=api.segment(input+p,input+end,output+2*start,n,width,scan.length,PREFIX)-input;
+      requireJPEG(p>=0);
+      if(quick) quick(row,y,start,n);
+      else data.set(row.subarray(start,start+n),y*width+start);
+    }
+  }
+  requireJPEG(api.pending()<8 && p+1<end && heap[input+p]===255 && heap[input+p+1]===217);
+}
+
 // Predictor 1 refers to the previous component sample except at the
 // start of a JPEG row. A sensor slice boundary does not reset prediction.
-async function canonScan(bytes,p,width,height,scan,{count,span,last,data,window,quick}) {
+async function canonScan(bytes,p,width,height,scan,slices) {
+  const {count,span,last,data,window,quick}=slices;
   const step=scan.length, mask=step-1;
   requireJPEG(step===2 || step===4);
-  const tables=scan.map(fused);
+  const tables=[];
+  for(const t of scan) tables.push(tables[scan.indexOf(t)]??fused(t));
+  if(slices.wasm!==false && (width*height>=65536 || slices.wasm)) {
+    const module=await (compiled??=loadCanon().catch(()=>null));
+    if(module) return wasmScan(module,bytes,p,width,height,scan,slices,tables);
+    if(slices.wasm) throw Error('Canon WASM kernel unavailable');
+  }
   const first=new Int32Array(step).fill(8192), prev=new Int32Array(step);
   let bits=0,left=0,x=0,base=0;
   // Each sample takes at most 16 code and 14 payload bits. Allow

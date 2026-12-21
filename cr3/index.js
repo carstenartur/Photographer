@@ -121,7 +121,7 @@ export async function decodeSequence(files, onStrip, {signal, ...options} = {}) 
   }
 }
 
-export {decodeCR2RawInto,openCR2,readCR2Metadata,extractCR2Preview} from './cr2.js';
+export {decodeCR2Segments,decodeCR2RawInto,openCR2,readCR2Metadata,extractCR2Preview} from './cr2.js';
 export const decodeCR2Raw = file => run('cr2Raw',file);
 export const decodeCR2 = (file,options) => run('cr2RGB',file,options);
 export const decodeCR2Preview = (file,options) => run('cr2Quick',file,options);
