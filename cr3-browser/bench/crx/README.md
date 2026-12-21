@@ -81,3 +81,21 @@ export OMP_NUM_THREADS=2 MALLOC_ARENA_MAX=2
 export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xms12m"
 LIBRAW_BENCH="$out/compare" CP="$out:$CP" python3 "$D/full.py" "$S" "$CRAW"
 ```
+
+## Lens correction
+
+Run BandFit with optics.txt in place of timings.txt. Each row gives the
+runtime, case, block size, elapsed milliseconds and output checksum.
+The Regelsuche 0.5.5 fit selects among the measured sizes. For Java 25,
+the two synthetic 2016 × 1344 radial profiles each ran 12 measured iterations
+per size. Both profiles were fastest at 28, so we kept 28 despite the
+prediction of 26. For Node with four workers, each uncapped strip size
+had one warmup and two measured full imports per photo. The fit picked
+128 row pairs. Production caps this by available scratch space. These
+short sweeps guide parameter selection only. Use compare_imports.py for
+end-to-end comparisons with the previous revision and LibRaw.
+
+With large lens displacements the ring halo alone can exceed the compressed
+input. An eight-pair fallback increased full import time on both G5 X captures
+by 12–13% on the matched runner. Use 32 pairs in that case, the fastest
+measured size for sample.cr3. Smaller explicit requests remain valid.

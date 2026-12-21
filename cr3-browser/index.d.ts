@@ -53,6 +53,9 @@ export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
 export interface Parallelism { workers?: 1 | 2 | 4 }
 export function decodeRaw(file: ArrayBuffer | Blob, options?: Parallelism): Promise<RawImage>;
 export function decodeCR3(file: ArrayBuffer | Blob, options?: Development & Parallelism): Promise<RGB16>;
+/** Reuse exactly width * height * 3 samples. A failed import can leave partial output. */
+export function decodeCR3Into(file: ArrayBuffer | Blob, destination: Uint16Array,
+  options?: Development & Parallelism): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,

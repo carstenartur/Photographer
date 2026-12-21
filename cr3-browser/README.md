@@ -39,6 +39,7 @@ async function show(file, canvas) {
 | `readMetadata(buffer)` | Camera model, ISO, orientation, dimensions, Bayer phase, sensor depth, frame count and calibration |
 | `decodeRaw(buffer, options?)` | First full sensor frame as an unsigned 16-bit array in row order, including masked borders |
 | `decodeCR3(file, options?)` | Full active area RGB16, interleaved R, G, B, plus original metadata |
+| `decodeCR3Into(file, destination, options?)` | Full RGB16 into a reusable Uint16Array of exactly width × height × 3 elements |
 | `decodeCR3Rows(file, onStrip, options?)` | Forward RGB16 strips with optical correction and backpressure |
 | `decodePreview(file, options?)` | Reduced RGB16 from one complete Bayer cell per sampling step, longest edge at most maxEdge (default 1600) |
 | `developRaw(raw, options?)` | Synchronous RGB16 development for repeated adjustments |
@@ -60,11 +61,16 @@ For a sequence of full-size CR3 imports on a desktop, try
 `await decodeCR3(file, {workers: 4})` or `await decodeRaw(file, {workers: 2})`.
 The default is 1. Two workers split alternating rows, four split the Bayer
 phases of every tile. RGB development uses Wasm SIMD for pixel pairs,
-a rolling lens cache per channel and two mirrored strips of up to 192 rows.
+a rolling lens cache per channel and two mirrored strips. With lens correction,
+workers own whole rows and share geometry across RGB. Each strip holds up to
+128 rows depending on scratch space, or 192 without lens correction.
 Lens lookahead lives in the channel rings. After entropy decoding, the workers
 reuse compressed input space in their private copy for strips and tables. Without lens correction the tone curve runs as each row
 finishes. With correction it runs on the remapped strips.
 The result owns a transferable ArrayBuffer. The input stays usable.
+For same-size sequences, pass the previous result.data to decodeCR3Into only
+after its consumer finishes. The returned data aliases that destination. Keep
+it separate from the input. A failed operation may have written some rows.
 
 Browsers need cross-origin isolation for shared memory, for example
 `Cross-Origin-Opener-Policy: same-origin` and

@@ -1,7 +1,7 @@
 import {cr2Options} from './cr2.js';
 export { developRaw, renderPreview, canvasWriter } from './develop.js';
 
-async function run(operation, input, options, consume, signal) {
+async function run(operation, input, options, consume, signal, destination) {
   signal?.throwIfAborted();
   const blob = typeof Blob !== 'undefined' && input instanceof Blob;
   if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
@@ -12,9 +12,17 @@ async function run(operation, input, options, consume, signal) {
     if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
     if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
       const {parallel} = await import('./parallel.js');
-      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count});
+      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count}, destination);
       if (result) return result;
     }
+  }
+  if (destination) {
+    // The fallback transfers only borrowed strips, never the caller's buffer.
+    const info = await decodeCR3Rows(input, ({width, imageHeight, y, data}) => {
+      if (destination.length !== 3*width*imageHeight) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
+      destination.set(data, y*3*width);
+    }, options);
+    return {...info, data:destination};
   }
   if (typeof Worker === 'undefined') {
     return (await import('./engine.js')).execute(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, options, consume);
@@ -54,6 +62,11 @@ async function workerRun(operation, input, options, consume, signal, raw) {
 }
 
 export const decodeCR3 = (file, options) => run('rgb', file, options);
+export async function decodeCR3Into(file, destination, options) {
+  if (!(destination instanceof Uint16Array)) throw TypeError('Expected a Uint16Array destination');
+  if (destination.buffer === file) throw TypeError('Input and destination must not alias');
+  return run('rgb', file, options, undefined, undefined, destination);
+}
 export const decodeRaw = (file, options) => run('raw', file, options);
 export const readMetadata = file => run('metadata', file);
 export const extractPreview = file => run('preview', file);

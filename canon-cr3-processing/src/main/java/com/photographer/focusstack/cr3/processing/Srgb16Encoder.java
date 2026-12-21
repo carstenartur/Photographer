@@ -2,11 +2,12 @@ package com.photographer.focusstack.cr3.processing;
 
 /** Final sRGB quantization without a power evaluation for every channel. */
 final class Srgb16Encoder {
-    // Fifteen leading mantissa bits in each exponent range from 2^-9 through 1.
+    // The linear segment bypasses the table. Start at the 15-bit mantissa
+    // bucket containing the nonlinear cutoff and end just before 1.0.
     // The remaining input bits still participate in the exact boundary comparison.
-    private static final int SEED_COUNT = 9 * 32768;
     private static final int BUCKET_SHIFT = 37;
-    private static final long BASE_BITS = 0x3f60000000000000L; // 2^-9.
+    private static final long BASE_BITS = 0x3f69a5c000000000L; // 0.0031308 rounded down to the bucket edge.
+    private static final int SEED_COUNT = (int) ((0x3ff0000000000000L - BASE_BITS) >>> BUCKET_SHIFT);
     private static final long BUCKET_BITS = 1L << BUCKET_SHIFT;
     private static final int MAX_CODE = 65535;
     // A constant expression lets memory planning reserve first-use tables without initializing them.

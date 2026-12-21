@@ -94,8 +94,10 @@ class Srgb16EncoderTest {
         var field = table.getDeclaredField("SEEDS");
         field.setAccessible(true);
         short[] seeds = (short[]) field.get(null);
+        long first = Double.doubleToRawLongBits(0.0031308) >>> 37;
+        assertEquals((Double.doubleToRawLongBits(1.0) >>> 37) - first, seeds.length);
         for (double value : new double[]{Math.nextUp(0.0031308), 0.37, 0.5, Math.nextDown(1.0)}) {
-            int bucket = (int) ((Double.doubleToRawLongBits(value) - 0x3f60000000000000L) >>> 37);
+            int bucket = (int) ((Double.doubleToRawLongBits(value) >>> 37) - first);
             short original = seeds[bucket];
             try {
                 seeds[bucket] = 0;

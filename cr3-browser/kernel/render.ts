@@ -44,7 +44,8 @@ function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
 
 // Red site is relative to the cropped origin. Reflect at the active edges.
 export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
-    red: i32, black: f64, matrix: i32, start: i32, end: i32, lut: i32, peak: bool): void {
+    red: i32, black: f64, matrix: i32, start: i32, end: i32, lut: i32, peak: bool,
+    rows: i32, x2: i32, y2: i32, gain: i32, redCache: i32, greenCache: i32, blueCache: i32): void {
   for (let y=start; y<end; ++y) {
     let up = y == 0 ? stride : -stride, down = y == h-1 ? -stride : stride;
     let redRow = (y&1) == red>>1;
@@ -69,6 +70,7 @@ export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
     }
     // Finalize once per row so the overlapping last pair of an odd width
     // receives the curve exactly once.
+    if (rows != 0) cacheRow(dst+y*6*w, w, h, y, rows, x2, y2, gain, redCache, greenCache, blueCache);
     if (lut != 0) tone(dst+y*6*w,dst+(y+1)*6*w,lut,peak);
   }
 }
@@ -114,37 +116,56 @@ function samplePair(cache: i32, rows: i32, l: i32, r: i32, y: i32, fx: v128, fy:
   v128.store16_lane(dst+6*j,codes,2);
 }
 
-// A worker owns one channel at a time, including its private rolling cache.
-export function correct(data: i32, w: i32, h: i32, chroma: f64, cache: i32,
-    rows: i32, x2: i32, y2: i32, gain: i32, scale: i32, future: i32, first: i32, endRow: i32, span: i32): void {
+// A worker owns whole rows. Fill three planar rings before the barrier so
+// bilinear sampling in the next phase can cross worker boundaries safely.
+export function cacheRow(data: i32, w: i32, h: i32, y: i32, rows: i32,
+    x2: i32, y2: i32, gain: i32, red: i32, green: i32, blue: i32): void {
+  let offset = 4*load<i32>(rows+y*4);
+  let dy = load<f64>(y2+min(y,h-1-y)*8);
+  for (let x=0; x<(w+1)>>1; ++x) {
+    let factor = lookup(gain,load<f64>(x2+x*8)+dy);
+    let j = w-1-x;
+    cachePixel(data+6*x,offset+4*x,factor,red,green,blue);
+    cachePixel(data+6*j,offset+4*j,factor,red,green,blue);
+  }
+}
+
+@inline
+function cachePixel(p: i32, offset: i32, factor: f64, red: i32, green: i32, blue: i32): void {
+  store<f32>(red+offset,<f32>(load<u16>(p)*factor));
+  store<f32>(green+offset,<f32>(load<u16>(p+2)*factor));
+  store<f32>(blue+offset,<f32>(load<u16>(p+4)*factor));
+}
+
+@inline
+function remap(cache: i32, rows: i32, w: i32, h: i32, x: i32, y: i32,
+    cx: f64, cy: f64, s: f64, top: i32, bottom: i32): void {
+  let dx = (x-cx)*s, dy = (y-cy)*s;
+  let sx = max(0.0,cx+dx), sy = max(0.0,cy+dy);
+  let rx = min(<f64>(w-1),cx-dx), by = min(<f64>(h-1),cy-dy);
+  let l = <i32>sx, t = <i32>sy, r = min(w-2,<i32>rx), b = min(h-2,<i32>by);
+  let j = w-1-x;
+  let fx = pair(sx-l,rx-r);
+  samplePair(cache,rows,l,r,t,fx,sy-t,top,x,j);
+  samplePair(cache,rows,l,r,b,fx,by-b,bottom,x,j);
+}
+
+export function correct(data: i32, w: i32, h: i32, redScale: f64, blueScale: f64,
+    red: i32, green: i32, blue: i32, rows: i32, x2: i32, y2: i32, scale: i32,
+    first: i32, start: i32, end: i32, span: i32, lut: i32, peak: bool): void {
   let cx = (w-1)*0.5, cy = (h-1)*0.5;
-  let half = (h+1)>>1;
-  for (let y=first; y<endRow; ++y) {
+  for (let y=start; y<end; ++y) {
     let top = data+6*w*(y-first), bottom = data+6*w*(2*span-1-(y-first));
-    let next = y+future;
-    if (next < half) {
-      let a = cache+4*load<i32>(rows+next*4);
-      let b = cache+4*load<i32>(rows+(h-1-next)*4);
-      for (let x=0; x<(w+1)>>1; ++x) {
-        let g = lookup(gain,load<f64>(x2+x*8)+load<f64>(y2+next*8));
-        let j = w-1-x;
-        store<f32>(a+x*4,<f32>(load<u16>(top+x*6)*g));
-        store<f32>(a+j*4,<f32>(load<u16>(top+j*6)*g));
-        store<f32>(b+x*4,<f32>(load<u16>(bottom+x*6)*g));
-        store<f32>(b+j*4,<f32>(load<u16>(bottom+j*6)*g));
-      }
-    }
-    if (y < 0) continue;
+    let dy = load<f64>(y2+y*8);
     for (let x=0; x<(w+1)>>1; ++x) {
-      let s = chroma*lookup(scale,load<f64>(x2+x*8)+load<f64>(y2+y*8));
-      let dx = (x-cx)*s, dy = (y-cy)*s;
-      let sx = max(0.0,cx+dx), sy = max(0.0,cy+dy);
-      let rx = min(<f64>(w-1),cx-dx), by = min(<f64>(h-1),cy-dy);
-      let l = <i32>sx, t = <i32>sy, r = min(w-2,<i32>rx), b = min(h-2,<i32>by);
-      let j = w-1-x;
-      let fx = pair(sx-l,rx-r);
-      samplePair(cache,rows,l,r,t,fx,sy-t,top,x,j);
-      samplePair(cache,rows,l,r,b,fx,by-b,bottom,x,j);
+      let s = lookup(scale,load<f64>(x2+x*8)+dy);
+      remap(red,rows,w,h,x,y,cx,cy,redScale*s,top,bottom);
+      remap(green,rows,w,h,x,y,cx,cy,s,top+2,bottom+2);
+      remap(blue,rows,w,h,x,y,cx,cy,blueScale*s,top+4,bottom+4);
+    }
+    if (lut != 0) {
+      tone(top,top+6*w,lut,peak);
+      tone(bottom,bottom+6*w,lut,peak);
     }
   }
 }
