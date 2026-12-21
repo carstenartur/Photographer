@@ -53,6 +53,9 @@ export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
 export interface Parallelism { workers?: 1 | 2 | 4 }
 export function decodeRaw(file: ArrayBuffer | Blob, options?: Parallelism): Promise<RawImage>;
 export function decodeCR3(file: ArrayBuffer | Blob, options?: Development & Parallelism): Promise<RGB16>;
+/** Reuse exactly width * height * 3 samples. A failed import can leave partial output. */
+export function decodeCR3Into(file: ArrayBuffer | Blob, destination: Uint16Array,
+  options?: Development & Parallelism): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,
@@ -70,10 +73,14 @@ export interface RGB16Strip {
 export function decodeStrips(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & { signal?: AbortSignal }): Promise<Omit<RGB16, 'data'>>;
-/** Decode one capture ahead while developing the current frame. Holds up to two mosaics. */
+/** Forward, contiguous RGB16 strips. The data view is borrowed until the consumer settles. */
+export function decodeCR3Rows(file: ArrayBuffer | Blob,
+  onStrip: (strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & { signal?: AbortSignal, rows?: number }): Promise<Omit<RGB16, 'data'>>;
+/** Set streaming to decode ordered rows with one band of lookahead in the next frame. */
 export function decodeSequence(files: Iterable<ArrayBuffer | Blob>,
   onStrip: (frame: number, strip: RGB16Strip) => void | Promise<void>,
-  options?: Development & { signal?: AbortSignal }): Promise<void>;
+  options?: Development & { signal?: AbortSignal, streaming?: boolean, rows?: number }): Promise<void>;
 export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;
 
 export interface DNGMetadata {

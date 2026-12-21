@@ -1,7 +1,7 @@
 import {cr2Options} from './cr2.js';
 export { developRaw, renderPreview, canvasWriter } from './develop.js';
 
-async function run(operation, input, options, consume, signal) {
+async function run(operation, input, options, consume, signal, destination) {
   signal?.throwIfAborted();
   const blob = typeof Blob !== 'undefined' && input instanceof Blob;
   if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
@@ -12,9 +12,17 @@ async function run(operation, input, options, consume, signal) {
     if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
     if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
       const {parallel} = await import('./parallel.js');
-      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count});
+      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count}, destination);
       if (result) return result;
     }
+  }
+  if (destination) {
+    // The fallback transfers only borrowed strips, never the caller's buffer.
+    const info = await decodeCR3Rows(input, ({width, imageHeight, y, data}) => {
+      if (destination.length !== 3*width*imageHeight) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
+      destination.set(data, y*3*width);
+    }, options);
+    return {...info, data:destination};
   }
   if (typeof Worker === 'undefined') {
     return (await import('./engine.js')).execute(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, options, consume);
@@ -54,6 +62,11 @@ async function workerRun(operation, input, options, consume, signal, raw) {
 }
 
 export const decodeCR3 = (file, options) => run('rgb', file, options);
+export async function decodeCR3Into(file, destination, options) {
+  if (!(destination instanceof Uint16Array)) throw TypeError('Expected a Uint16Array destination');
+  if (destination.buffer === file) throw TypeError('Input and destination must not alias');
+  return run('rgb', file, options, undefined, undefined, destination);
+}
 export const decodeRaw = (file, options) => run('raw', file, options);
 export const readMetadata = file => run('metadata', file);
 export const extractPreview = file => run('preview', file);
@@ -67,6 +80,8 @@ export const decodeDNG = (file, options) => run('dngRGB',file,options);
 export const decodeDNGPreview = (file, options) => run('dngQuick',file,options);
 export const decodeDNGStrips = (file, onStrip, options) =>
   strips('dngStrips',file,onStrip,{look:'natural',...options});
+// Forward-only CRX cursor. The consumer may yield before the next band is decoded.
+export const decodeCR3Rows = (file,onStrip,options) => strips('rows',file,onStrip,options);
 export const decodeStrips = (file, onStrip, options) => strips('strips',file,onStrip,options);
 
 async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) {
@@ -88,12 +103,48 @@ async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) 
 }
 
 // A single speculative read bounds the queue even when a consumer stalls.
-export async function decodeSequence(files, onStrip, {signal, ...options} = {}) {
+export async function decodeSequence(files, onStrip, {signal, streaming = false, ...options} = {}) {
   if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
   signal?.throwIfAborted();
   const stop = new AbortController();
   const active = signal ? AbortSignal.any([signal,stop.signal]) : stop.signal;
   const inputs = files[Symbol.iterator]();
+  if (streaming) {
+    // A worker can prepare the first band of the next capture, but cannot
+    // reuse its buffer until the preceding frame has finished delivery.
+    let queued;
+    function start(frame) {
+      active.throwIfAborted();
+      const item = inputs.next();
+      if (item.done) return null;
+      let release;
+      const ready = new Promise(resolve => { release = resolve; });
+      const done = decodeCR3Rows(item.value, async strip => {
+        await ready;
+        active.throwIfAborted();
+        await onStrip(frame, strip);
+      }, {...options, signal:active});
+      done.catch(() => {}); // observed below, including during cancellation
+      return {done, release};
+    }
+    try {
+      queued = start(0);
+      for (let frame=1; queued; frame++) {
+        const current = queued;
+        queued = start(frame);
+        current.release();
+        await current.done;
+      }
+    } finally {
+      stop.abort();
+      if (queued) {
+        queued.release();
+        await queued.done.catch(() => {});
+        inputs.return?.();
+      }
+    }
+    return;
+  }
   function read() {
     active.throwIfAborted();
     const item = inputs.next();

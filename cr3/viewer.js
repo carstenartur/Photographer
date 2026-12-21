@@ -152,7 +152,7 @@ export class CR3Image extends HTMLElement {
     try {
       if (url) canvas.parentElement.style.backgroundImage = 'url("' + url + '")';
       canvas.style.visibility = 'hidden';
-      const decode = run.cr2 ? decoder.decodeCR2Strips : run.dng ? decoder.decodeDNGStrips : decoder.decodeStrips;
+      const decode = run.cr2 ? decoder.decodeCR2Strips : run.dng ? decoder.decodeDNGStrips : decoder.decodeCR3Rows;
       return await decode(file, decoder.canvasWriter(canvas), {look, signal:run.abort.signal});
     } finally {
       if (url) URL.revokeObjectURL(url);

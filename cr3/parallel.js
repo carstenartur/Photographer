@@ -38,7 +38,7 @@ function send(index, message) {
   });
 }
 
-export function parallel(operation, file, options) {
+export function parallel(operation, file, options, destination) {
   const run = queue.then(async () => {
     clearTimeout(idle);
     try {
@@ -47,7 +47,7 @@ export function parallel(operation, file, options) {
       const WorkerClass = globalThis.Worker ?? (await import('node:worker_threads')).Worker;
       while (pool.length < options.workers)
         pool.push(new WorkerClass(new URL('./partition.js', import.meta.url), {type:'module'}));
-      return await processFrame(operation, file, options, module);
+      return await processFrame(operation, file, options, module, destination);
     } catch (error) {
       close();
       throw error;
@@ -61,7 +61,7 @@ export function parallel(operation, file, options) {
   return run;
 }
 
-async function processFrame(operation, file, options, module) {
+async function processFrame(operation, file, options, module, destination) {
   const parts = options.workers;
   for (const worker of pool) worker.ref?.();
   const fileStart = 65536; // reserve the module's static page
@@ -97,7 +97,10 @@ async function processFrame(operation, file, options, module) {
 
   const {w,h,left,top,m,black,redSite} = sensorRows(raw,options);
   const {corrected,toned,shading} = settings(w,h,meta,options);
-  const optics = corrected && geometry(w,h,meta.profile,shading);
+  const half = Math.ceil(h/2);
+  if (destination && destination.length !== 3*w*h) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
+  const optics = corrected && geometry(w,h,meta.profile,shading,false,128,src-fileStart);
+  const span = Math.min(half,corrected ? optics.batch : 192);
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // After entropy decoding the compressed bytes are dead. Keep the
   // Bayer plane live until the last pair of strips has been rendered.
@@ -113,10 +116,7 @@ async function processFrame(operation, file, options, module) {
     cursor += aligned;
     return cursor-aligned;
   }
-  const half = Math.ceil(h/2);
   const future = corrected ? Math.min(half,optics.future) : 0;
-  const fit = Math.floor((src-fileStart)/(12*w));
-  const span = Math.min(half,fit >= 96 ? Math.min(192,fit) : 192);
   const dst = allocate(12*w*span);
   const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
   const tables = [];
@@ -131,9 +131,9 @@ async function processFrame(operation, file, options, module) {
   ensure(cursor);
   for (const [offset,array] of tables) new array.constructor(memory.buffer,offset,array.length).set(array);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
-  const data = new Uint16Array(3*w*h);
+  const data = destination ?? new Uint16Array(3*w*h);
   const band = new Uint16Array(memory.buffer,dst,6*w*span);
-  const chroma = corrected && [meta.profile[3],1,meta.profile[4]];
+  const rings = corrected ? [...maps.slice(0,4),...caches] : [];
   // Negative output indices prime the channel rings. Each subsequent
   // incoming row is consumed before its slot becomes corrected output.
   for (let first=-future, end; first<half; first=end) {
@@ -144,30 +144,21 @@ async function processFrame(operation, file, options, module) {
       const bottom = i >= parts/2;
       const split = j => from+Math.floor((until-from)*j*2/parts);
       const j = i%(parts/2);
-      const a = bottom ? h-split(j+1) : split(j);
+      const a = bottom ? Math.max(half,h-split(j+1)) : split(j);
       const b = bottom ? h-split(j) : split(j+1);
       const offset = bottom ? 2*span-h+from : -from;
       // Lossless jobs already installed this frame's kernel on every worker.
       const init = !planes && from === 0 ? {module,memory} : {};
       return {task:'render',...init,args:[
         src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
-        a,b,corrected ? 0 : lut,table instanceof Float64Array]};
+        a,b,corrected ? 0 : lut,table instanceof Float64Array,...rings]};
     });
-    if (corrected) {
-      await Promise.all(chroma.slice(0,parts).map(async (_,worker) => {
-        for (let c=worker; c<3; c+=parts)
-          await send(worker,{task:'correct',args:[
-            dst+2*c,w,h,chroma[c],caches[c],...maps,future,first,end,span]});
-      }));
-    }
     if (first < 0) continue;
     const count = end-first, lower = Math.min(count,h-first-half);
-    if (corrected && toned) await each(i => {
-      const bottom = i >= parts/2;
-      const split = j => (bottom ? 2*span-lower : 0)+Math.floor((bottom ? lower : count)*j*2/parts);
-      const j = i%(parts/2);
-      return {task:'tone',args:[
-        dst+6*w*split(j),dst+6*w*split(j+1),lut,table instanceof Float64Array]};
+    if (corrected) await each(i => {
+      const split = j => first+Math.floor(count*j/parts);
+      return {task:'correct',args:[dst,w,h,meta.profile[3],meta.profile[4],...caches,
+        maps[0],maps[1],maps[2],maps[4],first,split(i),split(i+1),span,lut,table instanceof Float64Array]};
     });
     data.set(band.subarray(0,3*w*count),3*w*first);
     data.set(band.subarray(3*w*(2*span-lower)),3*w*(h-first-lower));
