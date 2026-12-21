@@ -142,8 +142,9 @@ el('files').onchange=async e=>{
       const file=selected.find(f=>f.name.toLowerCase()===name);
       if(!file || file.size>12000000) throw Error();
       const img=new Image();
-      img.src=URL.createObjectURL(file);
-      next.push(img.src);
+      const objectUrl=URL.createObjectURL(file);
+      img.src=objectUrl;
+      next.push(objectUrl);
       await img.decode();
       if(img.naturalWidth!==512||img.naturalHeight!==512) throw Error();
     }
