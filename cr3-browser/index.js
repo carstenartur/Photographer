@@ -12,9 +12,12 @@ async function run(operation, input, options, consume, signal, destination) {
     const count = options.workers;
     if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
     if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
-      const {parallel} = await import('./parallel.js');
-      const result = await parallel(operation, input, {...options, workers:count}, destination);
-      if (result) return result;
+      const {parallel, supportsParallel} = await import('./parallel.js');
+      if (await supportsParallel()) {
+        const frame = parallel(operation, input, {...options, workers:count}, destination);
+        input = null;
+        return frame;
+      }
     }
   }
   if (destination) {
@@ -64,7 +67,11 @@ async function workerRun(operation, input, options, consume, signal, raw) {
 
 async function fullRgb(file, options, destination) {
   checkTransfer(options?.transfer);
-  const image = await run('rgb', file, options, undefined, undefined, destination);
+  const pending = run('rgb', file, options, undefined, undefined, destination);
+  // The decoder owns the input lifetime. Avoid retaining a second reference
+  // across the await while the worker pipeline allocates the RGB image.
+  file = null;
+  const image = await pending;
   // Scalar fallback and borrowed strips return linear-light samples.
   if (options?.transfer === 'srgb' && image.transfer !== 'srgb') {
     const lut = srgb16Table(), data = image.data;

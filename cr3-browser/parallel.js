@@ -39,6 +39,10 @@ function send(index, message) {
   });
 }
 
+export async function supportsParallel() {
+  return !!(await (kernel ??= loadKernel()));
+}
+
 export function parallel(operation, file, options, destination) {
   const run = queue.then(async () => {
     clearTimeout(idle);
@@ -49,7 +53,9 @@ export function parallel(operation, file, options, destination) {
       const count = options.workers - (localWorker ? 1 : 0);
       while (pool.length < count)
         pool.push(new WorkerClass(new URL('./partition.js', import.meta.url), {type:'module'}));
-      return await processFrame(operation, file, options, module, destination);
+      const frame = processFrame(operation, file, options, module, destination);
+      file = null;
+      return await frame;
     } catch (error) {
       close();
       throw error;
@@ -95,6 +101,8 @@ async function processFrame(operation, file, options, module, destination) {
     }
   }
   else allocateInput(file.byteLength).set(new Int8Array(file));
+  // Workers now read only the shared copy. Leave caller-owned buffers intact.
+  file = null;
   const {metadata:meta,planes} = await send(0,{task:'directory',input});
   const size = meta.width*meta.height;
   // For Node imports let the caller run the last lossless partition
