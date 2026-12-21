@@ -227,6 +227,7 @@ export default function HyperrealPortrait() {
   return <div className="page hp">
     <div className="hp-between">
       <h1>Hyperreal Portrait</h1>
+      <a className="btn" href="/assets/portrait-gallery/index.html" target="_blank" rel="noopener noreferrer">Before and after gallery</a>
       <button type="button" className="btn" disabled={busy} onClick={() => {
         changeSource('');
         setCapture(true);
