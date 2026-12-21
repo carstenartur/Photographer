@@ -44,7 +44,7 @@ function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
 
 // Red site is relative to the cropped origin. Reflect at the active edges.
 export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
-    red: i32, black: f64, matrix: i32, start: i32, end: i32, lut: i32, peak: bool,
+    red: i32, black: f64, matrix: i32, start: i32, end: i32, lut: i32, peak: bool, transfer: i32,
     rows: i32, x2: i32, y2: i32, gain: i32, redCache: i32, greenCache: i32, blueCache: i32): void {
   for (let y=start; y<end; ++y) {
     let up = y == 0 ? stride : -stride, down = y == h-1 ? -stride : stride;
@@ -71,7 +71,30 @@ export function render(src: i32, stride: i32, dst: i32, w: i32, h: i32,
     // Finalize once per row so the overlapping last pair of an odd width
     // receives the curve exactly once.
     if (rows != 0) cacheRow(dst+y*6*w, w, h, y, rows, x2, y2, gain, redCache, greenCache, blueCache);
-    if (lut != 0) tone(dst+y*6*w,dst+(y+1)*6*w,lut,peak);
+    if (lut != 0 || transfer != 0) finish(dst+y*6*w,dst+(y+1)*6*w,lut,peak,transfer);
+  }
+}
+
+// Apply the transfer after the existing RGB16 rounding, including peak tone.
+function finish(p: i32, end: i32, lut: i32, peak: bool, transfer: i32): void {
+  if (transfer == 0) {
+    tone(p,end,lut,peak);
+    return;
+  }
+  if (lut == 0) {
+    tone(p,end,transfer,false);
+    return;
+  }
+  if (!peak) {
+    for (; p<end; p+=2) store<u16>(p,load<u16>(transfer+2*<i32>load<u16>(lut+2*<i32>load<u16>(p))));
+    return;
+  }
+  for (; p<end; p+=6) {
+    let a = load<u16>(p), b = load<u16>(p+2), c = load<u16>(p+4);
+    let g = load<f64>(lut+8*<i32>max(a,max(b,c)));
+    store<u16>(p,load<u16>(transfer+2*<i32><u16>(a*g+0.5)));
+    store<u16>(p+2,load<u16>(transfer+2*<i32><u16>(b*g+0.5)));
+    store<u16>(p+4,load<u16>(transfer+2*<i32><u16>(c*g+0.5)));
   }
 }
 
@@ -152,7 +175,7 @@ function remap(cache: i32, rows: i32, w: i32, h: i32, x: i32, y: i32,
 
 export function correct(data: i32, w: i32, h: i32, redScale: f64, blueScale: f64,
     red: i32, green: i32, blue: i32, rows: i32, x2: i32, y2: i32, scale: i32,
-    first: i32, start: i32, end: i32, span: i32, lut: i32, peak: bool): void {
+    first: i32, start: i32, end: i32, span: i32, lut: i32, peak: bool, transfer: i32): void {
   let cx = (w-1)*0.5, cy = (h-1)*0.5;
   for (let y=start; y<end; ++y) {
     let top = data+6*w*(y-first), bottom = data+6*w*(2*span-1-(y-first));
@@ -163,9 +186,9 @@ export function correct(data: i32, w: i32, h: i32, redScale: f64, blueScale: f64
       remap(green,rows,w,h,x,y,cx,cy,s,top+2,bottom+2);
       remap(blue,rows,w,h,x,y,cx,cy,blueScale*s,top+4,bottom+4);
     }
-    if (lut != 0) {
-      tone(top,top+6*w,lut,peak);
-      tone(bottom,bottom+6*w,lut,peak);
+    if (lut != 0 || transfer != 0) {
+      finish(top,top+6*w,lut,peak,transfer);
+      finish(bottom,bottom+6*w,lut,peak,transfer);
     }
   }
 }

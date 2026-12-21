@@ -9,14 +9,16 @@ const reuse = process.argv.includes('--reuse');
 const entry = process.argv.includes('--package') ? pathToFileURL(arg('package')) :
   new URL(direct ? '../target/npm/node.js' : '../target/npm/index.js',import.meta.url);
 const {decodeRaw,decodeCR3,decodeCR3Into,decodeCR3File} = await import(entry);
-let destination;
+let destination, reference;
+const transferMode = mode === 'rgb16camera-linear' ? 'linear' : 'srgb';
+const options = {workers, transfer:transferMode};
 async function read() {
-  if (direct) return decodeCR3File(arg('input'),{workers,destination});
+  if (direct) return decodeCR3File(arg('input'),{...options,destination});
   const file = readFileSync(arg('input'));
   const input = file.byteLength === file.buffer.byteLength ? file.buffer :
     file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength);
-  if (destination) return decodeCR3Into(input,destination,{workers});
-  return (mode === 'sensor' ? decodeRaw : decodeCR3)(input,{workers});
+  if (destination) return decodeCR3Into(input,destination,options);
+  return mode === 'sensor' ? decodeRaw(input,{workers}) : decodeCR3(input,options);
 }
 
 // FNV-1a 64 in two exact 32-bit words. Hash low byte first on all hosts.
@@ -35,13 +37,23 @@ function fingerprint(data) {
 
 async function trial(iteration) {
   const cpu = process.cpuUsage(), start = performance.now();
-  const {width,height,data} = await read();
+  const {width,height,data,transfer} = await read();
+  if (mode !== 'sensor' && transferMode === 'srgb' && transfer !== 'srgb') {
+    // Older control packages return linear RGB16. Include their conversion
+    // inside the timed interval and compare the final 16-bit checksums.
+    if (!process.argv.includes('--package')) throw Error('Missing sRGB output');
+    reference ??= Uint16Array.from({length:65536}, (_,i) => {
+      const x = i/65535;
+      return Math.round(65535*(x <= .0031308 ? 12.92*x : 1.055*x**(1/2.4)-.055));
+    });
+    for (let i=0; i<data.length; ++i) data[i] = reference[data[i]];
+  }
   const total_ms = performance.now()-start, used = process.cpuUsage(cpu);
   const maxrss_kb = process.resourceUsage().maxRSS;
   if (destination && data !== destination) throw Error('Destination replaced');
   if (reuse) destination = data;
   if (iteration>=0) console.log(JSON.stringify({engine:'npm',node:process.version,mode,workers,
-    input:arg('input'),iteration,warmup,width,height,channels:mode==='sensor'?1:3,bits:16,
+    transfer:mode==='sensor'?'raw':transferMode,input:arg('input'),iteration,warmup,width,height,channels:mode==='sensor'?1:3,bits:16,
     total_ms,cpu_ms:(used.user+used.system)/1000,maxrss_kb,fnv1a64:fingerprint(data)}));
 }
 for (let i=-warmup; i<Number(arg('iterations')); ++i) await trial(i);

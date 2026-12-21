@@ -128,16 +128,23 @@ Node mirrored row pairs per band). Column four is median elapsed ms on
 a local four-worker sweep, excluding output checks. Java used three
 warmups and two observations per setting in a shared JVM, Node one warmup
 and four observations per process in each direction. Both reopen the
-file and reuse the RGB16 destination. The fitted minima among tested
-sizes were 2 and 96 respectively. Use 48 pairs if this fits an additional
-channel ring into the spent compressed input. The sweep selects candidates only.
+file and reuse the RGB16 destination. The earlier sweep selected 2 and 96 for those settings.
+For full sRGB16, run BandFit with `camera-srgb.txt`. The columns contain
+engine, capture, block side (Java ImageIO) or band height (Node file),
+and median process CPU milliseconds after three warmups. Three full reads
+per setting used four available processors, including the final transfer.
+The fitted minima were 28 and 48 respectively. The sweep selects candidates only.
 
 For independent verification use `compare_imports.py` with the two
 benchmark jars, native executable and
 `--reuse-control control/cr3-browser/target/npm/index.js`. Each arm runs
 in its own process. Compare Java FAST and Node file imports with their
 own previous output hashes and with LibRaw quality 0, sRGB, 16 bits.
-Rendering algorithms differ across engines. Include destination storage
+The javaCamera arm uses the npm camera calibration in sensor orientation.
+Its full sRGB16 checksum must match npm. The probe includes an in-place
+transfer for older npm controls that only provide linear codes. The head
+arm keeps the original ImageIO pipeline. LibRaw has its own crop, tone
+and lens processing. Include destination storage
 in peak RSS, exclude checksums from timing and check each capture and
 round separately. A green correctness check alone says nothing about
 the 0.80 elapsed and strictly below 1.00 RSS thresholds.

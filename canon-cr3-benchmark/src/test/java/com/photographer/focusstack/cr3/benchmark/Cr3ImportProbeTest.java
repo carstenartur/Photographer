@@ -23,6 +23,17 @@ class Cr3ImportProbeTest {
     @TempDir Path directory;
 
     @Test
+    void fullCameraSrgbReturnsEncodedStorageAndSupportsDestinationReuse() throws Exception {
+        Path input = fixture();
+        var image = Cr3ImportProbe.read(input, "rgb16camera-srgb", 1, Cr3DecodeOptions.MemoryMode.FAST, 0);
+        assertTrue(image.getColorModel().getColorSpace().isCS_sRGB());
+        String hash = java.util.HexFormat.of().toHexDigits(Cr3ImportProbe.hash(image, true));
+        var result = run("--input", input.toString(), "--mode", "rgb16camera-srgb", "--memory-mode", "FAST",
+                "--reuse-destination", "--warmup", "1", "--checksum");
+        assertTrue(result.output().contains(hash), result.output());
+    }
+
+    @Test
     void stripFingerprintCoversExactlyTheFullCameraImage() throws Exception {
         String file = fixture().toString();
         String full = run("--input", file, "--checksum").output();

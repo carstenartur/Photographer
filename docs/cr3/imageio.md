@@ -565,8 +565,10 @@ For supported files, `ImageIO.read(file)` returns active-area linear RGB16.
 
 The direct Java API has a separate full-resolution path for comparing with
 `decodeCR3File` from the npm package. Both return the active area in sensor
-orientation with linear RGB16 storage, applying supported optics and camera
-contrast. Display requires the sRGB transfer. The ordinary ImageIO read keeps
+orientation with supported optics and camera contrast. Use
+`decodeCameraLinear16` for the default npm encoding or `decodeCameraSrgb16`
+for npm's `transfer: 'srgb'`. The latter applies the sRGB transfer to the
+rounded 16-bit camera output within the same pass as tone mapping. The ordinary ImageIO read keeps
 its established sRGB and EXIF orientation behaviour.
 
 ```java
@@ -578,7 +580,7 @@ try (var decoder = new com.photographer.focusstack.cr3.decode.Cr3Decoder()) {
 ```
 
 Pass a previous result as the first argument for another capture of the
-same dimensions. Its green bank doubles as the Bayer plane. Each worker
+same dimensions and transfer. Its green bank doubles as the Bayer plane. Each worker
 retains neighbouring rows before overwriting the plane. Discard partial
 output after an error. This direct import uses the full destination, with
 no automatic low-memory fallback.

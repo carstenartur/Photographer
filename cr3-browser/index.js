@@ -1,3 +1,4 @@
+import {checkTransfer, srgb16Table} from './develop.js';
 import {cr2Options} from './cr2.js';
 export { developRaw, renderPreview, canvasWriter } from './develop.js';
 
@@ -61,11 +62,23 @@ async function workerRun(operation, input, options, consume, signal, raw) {
   }
 }
 
-export const decodeCR3 = (file, options) => run('rgb', file, options);
+async function fullRgb(file, options, destination) {
+  checkTransfer(options?.transfer);
+  const image = await run('rgb', file, options, undefined, undefined, destination);
+  // Scalar fallback and borrowed strips return linear-light samples.
+  if (options?.transfer === 'srgb' && image.transfer !== 'srgb') {
+    const lut = srgb16Table(), data = image.data;
+    for (let i=0; i<data.length; ++i) data[i] = lut[data[i]];
+    image.transfer = 'srgb';
+  }
+  return image;
+}
+
+export const decodeCR3 = (file, options) => fullRgb(file, options);
 export async function decodeCR3Into(file, destination, options) {
   if (!(destination instanceof Uint16Array)) throw TypeError('Expected a Uint16Array destination');
   if (destination.buffer === file) throw TypeError('Input and destination must not alias');
-  return run('rgb', file, options, undefined, undefined, destination);
+  return fullRgb(file, options, destination);
 }
 export const decodeRaw = (file, options) => run('raw', file, options);
 export const readMetadata = file => run('metadata', file);

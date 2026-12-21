@@ -1,4 +1,4 @@
-import {sensorRows, settings, lookTable} from './develop.js';
+import {sensorRows, settings, lookTable, srgb16Table} from './develop.js';
 import {geometry, peakCurve} from './optics.js';
 
 async function loadKernel() {
@@ -121,7 +121,9 @@ async function processFrame(operation, file, options, module, destination) {
   const half = Math.ceil(h/2);
   if (destination && destination.length !== 3*w*h) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
   const optics = corrected && geometry(w,h,meta.profile,shading);
-  let span = Math.min(half,corrected ? 96 : 192);
+  // Short mirrored bands reduce the live radiance ring and leave more
+  // room for the output and transfer tables in the spent input area.
+  const span = Math.min(half,corrected ? 48 : 192);
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // After entropy decoding the compressed bytes are dead. Keep the
   // Bayer plane live until the last pair of strips has been rendered.
@@ -137,20 +139,7 @@ async function processFrame(operation, file, options, module, destination) {
     cursor += aligned;
     return cursor-aligned;
   }
-  let bands = planBands(w,h,meta.profile,optics,span);
-  // Try half a band only if this frees at least one additional channel
-  // in the spent input area. Reserve the larger rings before the output.
-  if (corrected && span === 96) {
-    const fit = () => Math.min(3,Math.floor((src-fileStart)/(4*optics.capacity)));
-    const full = fit();
-    if (full < 3) {
-      const narrow = planBands(w,h,meta.profile,optics,48);
-      if (fit() > full) {
-        span = 48;
-        bands = narrow;
-      } else bands = planBands(w,h,meta.profile,optics,span);
-    }
-  }
+  const bands = planBands(w,h,meta.profile,optics,span);
   const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
   const dst = allocate(12*w*span);
   const tables = [];
@@ -162,6 +151,7 @@ async function processFrame(operation, file, options, module, destination) {
   const matrix = reserve(Float64Array.from(m));
   const maps = corrected && [optics.offsets,optics.x2,optics.y2,optics.gain,optics.scale].map(reserve);
   const lut = toned && reserve(table);
+  const transfer = options.transfer === 'srgb' ? reserve(srgb16Table()) : 0;
   ensure(cursor);
   for (const [offset,array] of tables) new array.constructor(memory.buffer,offset,array.length).set(array);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
@@ -182,19 +172,20 @@ async function processFrame(operation, file, options, module, destination) {
         const init = !planes && first === 0 && from === next ? {module,memory} : {};
         return {task:'render',...init,args:[
           src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
-          a,b,corrected ? 0 : lut,table instanceof Float64Array,...rings]};
+          a,b,corrected ? 0 : lut,table instanceof Float64Array,corrected ? 0 : transfer,...rings]};
       });
     }
     const count = end-first, lower = Math.min(count,h-first-half);
     if (corrected) await each(i => {
       const split = j => first+Math.floor(count*j/parts);
       return {task:'correct',args:[dst,w,h,meta.profile[3],meta.profile[4],...caches,
-        maps[0],maps[1],maps[2],maps[4],first,split(i),split(i+1),span,lut,table instanceof Float64Array]};
+        maps[0],maps[1],maps[2],maps[4],first,split(i),split(i+1),span,lut,table instanceof Float64Array,transfer]};
     });
     data.set(band.subarray(0,3*w*count),3*w*first);
     data.set(band.subarray(3*w*(2*span-lower)),3*w*(h-first-lower));
   }
-  return {width:w,height:h,data,bitDepth:16,metadata:meta,corrected,toned};
+  return {width:w,height:h,data,bitDepth:16,metadata:meta,corrected,toned,
+    ...(transfer ? {transfer:'srgb'} : {})};
 }
 
 // Bound the source rows separately for each mirrored output band. Linear
