@@ -39,7 +39,8 @@ export function geometry(w, h, profile, strength, forward = false, batch = 1, bu
   // Two output rows cost 12*w bytes. Each extra row pair in the three
   // float rings costs another 24*w. Keep them inside the compressed span
   // when possible, leaving the displacement halo and calibration tables live.
-  batch = Math.min(batch, Math.max(8, Math.floor((budget - 24*w*(past+future))/(36*w))));
+  // Below 32 pairs the extra worker barriers dominate on large displacements.
+  batch = Math.min(batch, Math.max(32, Math.floor((budget - 24*w*(past+future))/(36*w))));
   const rows = forward ? Math.min(h,2*reach+1) : Math.min(halfH, past+future+batch);
   const offsets = new Int32Array(h);
   if (forward) {

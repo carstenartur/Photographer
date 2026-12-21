@@ -94,3 +94,8 @@ had one warmup and two measured full imports per photo. The fit picked
 128 row pairs. Production caps this by available scratch space. These
 short sweeps guide parameter selection only. Use compare_imports.py for
 end-to-end comparisons with the previous revision and LibRaw.
+
+With large lens displacements the ring halo alone can exceed the compressed
+input. An eight-pair fallback increased full import time on both G5 X captures
+by 12–13% on the matched runner. Use 32 pairs in that case, the fastest
+measured size for sample.cr3. Smaller explicit requests remain valid.

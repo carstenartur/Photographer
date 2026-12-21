@@ -1,3 +1,4 @@
+import {geometry} from '../optics.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -88,7 +89,7 @@ test('Rice byte prefixes cover the Regelsuche design and the entire table', () =
 });
 
 test('lens lookahead consumes each live strip before reuse across the odd centre', async () => {
-  const {geometry, correct:reference} = await import('../optics.js');
+  const {correct:reference} = await import('../optics.js');
   const memory = new WebAssembly.Memory({initial:16,maximum:16384,shared:true});
   const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
   const {correct,cacheRow} = new WebAssembly.Instance(module,{env:{memory}}).exports;
@@ -144,4 +145,12 @@ test('caller-owned RGB16 rejects aliases and preserves adjacent elements',async(
   assert.equal(storage[0],37);
   assert.equal(storage.at(-1),37);
   assert.equal(hash(result.data),'457d0e7461c62bb612bc98e314ea0911406692594661ed0eb53e184dbc2b97e0');
+});
+
+test('lens strip budget respects the requested size and avoids excessive barriers',()=>{
+  const profile=[0,0,0,1.001,0.999,-0.1,0,0,0.72];
+  const plan=(span,bytes)=>geometry(100,400,profile,1,false,span,bytes).batch;
+  assert.equal(plan(128,0),32);
+  assert.equal(plan(128,1e6),128);
+  assert.equal(plan(3,0),3);
 });
