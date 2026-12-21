@@ -15,6 +15,8 @@ on:
       - 'cr3-browser/bench/import.mjs'
       - 'cr3-browser/kernel/**'
       - 'cr3-browser/parallel.js'
+      - 'cr3-browser/node.js'
+      - 'cr3-browser/optics.js'
       - 'cr3-browser/partition.js'
   workflow_dispatch:
     inputs:
@@ -75,6 +77,9 @@ jobs:
           "${compare[@]}" "${npm_args[@]}" --rounds 2 --warmup 2 --iterations 3 | tee target/comparison.txt
           "${compare[@]}" --isolated --output target/isolated.jsonl | tee -a target/comparison.txt
           "${compare[@]}" --streaming --rounds 2 --warmup 2 --iterations 3 --output target/streaming.jsonl | tee -a target/comparison.txt
+          if test -f control/cr3-browser/target/npm/index.js; then
+            "${compare[@]}" --reuse-control control/cr3-browser/target/npm/index.js --rounds 3 --warmup 3 --iterations 3 --output target/reuse.jsonl | tee -a target/comparison.txt
+          fi
           echo '### Median per import. Only strip callbacks include full checksum time.' >> "$GITHUB_STEP_SUMMARY"
           sed 's/^/    /' target/comparison.txt >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -85,4 +90,5 @@ jobs:
             target/imports.jsonl
             target/isolated.jsonl
             target/streaming.jsonl
+            target/reuse.jsonl
             target/comparison.txt

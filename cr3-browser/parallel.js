@@ -73,10 +73,15 @@ async function processFrame(operation, file, options, module, destination) {
     const extra = pages(bytes)-memory.buffer.byteLength/65536;
     if (extra > 0) memory.grow(extra);
   }
-  const src = fileStart + Math.ceil(file.byteLength/8)*8;
-  ensure(src);
-  const input = new Int8Array(memory.buffer,fileStart,file.byteLength);
-  input.set(new Int8Array(file));
+  let src, input;
+  function allocateInput(size) {
+    src = fileStart + Math.ceil(size/8)*8;
+    ensure(src);
+    input = new Int8Array(memory.buffer,fileStart,size);
+    return input;
+  }
+  if (typeof file === 'function') await file(allocateInput);
+  else allocateInput(file.byteLength).set(new Int8Array(file));
   const {metadata:meta,planes} = await send(0,{task:'directory',input});
   const size = meta.width*meta.height;
   ensure(src+2*size);
@@ -99,8 +104,8 @@ async function processFrame(operation, file, options, module, destination) {
   const {corrected,toned,shading} = settings(w,h,meta,options);
   const half = Math.ceil(h/2);
   if (destination && destination.length !== 3*w*h) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
-  const optics = corrected && geometry(w,h,meta.profile,shading,false,128,src-fileStart);
-  const span = Math.min(half,corrected ? optics.batch : 192);
+  const optics = corrected && geometry(w,h,meta.profile,shading);
+  const span = Math.min(half,corrected ? 96 : 192);
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // After entropy decoding the compressed bytes are dead. Keep the
   // Bayer plane live until the last pair of strips has been rendered.
@@ -116,7 +121,7 @@ async function processFrame(operation, file, options, module, destination) {
     cursor += aligned;
     return cursor-aligned;
   }
-  const future = corrected ? Math.min(half,optics.future) : 0;
+  const bands = planBands(w,h,meta.profile,optics,span);
   const dst = allocate(12*w*span);
   const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
   const tables = [];
@@ -134,26 +139,23 @@ async function processFrame(operation, file, options, module, destination) {
   const data = destination ?? new Uint16Array(3*w*h);
   const band = new Uint16Array(memory.buffer,dst,6*w*span);
   const rings = corrected ? [...maps.slice(0,4),...caches] : [];
-  // Negative output indices prime the channel rings. Each subsequent
-  // incoming row is consumed before its slot becomes corrected output.
-  for (let first=-future, end; first<half; first=end) {
-    end = Math.min(first < 0 ? 0 : half, first+span);
-    const from = first+future;
-    const until = Math.min(half,end+future);
-    if (from < until) await each(i => {
-      const bottom = i >= parts/2;
-      const split = j => from+Math.floor((until-from)*j*2/parts);
-      const j = i%(parts/2);
-      const a = bottom ? Math.max(half,h-split(j+1)) : split(j);
-      const b = bottom ? h-split(j) : split(j+1);
-      const offset = bottom ? 2*span-h+from : -from;
-      // Lossless jobs already installed this frame's kernel on every worker.
-      const init = !planes && from === 0 ? {module,memory} : {};
-      return {task:'render',...init,args:[
-        src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
-        a,b,corrected ? 0 : lut,table instanceof Float64Array,...rings]};
-    });
-    if (first < 0) continue;
+  for (const {first,end,next,limit} of bands) {
+    for (let from=next; from<limit; from+=span) {
+      const until = Math.min(limit,from+span);
+      await each(i => {
+        const bottom = i >= parts/2;
+        const split = j => from+Math.floor((until-from)*j*2/parts);
+        const j = i%(parts/2);
+        const a = bottom ? Math.max(half,h-split(j+1)) : split(j);
+        const b = bottom ? h-split(j) : split(j+1);
+        const offset = bottom ? 2*span-h+from : -from;
+        // Lossless jobs already installed this frame's kernel on every worker.
+        const init = !planes && first === 0 && from === next ? {module,memory} : {};
+        return {task:'render',...init,args:[
+          src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
+          a,b,corrected ? 0 : lut,table instanceof Float64Array,...rings]};
+      });
+    }
     const count = end-first, lower = Math.min(count,h-first-half);
     if (corrected) await each(i => {
       const split = j => first+Math.floor(count*j/parts);
@@ -164,4 +166,43 @@ async function processFrame(operation, file, options, module, destination) {
     data.set(band.subarray(3*w*(2*span-lower)),3*w*(h-first-lower));
   }
   return {width:w,height:h,data,bitDepth:16,metadata:meta,corrected,toned};
+}
+
+// Bound the source rows separately for each mirrored output band. Linear
+// interpolation cannot exceed the extrema of the enclosing radial knots.
+export function planBands(w,h,profile,optics,span) {
+  const half = Math.ceil(h/2), cy = (h-1)/2;
+  const bands = [];
+  let rows = 0, previousStart = 0, previousLimit = 0;
+  for (let first=0; first<half; first+=span) {
+    const end = Math.min(half,first+span);
+    let start = first, limit = end;
+    if (optics) {
+      const {scale,x2,y2} = optics;
+      const last = Math.min(scale.length-1,Math.ceil(y2[first]+x2[0]));
+      let lo = Infinity, hi = -Infinity;
+      for (let i=Math.floor(y2[end-1]); i<=last; i++) {
+        lo = Math.min(lo,scale[i]);
+        hi = Math.max(hi,scale[i]);
+      }
+      // Include both interpolation taps and round outwards at integer edges.
+      const far = hi * Math.max(1,profile[3],profile[4]);
+      const near = lo * Math.min(1,profile[3],profile[4]);
+      start = Math.max(0,Math.floor(cy-(cy-first)*far)-1);
+      limit = Math.min(half,Math.ceil(cy-(cy-end+1)*near)+2);
+      rows = Math.max(rows,limit-start);
+    }
+    const next = start >= previousStart ? Math.max(start,previousLimit) : start;
+    bands.push({first,end,next,limit});
+    previousStart = start;
+    previousLimit = limit;
+  }
+  if (optics) {
+    optics.capacity = 2*w*rows;
+    for (let y=0; y<half; y++) {
+      optics.offsets[y] = (y%rows)*2*w;
+      if (y !== h-1-y) optics.offsets[h-1-y] = optics.offsets[y]+w;
+    }
+  }
+  return bands;
 }
