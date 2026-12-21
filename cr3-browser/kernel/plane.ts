@@ -97,22 +97,33 @@ function copies(remaining: i32): i32 {
   return min(remaining,count);
 }
 
-export function lossless(start: i32, bytes: i32, out: i32, width: i32, rows: i32, stride: i32): void {
+// A zero state pointer selects a single pass. For resumed chunks the
+// preceding row of this plane is available one stride before out.
+export function lossless(start: i32, bytes: i32, out: i32, width: i32, rows: i32, stride: i32,
+    state: i32, resume: bool): void {
   base = start;
   limit = bytes;
-  pos = 0;
-  k = 2;
-  runIndex = 0;
-  if (bytes < 8 || take(32) != 0 || take(18) != 128) unreachable();
-  let left = reconstruct(8192,take(14));
-  store<u16>(out,left);
-  for (let x=1; x<width; ++x) {
-    let symbol = residual();
-    left = reconstruct(left,symbol);
-    store<u16>(out+x*4,left);
-    adapt(symbol*2);
+  let left: i32;
+  if (resume) {
+    pos = load<i32>(state);
+    k = load<i32>(state+4);
+    runIndex = load<i32>(state+8);
+    out -= stride;
+  } else {
+    pos = 0;
+    k = 2;
+    runIndex = 0;
+    if (bytes < 8 || take(32) != 0 || take(18) != 128) unreachable();
+    left = reconstruct(8192,take(14));
+    store<u16>(out,left);
+    for (let x=1; x<width; ++x) {
+      let symbol = residual();
+      left = reconstruct(left,symbol);
+      store<u16>(out+x*4,left);
+      adapt(symbol*2);
+    }
   }
-  for (let y=1; y<rows; ++y) {
+  for (let y=resume ? 0 : 1; y<rows; ++y) {
     let previous = out;
     out += stride;
     let above: i32 = load<u16>(previous);
@@ -179,5 +190,10 @@ export function lossless(start: i32, bytes: i32, out: i32, width: i32, rows: i32
       store<u16>(out+4*x,reconstruct(prediction,symbol));
       adapt(symbol*2);
     }
+  }
+  if (state) {
+    store<i32>(state,pos);
+    store<i32>(state+4,k);
+    store<i32>(state+8,runIndex);
   }
 }

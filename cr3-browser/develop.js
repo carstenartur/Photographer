@@ -36,12 +36,12 @@ const clip = x => Math.max(0, Math.min(65535, x + 0.5));
 // the CFA phase is preserved even at corners. Output is linear RGB, interleaved.
 function calibration(raw, { exposure = 0, black = raw.black, white = raw.white,
   gains = raw.gains, look = 'camera', cameraTone = true,
-  matrix = look === 'camera' && cameraTone && hasDisplayProfile(raw) ? displayMatrix : raw.matrix } = {}) {
+  matrix = look === 'camera' && cameraTone && hasDisplayProfile(raw) ? displayMatrix : raw.matrix } = {}, requireData = true) {
   if (!['camera','natural','linear'].includes(look)) throw RangeError('Invalid look');
   const { data, ...metadata } = raw;
   const { width: w, height: h, pattern } = metadata;
   if (!Number.isInteger(w) || !Number.isInteger(h) || w < 1 || h < 1 ||
-      !(data instanceof Uint16Array) ||  !(patterns.includes(pattern) || pattern==='RGB') ||
+      (requireData && !(data instanceof Uint16Array)) ||  !(patterns.includes(pattern) || pattern==='RGB') ||
       !(white > black) || black < 0 || white > 65535 || Math.abs(exposure) > 16 ||
       gains.length !== 3 || matrix.length !== 9 ||
       ![black, white, exposure, ...gains, ...matrix].every(Number.isFinite)) {
@@ -163,16 +163,24 @@ export function canonRows(meta, options, consume) {
   return {collect,result};
 }
 
-export function sensorRows(raw, options) {
-  const { m, black, metadata } = calibration(raw, options);
-  const { data, width: stride, height, pattern } = raw;
+export function sensorLayout(raw, options) {
+  const { m, black, metadata } = calibration(raw, options, false);
+  const { width: stride, height, pattern } = raw;
   const [left,top,w,h] = options.crop === false || !raw.activeArea
     ? [0,0,stride,height] : raw.activeArea;
   const linear = pattern==='RGB';
   const min = linear ? 1 : 2;
-  if (data.length !== stride*height*(linear?3:1) || ![left,top,w,h].every(Number.isInteger) ||
+  if (![left,top,w,h].every(Number.isInteger) ||
       left < 0 || top < 0 || w < min || h < min || left+w > stride || top+h > height)
     throw RangeError('Invalid sensor area');
+  return {w,h,left,top,m,black,metadata,redSite:pattern.indexOf('R')};
+}
+
+export function sensorRows(raw, options) {
+  const {w,h,left,top,m,black,metadata,redSite} = sensorLayout(raw,options);
+  const {data,width:stride,height,pattern} = raw;
+  const linear = pattern==='RGB';
+  if (!(data instanceof Uint16Array) || data.length !== stride*height*(linear?3:1)) throw RangeError('Invalid sensor area');
   if (linear) return {w,h,metadata,demosaic(y,rgb,j) {
     for(let x=0,i=3*((y+top)*stride+left);x<w;x++,i+=3,j+=3) {
       const r=Math.max(0,data[i]-black),g=Math.max(0,data[i+1]-black),b=Math.max(0,data[i+2]-black);
@@ -181,7 +189,6 @@ export function sensorRows(raw, options) {
       rgb[j+2]=clip(m[6]*r+m[7]*g+m[8]*b);
     }
   }};
-  const redSite = pattern.indexOf('R');
   const render = bayerSegment(data,left,top,w,pattern,redSite,m,black);
   function demosaic(y, rgb, j) {
     const up = y === 0 ? stride : -stride;

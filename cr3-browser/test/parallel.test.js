@@ -68,6 +68,20 @@ test('partition parity, error recovery, concurrent callers and transferable resu
   assert.equal(hash(natural.data),hash(developRaw(raw,options).data));
 });
 
+test('fresh sRGB16 matches separate Bayer storage across strips and keeps previous frames intact', async () => {
+  const file = readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3');
+  const input = file.buffer.slice(file.byteOffset,file.byteOffset+file.byteLength);
+  const original = hash(new Uint8Array(input));
+  const opts = {workers:4,transfer:'srgb',crop:false,optics:false};
+  const image = await decodeCR3(input,opts);
+  const before = hash(image.data);
+  const separate = new Uint16Array(image.data.length);
+  const other = await decodeCR3Into(input,separate,{...opts,workers:2});
+  assert.equal(hash(other.data),before);
+  assert.equal(hash(image.data),before);
+  assert.equal(hash(new Uint8Array(input)),original);
+});
+
 test('lossless planes reject bad prefixes, short tails, invalid quotients and out-of-range samples', () => {
   const memory = new WebAssembly.Memory({initial:2,maximum:16384,shared:true});
   const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
@@ -97,6 +111,12 @@ test('lossless planes reject bad prefixes, short tails, invalid quotients and ou
   bytes[8] = 0b10010111;
   bytes[9] = 0b11000000;
   read(10,4,2);
+  for (let i=0;i<16;i+=2) assert.equal(output[i],8192);
+  // Resume a run across a strip boundary. The first row is the predictor halo.
+  output.fill(0);
+  lossless(65536,10,65600,4,1,16,65632,0);
+  assert.throws(() => lossless(65536,9,65616,4,1,16,65632,1),WebAssembly.RuntimeError);
+  lossless(65536,10,65616,4,1,16,65632,1);
   for (let i=0; i<16; i+=2) assert.equal(output[i],8192);
 });
 

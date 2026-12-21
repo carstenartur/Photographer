@@ -205,3 +205,16 @@ SHA-256 of every RGB16 result matched the warmup for its capture.
 Regelsuche selected 4096 KiB across the three inputs. Individual minima
 varied, so this is a bound on each temporary copy, not a universal optimum.
 The ArrayBuffer and Node file benchmarks report their own peak RSS separately.
+
+### Lossless plane checkpoints for fresh RGB16 output
+
+Run BandFit with `lossless-chunks.txt`. Columns give engine, capture, physical
+Bayer rows per chunk and median process CPU milliseconds. Node 24 reopened
+each file with four workers, an ArrayBuffer input, sRGB transfer and a new
+destination. After three warmups each size ran three times in ascending,
+descending and mixed order. Every result matched the full SHA-256 for its
+capture. Regelsuche selected 512 rows on aggregate. The decoder takes the
+largest tested size up to that limit that fits before the first plane,
+allowing for two predictor rows and per-plane state. The minimum of 100 rows
+also fits two 48-row render strips plus their halos. If the prefix is too
+small, scratch follows the input. Check elapsed time and peak RSS separately.

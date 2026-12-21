@@ -74,6 +74,12 @@ workers own whole rows and share geometry across RGB. Each strip holds up to
 Lens lookahead lives in the channel rings. After entropy decoding, the workers
 reuse compressed input space in their private copy for strips and tables. Without lens correction the tone curve runs as each row
 finishes. With correction it runs on the remapped strips.
+For fresh RGB16 output from native lossless tracks, the workers decode Bayer
+rows in chunks into the middle of the newly allocated result. Each plane
+resumes with its Rice state and preceding row. The renderer copies the two
+source strips and their neighboring rows into shared memory before writing
+RGB from the outer edges inward. It keeps a separate mosaic if a crop or
+lens mapping could overwrite samples still needed by a later strip.
 The result owns a transferable ArrayBuffer. The input stays usable.
 For same-size sequences, pass the previous result.data to decodeCR3Into only
 after its consumer finishes. The returned data aliases that destination. Keep

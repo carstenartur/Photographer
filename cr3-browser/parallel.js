@@ -1,4 +1,4 @@
-import {sensorRows, settings, lookTable, srgb16Table} from './develop.js';
+import {sensorLayout, settings, lookTable, srgb16Table} from './develop.js';
 import {geometry, peakCurve} from './optics.js';
 
 async function loadKernel() {
@@ -97,8 +97,6 @@ async function processFrame(operation, file, options, module, destination) {
   else allocateInput(file.byteLength).set(new Int8Array(file));
   const {metadata:meta,planes} = await send(0,{task:'directory',input});
   const size = meta.width*meta.height;
-  ensure(src+2*size);
-  const raw = {...meta,data:new Uint16Array(memory.buffer,src,size)};
   // For Node imports let the caller run the last lossless partition
   // after dispatching the others. Keep browser UI threads free of this work.
   const local = localWorker && planes &&
@@ -115,20 +113,26 @@ async function processFrame(operation, file, options, module, destination) {
       for (const plane of message.args) local.lossless(...plane);
     } else local[message.task](...message.args);
   }));
-  if (planes) {
+  if (operation === 'raw' || !planes) {
+    ensure(src+2*size);
+    if (planes) await decodePlanes(0,meta.height,src,0);
+    else await each(part => ({task:'decode',input,memory,part,parts,args:[src,size]}));
+    if (operation === 'raw') return {...meta,data:new Uint16Array(memory.buffer,src,size).slice()};
+  }
+
+  // Each plane checkpoints three i32 values after its last complete row.
+  // The first task installs the instance, later tasks keep its memory.
+  async function decodePlanes(first, count, target, states) {
     const jobs = Array.from({length:parts}, () => []);
     for (let i=0; i<planes.length; i+=5) {
       const [offset,length,x,y,columns] = planes.subarray(i,i+5);
-      jobs[(i/5)%parts].push([fileStart+offset,length,src+2*(y*meta.width+x),
-        columns,meta.height/2,4*meta.width]);
+      jobs[(i/5)%parts].push([fileStart+offset,length,target+2*(y*meta.width+x),
+        columns,count/2,4*meta.width,states ? states+12*(i/5) : 0,first !== 0]);
     }
-    await each(part => ({task:'lossless',memory,module,args:jobs[part]}));
-  } else {
-    await each(part => ({task:'decode',input,memory,part,parts,args:[src,size]}));
+    await each(part => ({task:'lossless',memory,module:first ? undefined : module,args:jobs[part]}));
   }
-  if (operation === 'raw') return {...meta,data:raw.data.slice()};
 
-  const {w,h,left,top,m,black,redSite} = sensorRows(raw,options);
+  const {w,h,left,top,m,black,redSite} = sensorLayout(meta,options);
   const {corrected,toned,shading} = settings(w,h,meta,options);
   const half = Math.ceil(h/2);
   if (destination && destination.length !== 3*w*h) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
@@ -136,10 +140,52 @@ async function processFrame(operation, file, options, module, destination) {
   // Short mirrored bands reduce the live radiance ring and leave more
   // room for the output and transfer tables in the spent input area.
   const span = Math.min(half,corrected ? 48 : 192);
+  const bands = planBands(w,h,meta.profile,optics,span);
+  const stride = meta.width, pitch = 2*stride;
+  const center = Math.floor((3*w*h-size)/2);
+  const window = span+2;
+  // The directory is validated. Bytes before the first entropy plane can
+  // hold the two predictor rows, decoded strip and per-plane checkpoints.
+  let prefix = input.byteLength;
+  if (planes) {
+    for (let i=0; i<planes.length; i+=5) prefix = Math.min(prefix,planes[i]);
+  }
+  const checkpoints = planes ? 12*(planes.length/5) : 0;
+  const room = Math.floor((prefix-checkpoints)/pitch)-2;
+  const chunk = [512,384,256,192,128].find(rows => rows <= room) ?? 100;
+  // The two output bands advance from the edges toward the middle.
+  // Place the mosaic centrally and prove that every later read (including
+  // its demosaic halo) lies between the RGB rows already committed.
+  const compact = planes && !destination && !(meta.height & 1) &&
+    meta.height > chunk+2 && center >= 0 && bands.every(({first,next,limit}) => {
+      if (next >= limit) return true;
+      const margin = 3*w*first, halo = Math.max(0,next-1);
+      return center+(top+halo)*stride >= margin &&
+        center+(top+h-halo)*stride <= 3*w*h-margin;
+    });
+  const workspace = compact ? Math.max(chunk+2,2*window)*stride : size;
+  const bytes = 8*Math.ceil(workspace/4);
+  if (compact && bytes+checkpoints <= prefix) src = fileStart;
+  const states = src+bytes;
+  ensure(states+(compact ? checkpoints : 0));
+  const data = destination ?? new Uint16Array(3*w*h);
+  const mosaic = compact ? data.subarray(center,center+size) : null;
+  if (compact) {
+    // Save the predictor's last two physical rows across strip boundaries.
+    const stripe = new Uint16Array(memory.buffer,src,workspace);
+    for (let first=0; first<meta.height; first+=chunk) {
+      const count = Math.min(chunk,meta.height-first);
+      await decodePlanes(first,count,src+2*pitch,states);
+      mosaic.set(stripe.subarray(2*stride,(count+2)*stride),first*stride);
+      stripe.copyWithin(0,count*stride,(count+2)*stride);
+    }
+  } else if (planes) {
+    await decodePlanes(0,meta.height,src,0);
+  }
   const table = toned && (lookTable(meta,options) ?? peakCurve());
-  // After entropy decoding the compressed bytes are dead. Keep the
-  // Bayer plane live until the last pair of strips has been rendered.
-  let unused = fileStart, cursor = src+8*Math.ceil(size/4);
+  // Once all planes finish, compressed bytes and checkpoints can be
+  // overwritten. Preserve the Bayer workspace for the rendering pass.
+  let unused = fileStart, cursor = states;
   function allocate(bytes) {
     // All clients overwrite their slots before reading them. Only reuse
     // storage on the compressed side of the still-live sensor plane.
@@ -151,7 +197,6 @@ async function processFrame(operation, file, options, module, destination) {
     cursor += aligned;
     return cursor-aligned;
   }
-  const bands = planBands(w,h,meta.profile,optics,span);
   const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
   const dst = allocate(12*w*span);
   const tables = [];
@@ -167,12 +212,17 @@ async function processFrame(operation, file, options, module, destination) {
   ensure(cursor);
   for (const [offset,array] of tables) new array.constructor(memory.buffer,offset,array.length).set(array);
   const phase = redSite ^ (left&1) ^ ((top&1)<<1);
-  const data = destination ?? new Uint16Array(3*w*h);
   const band = new Uint16Array(memory.buffer,dst,6*w*span);
   const rings = corrected ? [...maps.slice(0,4),...caches] : [];
+  const stripe = compact && new Uint16Array(memory.buffer,src,workspace);
   for (const {first,end,next,limit} of bands) {
     for (let from=next; from<limit; from+=span) {
       const until = Math.min(limit,from+span);
+      const row = Math.max(0,from-1), stop = Math.min(h,until+1);
+      if (compact) {
+        stripe.set(mosaic.subarray((top+row)*stride,(top+stop)*stride));
+        stripe.set(mosaic.subarray((top+h-stop)*stride,(top+h-row)*stride),window*stride);
+      }
       await each(i => {
         const bottom = i >= parts/2;
         const split = j => from+Math.floor((until-from)*j*2/parts);
@@ -182,8 +232,11 @@ async function processFrame(operation, file, options, module, destination) {
         const offset = bottom ? 2*span-h+from : -from;
         // Lossless jobs already installed this frame's kernel on every worker.
         const init = !planes && first === 0 && from === next ? {module,memory} : {};
+        // The kernel adds the absolute sensor row to this base.
+        const origin = compact ? (bottom ? window-h+stop : -row) : top;
         return {task:'render',...init,args:[
-          src+2*(left+top*meta.width),2*meta.width,dst+6*w*offset,w,h,phase,black,matrix,
+          src+2*left+pitch*origin,
+          pitch,dst+6*w*offset,w,h,phase,black,matrix,
           a,b,corrected ? 0 : lut,table instanceof Float64Array,corrected ? 0 : transfer,...rings]};
       });
     }
