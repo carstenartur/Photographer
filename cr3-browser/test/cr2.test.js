@@ -39,3 +39,17 @@ test('CR2 preview resolves ranges and reuses them for the original',async t=>{
   assert.deepEqual(new Uint8Array(await (await reader.file()).arrayBuffer()),input);
   assert.equal(reader.bytes,input.length);
 });
+
+test('file-backed and in-memory CR2 reuse respect buffer bounds',async()=>{
+  const {decodeCR2RawInto}=await import('../index.js');
+  const data=new Uint16Array(8);
+  for(const input of [sample(),new Blob([sample()])]) {
+    data.fill(0);
+    assert.equal((await decodeCR2RawInto(input,data)).data,data);
+    assert.deepEqual(data,(await decodeCR2Raw(input)).data);
+    await assert.rejects(decodeCR2RawInto(input,data.subarray(1)));
+    assert.deepEqual(await decodeCR2Preview(input),await decodeCR2Preview(sample()));
+  }
+  const file=sample();
+  await assert.rejects(decodeCR2RawInto(file,new Uint16Array(file,0,8)));
+});

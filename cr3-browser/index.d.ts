@@ -118,3 +118,5 @@ export function decodeCR2Raw(file: ArrayBuffer | Blob): Promise<RawImage>;
 export function decodeCR2(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
 export function decodeCR2Preview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<RGB16>;
 export const decodeCR2Strips: typeof decodeStrips;
+/** Runs on the calling thread. The destination must be the exact uncropped size. */
+export function decodeCR2RawInto(file: ArrayBuffer | Blob, destination: Uint16Array): Promise<RawImage>;

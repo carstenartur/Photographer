@@ -16,6 +16,12 @@ class Cr2ImageReaderTest {
         try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(file))) {
             assertInstanceOf(Cr2ImageReader.class,ImageIO.getImageReaders(in).next());
             assertEquals(0,in.getStreamPosition());
+            var decoder = new Cr2Decoder(in);
+            var reused = new short[8];
+            decoder.readMosaic(reused);
+            assertArrayEquals(decoder.mosaic(),reused);
+            assertThrows(IllegalArgumentException.class,()->decoder.readMosaic(new short[7]));
+            in.seek(0);
             assertArrayEquals(new short[]{8193,8193,8194,8194,8194,8194,8195,8195},new Cr2Decoder(in).mosaic());
         }
         var image = ImageIO.read(new ByteArrayInputStream(file));

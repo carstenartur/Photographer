@@ -122,21 +122,16 @@ public final class Cr2Decoder {
 
     /** Uncropped, unpacked samples in sensor row order. */
     public short[] mosaic() throws IOException {
-        seek(offset);
-        byte[] bytes = new byte[length];
-        stream.readFully(bytes);
-        short[] scan = new short[width*height];
-        LosslessJpeg.decode(bytes,width,height,scan);
-        short[] data = new short[scan.length];
-        int index = 0;
-        for (int i = 0; i <= count; i++) {
-            int n = i == count ? last : span;
-            for (int y = 0; y < height; y++) {
-                System.arraycopy(scan,index,data,y*width+i*span,n);
-                index += n;
-            }
-        }
+        short[] data = new short[width*height];
+        readMosaic(data);
         return data;
+    }
+
+    /** Reuse one full sensor buffer across captures of the same size. */
+    public void readMosaic(short[] data) throws IOException {
+        if (data.length != width*height) throw new IllegalArgumentException("Wrong CR2 sensor buffer size");
+        seek(offset);
+        LosslessJpeg.decodeCanon(stream,length,width,height,data,count,span,last);
     }
 
     private static int clip(double v) {

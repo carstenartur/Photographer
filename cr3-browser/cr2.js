@@ -73,20 +73,42 @@ export async function extractCR2Preview(file) {
   const read=local(file);
   return preview(await parse(read),read);
 }
-export async function processCR2(operation,file,options) {
+export async function processCR2(operation,file,options,destination) {
   const read=local(file);
   const {meta,offset,length,count,span,last}=await parse(read);
-  const {width,height}=meta, data=new Uint16Array(width*height);
+  const {width,height}=meta;
+  const edge=options?.maxEdge??1600;
+  check(Number.isInteger(edge)&&edge>=1&&edge<=8192);
+  const [left,top,w,h]=meta.activeArea;
+  const step=2*Math.ceil(Math.max(w,h)/(2*edge));
+  const cols=Math.ceil((w-1)/step), rows=Math.ceil((h-1)/step);
+  const reduced=operation==='cr2Quick';
+  if(destination!==undefined) {
+    check(destination instanceof Uint16Array && destination.length===width*height &&
+      destination.buffer!==file && operation==='cr2Raw');
+  }
+  const data=destination??new Uint16Array(reduced?4*cols*rows:width*height);
+  function collect(row,y,start,n) {
+    const v=y-top;
+    if(v<0 || v%step>1 || v>=rows*step) return;
+    const dest=4*cols*Math.floor(v/step)+2*(v%step);
+    // Each half of a Bayer cell may fall in a different slice.
+    for(let i=Math.max(0,Math.floor((start-left)/step));i<cols;i++) {
+      const x=left+i*step;
+      if(x>=start+n) break;
+      if(x>=start) data[dest+4*i]=row[x];
+      if(x+1>=start && x+1<start+n) data[dest+4*i+1]=row[x+1];
+    }
+  }
+  const window=file instanceof Blob ? {length,read:(p,n)=>read(offset+p,n)} : null;
+  const input=await read(offset,window?Math.min(length,524288):length);
   // JPEG predictors follow scan order. Place each reconstructed sample directly
   // into its final slice without a second full-frame buffer.
-  let slice=0,col=0,row=0;
-  lossless(await read(offset,length),width,height,(_x,_y,value)=>{
-    data[row*width+slice*span+col]=value;
-    if(++col===(slice<count?span:last)) {
-      col=0;
-      if(++row===height) { row=0; slice++; }
-    }
-  });
+  await lossless(input,width,height,null,{count,span,last,data,window,quick:reduced?collect:null});
+  if(reduced) {
+    const {developCells}=await import('./develop.js');
+    return developCells({...meta,data},cols,rows,cr2Options(options));
+  }
   const raw={...meta,data};
   return operation==='cr2Raw'?raw:developMosaic(raw,operation,cr2Options(options));
 }
@@ -95,4 +117,10 @@ export async function processCR2(operation,file,options) {
 export function cr2Options(options={}) {
   const exposure=options.look==='linear' || options.cameraTone===false ? 0 : 0.45;
   return {look:'natural',exposure,...options};
+}
+
+// Run inside a caller-owned worker to keep a reusable destination local.
+export function decodeCR2RawInto(file,destination) {
+  if(!(destination instanceof Uint16Array)) throw TypeError('Expected Uint16Array');
+  return processCR2('cr2Raw',file,undefined,destination);
 }

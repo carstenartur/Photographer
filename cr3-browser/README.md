@@ -391,3 +391,14 @@ To stage the extra CC0 gallery images, run `node photos/prepare-cr2.mjs`
 from cr3-browser with curl and ImageMagick installed. Serve the resulting
 photos directory with HTTP range support alongside the original CR3/DNG
 assets. The npm tarball contains no camera originals.
+
+For a series with matching sensor dimensions, use
+`await decodeCR2RawInto(file, previous.data)` after consuming the previous
+frame. This overwrites the unsigned 16-bit array and runs on the calling
+thread. In browsers, call it in your own worker. For single frames use
+`decodeCR2Raw(file)` with a Blob or File. Predictor 1 uses bounded input
+windows and the quick preview keeps only sampled cells and one sensor row.
+
+The gallery serves each CR2 in six static parts prepared by the staging
+script. The first contains the embedded JPEG. Subsequent requests complete
+the original for local RAW decoding. The download link points to raw.pixls.us.

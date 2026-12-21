@@ -14,6 +14,9 @@ for (const line of readFileSync(new URL('SOURCES.txt',import.meta.url),'utf8').s
   if (createHash('sha256').update(file).digest('hex')!==hash) throw Error('Wrong file: '+id);
   const jpeg=await extractCR2Preview(new Blob([file]));
   if (!existsSync(path)) writeFileSync(path,file,{flag:'wx'});
+  for(let offset=0,i=0;offset<file.length;offset+=4500000,i++) {
+    writeFileSync(path+'.'+i,file.subarray(offset,offset+4500000));
+  }
   execFileSync('convert',['jpeg:-','-thumbnail','360x240','-strip',output+'/'+id+'.jpg'],
     {input:Buffer.from(await jpeg.arrayBuffer())});
 }

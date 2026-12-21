@@ -101,9 +101,10 @@ export class CR3Image extends HTMLElement {
       try {
         await image.decode();
         run.abort.signal.throwIfAborted();
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext('2d', {willReadFrequently:true}).drawImage(image, 0, 0);
+        const scale = run.cr2 ? Math.min(1,1620/Math.max(image.naturalWidth,image.naturalHeight)) : 1;
+        canvas.width = Math.round(image.naturalWidth*scale);
+        canvas.height = Math.round(image.naturalHeight*scale);
+        canvas.getContext('2d', {willReadFrequently:true}).drawImage(image, 0, 0, canvas.width, canvas.height);
       } finally { URL.revokeObjectURL(image.src); }
     } else if (source) {
       canvas.width = source.width;
@@ -132,7 +133,7 @@ export class CR3Image extends HTMLElement {
     this.#out.textContent = 'Vorschau wird geladen …';
     run.dng = /[.]dng$/i.test(new URL(src,document.baseURI).pathname);
     run.cr2 = /[.]cr2$/i.test(new URL(src,document.baseURI).pathname);
-    const open = run.cr2 ? (await import('./cr2.js')).openCR2 : run.dng ? (await import('./dng.js')).openDNG : openCR3;
+    const open = this.galleryReader ?? (run.cr2 ? (await import('./cr2.js')).openCR2 : run.dng ? (await import('./dng.js')).openDNG : openCR3);
     run.abort.signal.throwIfAborted();
     const reader = run.reader = open(src, {signal:run.abort.signal, allowFull:this.hasAttribute('allow-full')});
     this.#root.querySelector('a').href = src;

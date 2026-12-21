@@ -58,3 +58,13 @@ shared rectangle. No fitted transform applies to local files or RGB16 arrays.
 Median inlier displacement in the preview fit fell from 26.00 to 0.18 px
 for 4696 and from 18.89 to 0.21 px for 5634. These are fitted landmark
 errors. Refit if changing the samples, sampling grid or lens geometry.
+
+## Reusing memory
+
+For repeated scans call `decoder.readMosaic(shortArray)` with exactly
+`sensorWidth() * sensorHeight()` entries. Consume or copy the previous
+frame before reuse. The input must stay open. The common predictor-1 path
+reads the compressed data in 64 KiB blocks, retains only the first and
+previous sample per component and writes directly into the requested
+sensor slice. General predictors use the buffered fallback. An I/O error
+can leave a partially written destination. See the [native comparison](../../cr3-browser/bench/cr2/README.md).
