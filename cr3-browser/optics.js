@@ -9,7 +9,7 @@ function lookup(table, index) {
   const i = index | 0;
   return table[i] + (index - i) * (table[i+1] - table[i]);
 }
-export function geometry(w, h, profile, strength) {
+export function geometry(w, h, profile, strength, forward = false) {
   const [a,b,c,red,blue,k1,k2,k3,crop] = profile;
   const cx = (w-1)/2, cy = (h-1)/2;
   const radius = Math.hypot(cx, cy);
@@ -35,9 +35,12 @@ export function geometry(w, h, profile, strength) {
   // Process four mirrored points per radius. Index the source through a
   // ring of row pairs ordered from the two edges towards the center.
   const halfH = (h+1) >>> 1, halfW = (w+1) >>> 1;
-  const rows = Math.min(halfH, past+future+1);
+  const reach = Math.max(past, future);
+  const rows = forward ? Math.min(h,2*reach+1) : Math.min(halfH, past+future+1);
   const offsets = new Int32Array(h);
-  for (let y = 0; y < halfH; y++) {
+  if (forward) {
+    for (let y=0;y<h;y++) offsets[y]=(y%rows)*w;
+  } else for (let y = 0; y < halfH; y++) {
     offsets[y] = (y%rows)*2*w;
     if (y !== h-1-y) offsets[h-1-y] = offsets[y]+w;
   }
@@ -46,10 +49,10 @@ export function geometry(w, h, profile, strength) {
     const yy = y2[next];
     for (let x = 0; x < halfW; ++x) {
       const g = lookup(gain, x2[x]+yy), right = w-1-x;
-      cache[a+x] = data[start+3*x]*g;
-      cache[a+right] = data[start+3*right]*g;
-      cache[b+x] = data[bottom+3*x]*g;
-      cache[b+right] = data[bottom+3*right]*g;
+      if (start >= 0) cache[a+x] = data[start+3*x]*g;
+      if (start >= 0) cache[a+right] = data[start+3*right]*g;
+      if (bottom >= 0) cache[b+x] = data[bottom+3*x]*g;
+      if (bottom >= 0) cache[b+right] = data[bottom+3*right]*g;
     }
   }
   function write(cache, y, band, data, start, bottom) {
@@ -65,13 +68,13 @@ export function geometry(w, h, profile, strength) {
       const row = offsets[t], row1 = offsets[t+1];
       const low = offsets[b], low1 = offsets[b+1];
       const right = w-1-x;
-      data[start+3*x] = sample(cache,row+l,row1+l,sx-l,sy-t);
-      data[start+3*right] = sample(cache,row+r,row1+r,rx-r,sy-t);
-      data[bottom+3*x] = sample(cache,low+l,low1+l,sx-l,by-b);
-      data[bottom+3*right] = sample(cache,low+r,low1+r,rx-r,by-b);
+      if (start >= 0) data[start+3*x] = sample(cache,row+l,row1+l,sx-l,sy-t);
+      if (start >= 0) data[start+3*right] = sample(cache,row+r,row1+r,rx-r,sy-t);
+      if (bottom >= 0) data[bottom+3*x] = sample(cache,low+l,low1+l,sx-l,by-b);
+      if (bottom >= 0) data[bottom+3*right] = sample(cache,low+r,low1+r,rx-r,by-b);
     }
   }
-  return { offsets, x2, y2, gain, scale, fill, write, future, halfH, capacity: 2*w*rows };
+  return { offsets, x2, y2, gain, scale, fill, write, future, halfH, reach, capacity: (forward?1:2)*w*rows };
 }
 
 export function correct(data, w, h, profile, strength) {

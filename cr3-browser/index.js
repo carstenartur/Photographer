@@ -67,6 +67,8 @@ export const decodeDNG = (file, options) => run('dngRGB',file,options);
 export const decodeDNGPreview = (file, options) => run('dngQuick',file,options);
 export const decodeDNGStrips = (file, onStrip, options) =>
   strips('dngStrips',file,onStrip,{look:'natural',...options});
+// Forward-only CRX cursor. The consumer may yield before the next band is decoded.
+export const decodeCR3Rows = (file,onStrip,options) => strips('rows',file,onStrip,options);
 export const decodeStrips = (file, onStrip, options) => strips('strips',file,onStrip,options);
 
 async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) {

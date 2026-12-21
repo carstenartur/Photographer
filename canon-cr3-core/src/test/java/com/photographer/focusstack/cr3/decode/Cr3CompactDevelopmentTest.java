@@ -24,6 +24,38 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class Cr3CompactDevelopmentTest {
     @ParameterizedTest
+    @CsvSource({"1, 1", "3, 1", "5, 1", "64, 1", "3, 6"})
+    void orderedStripsRetainMaskedRowsAndCfaAtOddBoundaries(int rows, int orientation) throws Exception {
+        try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(sensorFile(5)));
+             var decoder = new Cr3Decoder()) {
+            decoder.setInput(input);
+            var metadata = decoder.getMetadata();
+            metadata.setCameraModel("Unknown");
+            metadata.setActiveAreaLeft(5);
+            metadata.setActiveAreaTop(3);
+            metadata.setActiveAreaRight(13);
+            metadata.setActiveAreaBottom(9);
+            metadata.setOrientation(orientation);
+            var options = Cr3DecodeOptions.rawProcessed(Cr3DecodeOptions.BitDepth.SIXTEEN)
+                    .memoryMode(Cr3DecodeOptions.MemoryMode.FAST);
+            var expected = decoder.decodeRawProcessedRegion(options, null);
+            int[] next = {0};
+            decoder.decodeRgb16Strips(options, rows, (y, strip) -> {
+                assertEquals(next[0], y);
+                int w = expected.getWidth(), h = strip.getHeight();
+                assertArrayEquals(expected.getRaster().getPixels(0,y,w,h,(int[]) null),
+                        strip.getRaster().getPixels(0,0,w,h,(int[]) null));
+                next[0] += h;
+            });
+            assertEquals(expected.getHeight(), next[0]);
+            org.junit.jupiter.api.Assertions.assertThrows(java.io.IOException.class,
+                    () -> decoder.decodeRgb16Strips(options, 1, (y, strip) -> {
+                        throw new java.io.IOException("stop");
+                    }));
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource({"5, FAST", "5, LOW_MEMORY", "7, FAST", "7, LOW_MEMORY"})
     void rgb16MatchesPublicIntPreparationWithMaskedRowsOutsideTheCrop(
             int blackColumns, Cr3DecodeOptions.MemoryMode memoryMode) throws Exception {

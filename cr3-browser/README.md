@@ -39,13 +39,14 @@ async function show(file, canvas) {
 | `readMetadata(buffer)` | Camera model, ISO, orientation, dimensions, Bayer phase, sensor depth, frame count and calibration |
 | `decodeRaw(buffer, options?)` | First full sensor frame as an unsigned 16-bit array in row order, including masked borders |
 | `decodeCR3(file, options?)` | Full active area RGB16, interleaved R, G, B, plus original metadata |
+| `decodeCR3Rows(file, onStrip, options?)` | Forward RGB16 strips with optical correction and backpressure |
 | `decodePreview(file, options?)` | Reduced RGB16 from one complete Bayer cell per sampling step, longest edge at most maxEdge (default 1600) |
 | `developRaw(raw, options?)` | Synchronous RGB16 development for repeated adjustments |
 | `renderPreview(rgb, maxEdge?)` | Subsampled sRGB ImageData, default longest edge at most 1600 pixels |
 | `extractPreview(buffer)` | Embedded JPEG bytes, independent of RAW development |
 
 File operations accept File, Blob or ArrayBuffer. Prefer a File to read bytes inside the worker. They return promises and preserve the input ArrayBuffer.
-By default browser module workers are released on completion. Strip decoding uses two sequential workers.
+By default browser module workers are released on completion. The forward strip path uses a single worker.
 Node 24 defaults to the calling thread. ImageData needs a browser.
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
 and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
@@ -92,7 +93,7 @@ await decodeSequence(files, async (frame, strip) => {
 
 The callback borrows the RGB16 data until it settles. A rejected callback
 or an AbortSignal stops delivery. Allow for two Bayer mosaics and worker
-scratch. Use decodeStrips for the lowest memory footprint. Browsers run the
+scratch. Use decodeCR3Rows to avoid retaining a full mosaic. Browsers run the
 two stages in separate workers. Node uses two decode workers when shared
 memory and SIMD are available and develops strips on the calling thread.
 
@@ -108,30 +109,38 @@ Peak RSS is the high-water mark of the process including warmup.
 
 ## Full resolution with bounded RGB storage
 
-Starting with alpha.5 the viewer renders full-resolution images in strips.
-For a custom canvas use the same path directly.
+The CR3 viewer uses `decodeCR3Rows` for full resolution. The single-worker
+`decodeCR3` path uses the same forward decoder and retains its RGB16 result.
+Both consume interleaved rows from native lossless or C-RAW tile planes
+through TeaVM. They retain the compressed input, a sensor band, three
+interpolation rows and a lens-dependent RGB window. They avoid allocating
+a complete Bayer array. The multi-worker path keeps its parallel partitioning.
+
+For a custom canvas use the forward path directly.
 
 ```js
-import { decodeStrips, canvasWriter } from '@carstenhammer/cr3-decoder';
+import { decodeCR3Rows, canvasWriter } from '@carstenhammer/cr3-decoder';
 
 const controller = new AbortController();
-const info = await decodeStrips(file, canvasWriter(canvas), {
+const info = await decodeCR3Rows(file, canvasWriter(canvas), {
+  rows: 32,
   signal: controller.signal
 });
 console.log(info.width, info.height, info.corrected);
 ```
 
 For RGB16 processing supply your own callback instead of canvasWriter. It receives
-`{ data, width, height, imageHeight, y }` with up to 64 rows of interleaved
-unsigned RGB16. Place each strip at row `y`. Strips alternate between the top
-and bottom of the image. Within each strip rows run downwards. The decoder
+`{ data, width, height, imageHeight, y }` with interleaved unsigned RGB16.
+Set `rows` to an integer from 1 to 256. Strips start at row `y` and arrive
+in ascending order. The last strip may be shorter. The decoder
 awaits each callback before reusing its buffer. Do not detach it. Use
 `data.slice()` if you must retain a strip after the callback completes.
 The returned promise resolves to the same metadata and development flags as
 decodeCR3, without a data array. Callback failures and cancellation reject it.
 
-The browser transfers the Bayer mosaic from the Wasm worker to a fresh
-development worker. Demosaicing and optical correction retain the source rows
+Discard partial results on failure. The original `decodeStrips` API retains
+its alternating top and bottom order and its limit of 64 rows. For that API
+the browser transfers the Bayer mosaic to a second development worker. Demosaicing and optical correction retain the source rows
 needed for lens displacement and interpolation. The canvas writer reuses one
 RGBA strip. The compressed input, full Bayer mosaic and final canvas still
 require memory. Full-size canvas limits vary across browsers. Use decodePreview

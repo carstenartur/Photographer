@@ -94,10 +94,15 @@ final class CrxNativeLosslessImage {
                     throw invalidPayload(e);
                 }
             };
+        }, (tile, plane, columns) -> {
+            var band = plane.subbands().getFirst();
+            int ahead = Math.max(256, 16384 / header.tiles().size());
+            var window = track.window((int) band.dataOffset(), (int) band.dataSize(), ahead);
+            return CrxNativeLosslessPlane.stream(new BitReader(window), columns);
         });
     }
 
-    private static Cr3Exception invalidPayload(IOException cause) {
+    static Cr3Exception invalidPayload(IOException cause) {
         return new Cr3Exception("Invalid lossless CRX payload: " + cause.getMessage(), cause);
     }
 }

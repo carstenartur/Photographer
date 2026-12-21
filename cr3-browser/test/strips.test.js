@@ -97,3 +97,45 @@ test('sequence delivers full frames in order and bounds speculative reads', asyn
   await assert.rejects(decodeSequence(inputs(), () => { throw Error('stop'); }), /stop/);
   assert.equal(reads,2);
 });
+
+test('forward CRX rows preserve calibration, odd edges and optical displacement', async () => {
+  const {developForward}=await import('../develop.js');
+  const {developRaw}=await import('../index.js');
+  for(const height of [2,3,33,127,129,256]) {
+    const meta={width:23,height:height+2,activeArea:[1,1,21,height],
+      gains:[1,1,1], matrix:[1,0,0,0,1,0,0,0,1], white:16383, black:100, pattern:'GBRG',
+      toneSupported:true, profile:[0,0,0,1.001,0.999,-0.2,0,0,0.91]};
+    const data=Uint16Array.from({length:meta.width*meta.height},(_,i)=>i*301%16384);
+    for(const options of [{},{crop:false},{optics:false,look:'linear'}]) {
+      const expected=developRaw({...meta,data},options);
+      let offset=0;
+      const actual=await developForward(meta,n=>{
+        const start=offset;
+        offset+=n*meta.width;
+        return data.subarray(start,offset);
+      },options,undefined,7);
+      assert.equal(offset,data.length);
+      assert.deepEqual(actual,expected);
+    }
+  }
+});
+
+test('CRX cursor delivers borrowed rows in order and survives reentrant decoding',async()=>{
+  const {decodeCR3Rows,readMetadata}=await import('../index.js');
+  const file=new Blob([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
+  const hash=createHash('sha256');
+  let next=0;
+  const info=await decodeCR3Rows(file,async({y,height,width,data})=>{
+    if(!next) await readMetadata(file);
+    assert.equal(next,y);
+    assert.ok(height<=37);
+    assert.equal(data.length,height*width*3);
+    hash.update(data);
+    next+=height;
+  },{rows:37});
+  assert.equal(info.height,next);
+  assert.equal(hash.digest('hex'),'457d0e7461c62bb612bc98e314ea0911406692594661ed0eb53e184dbc2b97e0');
+  await assert.rejects(decodeCR3Rows(file,()=>{},{rows:0}),RangeError);
+  await assert.rejects(decodeCR3Rows(file,()=>{throw Error('cancel');}),/cancel/);
+  await assert.rejects(decodeCR3Rows(file,()=>{},{signal:AbortSignal.abort()}),{name:'AbortError'});
+});

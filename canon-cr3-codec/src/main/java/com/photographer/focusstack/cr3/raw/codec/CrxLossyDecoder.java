@@ -111,13 +111,12 @@ public final class CrxLossyDecoder {
         if (tileEnd != data.length) {
             throw new Cr3Exception("C-RAW tiles disagree with the track extent");
         }
-        return new CrxTileDecoder(header, width, height, tileWidth, (tile, plane, columns, rows, consumer) ->
-                decodePlane(data, tile, plane, columns, height / 2, rows, tile + 1 < tileCount, consumer));
+        return new CrxTileDecoder(header, width, height, tileWidth, (tile, plane, columns) ->
+                decodePlane(data, tile, plane, columns, height / 2, tile + 1 < tileCount));
     }
 
-    private static void decodePlane(CrxTrackInput data, int tile, CrxHeader.Plane plane, int cols, int rows,
-                                    int rowsToRead, boolean right,
-                                    CrxSensorDecoder.RowConsumer consumer) throws IOException, Cr3Exception {
+    private static CrxTileDecoder.PlaneStream decodePlane(CrxTrackInput data, int tile, CrxHeader.Plane plane, int cols, int rows,
+                                    boolean right) throws IOException, Cr3Exception {
         boolean left = tile > 0;
         var shapes = CrxWaveletTile.shapes(cols, rows, left, right);
         var bands = new CrxWaveletTile.Band[shapes.length];
@@ -137,29 +136,32 @@ public final class CrxLossyDecoder {
                 bands[b] = CrxWaveletDetail.band(bits, bw, bh, factor);
             }
         }
-        int x = tile * (2 * cols) + (plane.index() & 1);
-        int y = plane.index() / 2;
-        writePlane(bands, cols, rows, rowsToRead, x, y, left, right, boundedCoefficients, false, consumer);
+        return stream(bands, cols, rows, left, right, boundedCoefficients, false);
     }
 
-    static void writePlane(CrxWaveletTile.Band[] bands, int cols, int rows, int rowsToRead, int x, int y,
-                           boolean left, boolean right, boolean boundedCoefficients, boolean adaptive,
-                           CrxSensorDecoder.RowConsumer consumer) throws IOException, Cr3Exception {
+    static CrxTileDecoder.PlaneStream stream(CrxWaveletTile.Band[] bands, int cols, int rows,
+            boolean left, boolean right, boolean boundedCoefficients, boolean adaptive) throws Cr3Exception {
         try {
             var planeRows = boundedCoefficients
                     ? CrxWaveletTile.synthesizeNative(bands, cols, rows, left, right)
                     : adaptive ? CrxWaveletTile.synthesizeAdaptiveChecked(bands, cols, rows)
                     : CrxWaveletTile.synthesize(bands, cols, rows, left, right);
             int[] row = new int[cols];
-            for (int rowIndex = 0; rowIndex < rowsToRead; rowIndex++) {
-                planeRows.rows().read(row);
-                for (int i = 0; i < row.length; i++) {
-                    row[i] = Math.clamp(row[i], 0, 16383);
+            return () -> {
+                try {
+                    planeRows.rows().read(row);
+                    for (int i = 0; i < row.length; i++) row[i] = Math.clamp(row[i], 0, 16383);
+                    return row;
+                } catch (ArithmeticException e) {
+                    throw overflow(e);
                 }
-                consumer.write(x, y + 2 * rowIndex, row);
-            }
+            };
         } catch (ArithmeticException e) {
-            throw new Cr3Exception("C-RAW coefficient overflow during wavelet reconstruction", e);
+            throw overflow(e);
         }
+    }
+
+    private static Cr3Exception overflow(ArithmeticException e) {
+        return new Cr3Exception("C-RAW coefficient overflow during wavelet reconstruction", e);
     }
 }

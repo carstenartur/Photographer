@@ -1,5 +1,6 @@
 package com.photographer.focusstack.cr3.raw.codec;
 
+import com.photographer.focusstack.cr3.Cr3Exception;
 import java.io.IOException;
 
 /**
@@ -56,6 +57,29 @@ final class CrxNativeLosslessPlane {
             plane.readRow(previous, current, width);
             consumer.write(x, y + 2 * row, current);
         }
+    }
+
+    /** Independent state for a plane that pauses between complete sensor rows. */
+    static CrxTileDecoder.PlaneStream stream(BitReader bits, int width) {
+        var plane = new CrxNativeLosslessPlane(bits, true);
+        return new CrxTileDecoder.PlaneStream() {
+            private int[] previous;
+            private int[] next = new int[width];
+
+            @Override
+            public int[] next() throws Cr3Exception {
+                try {
+                    if (previous == null) plane.readFirstRow(next, width);
+                    else plane.readRow(previous, next, width);
+                    int[] row = next;
+                    next = previous == null ? new int[width] : previous;
+                    previous = row;
+                    return row;
+                } catch (IOException e) {
+                    throw CrxNativeLosslessImage.invalidPayload(e);
+                }
+            }
+        };
     }
 
     /** Sequential, signed rows of the coarsest C-RAW approximation band. */
