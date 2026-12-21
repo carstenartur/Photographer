@@ -134,19 +134,24 @@ def launch(command, url):
     if command[0] != 'xcrun':
         run(args, check=True)
         return
-    for attempt in range(3):
+    # A cold iOS runtime can register URL handlers minutes after SpringBoard starts.
+    warming = url.endswith('/ready')
+    attempts = 8 if warming else 3
+    for attempt in range(attempts):
         try:
             result = run(args, timeout=90, capture_output=True, text=True)
             if result.returncode == 0:
                 return
-            if 'code=60' not in result.stderr or attempt == 2:
+            if 'code=60' not in result.stderr or attempt == attempts - 1:
                 print(result.stderr, flush=True)
                 result.check_returncode()
         except TimeoutExpired:
-            if attempt == 2:
+            if attempt == attempts - 1:
                 raise
+        if warming and ready.wait(5):
+            return
         print('Simulator openurl timed out, retrying', flush=True)
-        time.sleep(5 * (attempt + 1))
+        time.sleep(min(20, 5 * (attempt + 1)))
 
 
 def check(label, *command, query=''):
@@ -179,9 +184,13 @@ if __name__ == '__main__':
         for device in devices():
             udid = device['udid']
             excluded.update(renderers())
-            run(['xcrun', 'simctl', 'boot', udid], check=True)
             try:
-                run(['xcrun', 'simctl', 'bootstatus', udid], check=True, timeout=180)
+                run(['xcrun', 'simctl', 'bootstatus', udid, '-b'], check=True, timeout=480)
+                # Give MobileSafari a chance to initialize before exercising its URL handler.
+                try:
+                    run(['xcrun', 'simctl', 'launch', udid, 'com.apple.mobilesafari'], timeout=90)
+                except TimeoutExpired:
+                    print('MobileSafari launch still pending, checking HTTP readiness', flush=True)
                 ready.clear()
                 launch(('xcrun', 'simctl', 'openurl', udid), f'http://127.0.0.1:{server.server_port}/ready')
                 if not ready.wait(60):

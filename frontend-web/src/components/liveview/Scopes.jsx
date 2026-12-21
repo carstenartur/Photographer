@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { rawZebra } from './rawProfile';
 import { analyse } from './scopes';
 
-export default function Scopes({ image, stats, mode, limit }) {
+export default function Scopes({ image, stats, mode, limit, profile, warning }) {
   const overlay = useRef(null), graph = useRef(null);
   const [summary,setSummary] = useState('');
   useEffect(() => {
@@ -14,6 +15,12 @@ export default function Scopes({ image, stats, mode, limit }) {
       const ctx = canvas.getContext('2d',{willReadFrequently:true});
       ctx.drawImage(source,0,0,w,h);
       const frame = ctx.getImageData(0,0,w,h);
+      if (mode === 'RAW zebra') {
+        const fraction = rawZebra(frame,profile.curves,warning/100);
+        ctx.putImageData(frame,0,0);
+        setSummary('Estimated RAW ≥ '+warning+'% · '+(100*fraction).toFixed(1)+'% of preview');
+        return;
+      }
       const {bins,luma,highlights,shadows} = analyse(frame.data,w,mode,limit);
       ctx.putImageData(frame,0,0);
       if (graph.current) {
@@ -38,7 +45,7 @@ export default function Scopes({ image, stats, mode, limit }) {
       if (graph.current) graph.current.width = 256;
       setSummary('Preview analysis unavailable');
     }
-  },[image,stats,mode,limit]);
+  },[image,stats,mode,limit,profile,warning]);
   return <>
     <canvas className="preview-image" ref={overlay}/>
     {['RGB histogram','Waveform'].includes(mode) && <canvas ref={graph} width="256" height="128"

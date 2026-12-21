@@ -1,0 +1,81 @@
+# RAW measurements, preview calibration and capture planning
+
+Build with JDK 25 from the repository root.
+
+```bash
+mvn -B -pl canon-cr3-cli -am package
+cli=canon-cr3-cli/target/cr3-cli.jar
+```
+
+All commands below operate on local files and create a new output file. Use UTF-8 TSV files without headers. Separate columns with a literal tab. Paths are relative to the table. Blank lines and lines beginning with `#` are ignored. Keep the same physical camera, lens, focal length, framing, aperture, ISO and RAW format throughout a calibration. Repeat for each ISO. Disable automatic lighting changes and use constant, flicker-free illumination. Model and EXIF comparisons cannot detect two bodies of the same model.
+
+## A. Inspect paired noise
+
+```bash
+java -jar "$cli" noise-pair dark-a.cr3 dark-b.cr3 pair.json
+```
+
+Take two independent exposures without moving the setup. The central half of the width and height is evaluated in sensor coordinates. Arrays use R, Gr, Gb, B order. Signal is the mean after local black subtraction. Temporal variance is the sample variance of frame differences divided by two. Drift measures mean A minus B and spatialSigma describes variation in the pair average. Units are native digital codes or squared codes. A textured scene, movement, clipping or compressed RAW can bias results. Use the same exposure time within each pair.
+
+## B. Measure response and saturation
+
+Use one dark pair with a covered lens and at least six pairs of a uniform neutral target in increasing shutter time. Aim for 10–16 levels starting well above noise and ending with two visibly saturated levels for every channel. Each file must be distinct. Example table layout follows.
+
+```text
+dark	dark-a.cr3	dark-b.cr3
+flat	01-a.cr3	01-b.cr3
+flat	02-a.cr3	02-b.cr3
+flat	03-a.cr3	03-b.cr3
+flat	04-a.cr3	04-b.cr3
+flat	05-a.cr3	05-b.cr3
+flat	06-a.cr3	06-b.cr3
+```
+
+```bash
+java -jar "$cli" calibrate-sensor series.tsv sensor.json
+```
+
+After rejecting excessive pair drift or spatial variation, the estimator checks for four levels within 5% of the first usable rate above ten dark-noise standard deviations. The last two levels must agree within 2% despite at least 25% longer exposure and the series must leave the linear range. Their average is the empirical saturation signal. Dynamic range is log2 of that signal divided by dark standard deviation. This is a measurement for the specific acquisition chain. The simple model does not account for temperature drift, changing dark current or spatially dependent clipping.
+
+## C. Validate response models and calibrate Live view
+
+The shot-noise fit holds the measured dark variance fixed and checks a nonnegative variance slope by leaving out one linear level at a time. If prediction fails to beat a constant read-noise baseline the slope is set to zero. RMSE values are in squared digital codes.
+
+For independent experiments use `java -jar "$cli" fit-response samples.tsv iso-noise model.json`. Each row contains split, numeric x and numeric y. Supply at least four train, two validation and two test observations from separate runs. Use consistent units and keep the held-out x values within the training range. Available relations are `iso-noise`, `shutter-signal`, `aperture-sharpness`, `focus-plane`, `focal-falloff` and `preview-raw`. The linear baseline competes with square, square-root, logarithmic and reciprocal transforms where defined. Validation selects the basis. Only the test set determines the reported improvement. These exploratory fits do not change camera settings.
+
+For a RAW zebra profile, enable exposure simulation if available. Fix white balance and picture style. Use a stationary, uniform neutral target. For every shutter setting, let the view settle, click **Save clean frame** in Live view, and immediately take a CR3 at that setting. The download contains the incoming image before guides and overlays. Pair manually and verify the setting did not change. One of the corresponding flat frames from B may be used. No embedded JPEG is substituted for a live frame.
+
+```text
+live-01.jpg	01-a.cr3
+live-02.jpg	02-a.cr3
+```
+
+Provide 7–48 pairs, preferably at least 12 distinct brightness levels. Run the following with the exact camera profile ID shown on the Live view page.
+
+```bash
+java -jar "$cli" calibrate-live pairs.tsv sensor.json my-camera live.json
+```
+
+The central 20% of each dimension supplies the channel means. The green target uses the higher normalized green site. Regelsuche MinimumCover identifies a minimum subset witnessing low, middle and high responses in all three channels. The support array refers to one-based data rows. All usable levels contribute to the curves. A constant-brightness preview, ambiguous clipping, insufficient range or non-monotone response can make calibration impossible. Each curve must beat the direct RGB/255 baseline on held-out interior levels with RMSE at most 0.08 of full scale. Endpoints clamp outside the measured range. A neutral target cannot fully predict hue-dependent processing or local tone mapping.
+
+In **Preview analysis**, load `live.json` in **RAW calibration**, confirm ISO, aperture, picture style and white balance, then select **RAW zebra**. Amber stripes show estimated risk in any channel. The threshold defaults to 90% of measured saturation. The browser checks the profile ID and curve validity. It cannot verify current shooting settings. Reload after a camera change. Verify on a separate exposure series including coloured objects before relying on the estimate.
+
+## D and E. Reduce measured trials
+
+Supply a forward sweep of registered CR3 frames. Each row gives the integer focus index and a filename. For HDR keep focus fixed. For a stack use nondecreasing indices. Keep the scene static. The software neither aligns moving subjects nor detects lens breathing.
+
+```text
+0	near-short.cr3
+0	near-long.cr3
+1	far-short.cr3
+1	far-long.cr3
+```
+
+```bash
+java -jar "$cli" plan-hdr fixed.tsv sensor.json 3 hdr.json
+java -jar "$cli" plan-stack sweep.tsv sensor.json 8 stack.json
+```
+
+The frame budget is 1–48. The planner samples 32 × 32 Bayer cells per tile on a 4 × 3 sensor grid. Shadow coverage requires a tenth-percentile signal-to-noise ratio of at least five and usable shadow values below 95% saturation. Highlight coverage requires a 99th-percentile peak within 95% and sufficient signal. Stack mode also requires a noise-adjusted green gradient of at least 0.002 and 85% of the best observed tile detail. Textureless tiles may remain unresolved.
+
+Regelsuche minimizes the number of trials covering both requirements in every tile. Only MINIMUM returns one-based selected data rows in capture order. UNCOVERED lists gaps. OVER_BUDGET and SEARCH_LIMIT produce no executable selection. The result is a subset of measured frames, with actual shutter times and focus indices. It does not drive the camera or guarantee a time limit. The portrait planner continues to handle facial regions and timing separately.
