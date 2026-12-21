@@ -32,6 +32,11 @@
 
     <dependencies>
         <dependency>
+            <groupId>com.photographer.focusstack</groupId>
+            <artifactId>canon-cr3-cli</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+        <dependency>
             <groupId>io.github.carstenartur</groupId>
             <artifactId>regelsuche-measurement-core</artifactId>
             <version>${regelsuche.measurement.version}</version>

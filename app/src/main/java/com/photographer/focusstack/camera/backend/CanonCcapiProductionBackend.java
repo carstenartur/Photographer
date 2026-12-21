@@ -52,7 +52,7 @@ final class CanonCcapiProductionBackend implements
         CameraStatusProvider,
         CameraCapabilityProvider,
         NativeFocusBracketingExecutionProvider,
-        ExposureCompensationProvider,
+        ExposureCompensationProvider, CalibrationExposure,
         CameraMediaProvider, OriginalMediaProvider {
 
     private static final Set<HttpMethod> SCROLL_METHODS = Set.of(HttpMethod.GET, HttpMethod.DELETE);
@@ -197,6 +197,16 @@ final class CanonCcapiProductionBackend implements
                 ? liveViewClient.supportsControl()
                         && (liveViewClient.supportsFrameRetrieval() || scrollEndpoint().isPresent())
                 : delegate.supports(operation);
+    }
+
+    @Override
+    public CalibrationExposure.Settings settings() {
+        return exposureClient.calibrationSettings();
+    }
+
+    @Override
+    public void shutter(String value) {
+        exposureClient.calibrationShutter(value);
     }
 
     @Override

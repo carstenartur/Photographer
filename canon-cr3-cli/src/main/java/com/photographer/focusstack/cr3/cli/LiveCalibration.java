@@ -36,7 +36,7 @@ record LiveCalibration(String schema, String cameraId, String model, int iso, do
         return fit(pairs, profile, cameraId);
     }
 
-    private static BufferedImage load(Path file) throws Exception {
+    static BufferedImage load(Path file) throws Exception {
         try (ImageInputStream in = ImageIO.createImageInputStream(file.toFile())) {
             if (in == null) throw new IllegalArgumentException("Unreadable preview");
             var reader = ImageIO.getImageReaders(in).next();
@@ -54,6 +54,20 @@ record LiveCalibration(String schema, String cameraId, String model, int iso, do
     }
 
     static Observation observe(BufferedImage preview, SensorSample sample, SensorCalibration profile) {
+        return measure(preview, sample).normalize(profile);
+    }
+
+    record Measurement(double[] rgb, double[] sites) {
+        Observation normalize(SensorCalibration profile) {
+            double[] signal = sites.clone();
+            for (int c = 0; c < 4; c++) {
+                signal[c] = Math.clamp(signal[c] / profile.channels()[c].saturation(), 0., 1.);
+            }
+            return new Observation(rgb, new double[]{signal[0], Math.max(signal[1], signal[2]), signal[3]});
+        }
+    }
+
+    static Measurement measure(BufferedImage preview, SensorSample sample) {
         double[] rgb = new double[3], sites = new double[4];
         int w = preview.getWidth(), h = preview.getHeight(), n = 0;
         for (int y = h*2/5; y < h*3/5; y++) {
@@ -75,8 +89,8 @@ record LiveCalibration(String schema, String cameraId, String model, int iso, do
                 counts[c]++;
             }
         }
-        for (int c = 0; c < 4; c++) sites[c] = Math.clamp(sites[c]/counts[c]/profile.channels()[c].saturation(),0.,1.);
-        return new Observation(rgb, new double[]{sites[0], Math.max(sites[1],sites[2]), sites[3]});
+        for (int c = 0; c < 4; c++) sites[c] /= counts[c];
+        return new Measurement(rgb, sites);
     }
 
     static LiveCalibration fit(List<Observation> pairs, SensorCalibration profile, String cameraId) {
