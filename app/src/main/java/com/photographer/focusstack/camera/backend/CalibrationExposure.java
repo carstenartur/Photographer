@@ -18,7 +18,18 @@ public interface CalibrationExposure {
         }
     }
 
-    record Exposure(int iso, double aperture) {}
+    record Exposure(int iso, double aperture, Integer zoom) {
+        public Exposure(int iso, double aperture) { this(iso,aperture,null); }
+    }
+    record Zoom(int value, int min, int max, int step) {
+        public boolean supports(int position) {
+            return position >= min && position <= max && step > 0 && (position-min) % step == 0;
+        }
+    }
+    default Zoom zoom() { return null; }
+    default void zoom(int value) { throw new UnsupportedOperationException("No optical zoom control"); }
+    default Set<Double> apertures() { return Set.of(settings().aperture()); }
+    default void aperture(double value) { throw new UnsupportedOperationException("No aperture control"); }
     default Exposure current() {
         var settings = settings();
         return new Exposure(settings.iso(), settings.aperture());
@@ -38,7 +49,17 @@ public interface CalibrationExposure {
             var label = CanonPropertyDecoder.decodeShutterSpeed(code);
             if (label.startsWith("1/") || label.endsWith("\"")) codes.put(label, code);
         }
+        var apertures = new LinkedHashMap<Double,Integer>();
+        for (int code = 0x0d; code <= 0x5d; code++) {
+            var label = CanonPropertyDecoder.decodeAperture(code);
+            if (label.startsWith("f/")) apertures.put(Double.parseDouble(label.substring(2)), code);
+        }
         return new CalibrationExposure() {
+            public Set<Double> apertures() { return apertures.keySet(); }
+            public void aperture(double value) {
+                if (!apertures.containsKey(value)) throw new IllegalArgumentException("Unrecognized aperture");
+                camera.setAperture(apertures.get(value));
+            }
             private java.util.Map<Integer,Integer> isoMap() {
                 var values = new LinkedHashMap<Integer,Integer>();
                 for (int code : ptp.isoCodes()) {

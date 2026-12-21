@@ -200,6 +200,18 @@ final class CanonCcapiProductionBackend implements
     }
 
     @Override
+    public CalibrationExposure.Zoom zoom() { return exposureClient.zoom(); }
+
+    @Override
+    public void zoom(int position) { exposureClient.zoom(position); }
+
+    @Override
+    public Set<Double> apertures() { return exposureClient.apertureChoices().keySet(); }
+
+    @Override
+    public void aperture(double value) { exposureClient.aperture(value); }
+
+    @Override
     public CalibrationExposure.Exposure current() { return exposureClient.currentExposure(); }
 
     @Override

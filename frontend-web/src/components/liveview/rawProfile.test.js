@@ -18,3 +18,10 @@ it('refuses another profile, an invalid error and an inverted curve', () => {
   expect(() => parseProfile(JSON.stringify({...profile,errors:[0,.081,0]}),'cam')).toThrow();
   expect(() => parseProfile(JSON.stringify({...profile,curves:[curve,curve,curve.toReversed()]}),'cam')).toThrow();
 });
+
+it('estimates conservative ETTR steps and does not infer a clipped peak', async () => {
+  const {ettr} = await import('./rawProfile');
+  expect(ettr([128,128,128,255],profile,.90)).toContain('+1.67 EV');
+  expect(ettr([255,0,0,255],profile,.90)).toContain('recheck');
+  expect(ettr([0,0,0,255],profile,.90)).toContain('too low');
+});

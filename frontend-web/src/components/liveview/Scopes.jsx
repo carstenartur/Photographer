@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { rawZebra } from './rawProfile';
+import { ettr, rawZebra } from './rawProfile';
 import { analyse } from './scopes';
 
 export default function Scopes({ image, stats, mode, limit, profile, warning }) {
@@ -16,9 +16,10 @@ export default function Scopes({ image, stats, mode, limit, profile, warning }) 
       ctx.drawImage(source,0,0,w,h);
       const frame = ctx.getImageData(0,0,w,h);
       if (mode === 'RAW zebra') {
+        const advice = ettr(frame.data,profile,warning/100);
         const fraction = rawZebra(frame,profile.curves,warning/100);
         ctx.putImageData(frame,0,0);
-        setSummary('Estimated RAW ≥ '+warning+'% · '+(100*fraction).toFixed(1)+'% of preview');
+        setSummary('Estimated RAW ≥ '+warning+'% · '+(100*fraction).toFixed(1)+'% of preview · '+advice);
         return;
       }
       const {bins,luma,highlights,shadows} = analyse(frame.data,w,mode,limit);

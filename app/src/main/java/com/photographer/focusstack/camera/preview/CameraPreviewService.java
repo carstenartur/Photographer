@@ -162,7 +162,7 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
             long now = nanoTime.getAsLong();
             if (current == null || feed.latest.frame() == null || now - feed.lastFrameAt >= STALE
                     || now - feed.measuredAt >= STALE) return null;
-            return Key.of(id, feed.cameraInfo, current.iso(), current.aperture());
+            return Key.of(id, feed.cameraInfo, current.iso(), current.aperture(), current.zoom());
         }
     }
 

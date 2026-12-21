@@ -8,7 +8,10 @@ import java.nio.file.Path;
 import java.util.Arrays;
 
 /** Black-subtracted signal in native digital units, with sensor coordinates retained. */
-record SensorSample(String model, int iso, double aperture, double seconds, Cr3PreparedRaw raw) {
+record SensorSample(String model, int iso, double aperture, double seconds, Cr3PreparedRaw raw, double focalMm) {
+    SensorSample(String model, int iso, double aperture, double seconds, Cr3PreparedRaw raw) {
+        this(model, iso, aperture, seconds, raw, 0);
+    }
     static final String[] SITES = {"R", "Gr", "Gb", "B"};
 
     static SensorSample read(Path path) throws Exception {
@@ -20,7 +23,7 @@ record SensorSample(String model, int iso, double aperture, double seconds, Cr3P
                 throw new IOException("Missing model, ISO, aperture or shutter time in " + path.getFileName());
             }
             return new SensorSample(meta.cameraModel(), meta.isoSpeed(), meta.fNumber(),
-                    meta.exposureTime(), decoder.prepareRawDevelopment(0));
+                    meta.exposureTime(), decoder.prepareRawDevelopment(0), meta.focalLengthMm());
         }
     }
 

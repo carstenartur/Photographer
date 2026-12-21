@@ -95,11 +95,11 @@ The preview represents the scene just before capture. There is no synchronized R
 
 ### All manual ISO values
 
-Select **All advertised manual ISO values** before planning. The default remains a single sensitivity. Check the ISO list and maximum number of exposures before confirming. With 16 ISO values and 12 flat pairs per ISO, for example, the run takes 416 photographs. Allow for card space, shutter count, battery life and camera temperature. Repeat the sweep separately for each desired aperture.
+Select **All advertised manual ISO values** before planning. The default remains a single sensitivity. Check the ISO list and maximum number of exposures before confirming. With 16 ISO values, one dark pair, 12 flat pairs and three independent control pairs per ISO, the run takes 512 photographs. Allow for card space, shutter count, battery life and camera temperature. Repeat the sweep separately for each desired aperture.
 
 CCAPI uses the writable ISO endpoint and its numeric choices. USB uses recognized numeric codes in complete ISO enumeration events received during connection or polling. Auto, symbolic expansion modes and unknown codes are excluded. If Photographer cannot verify a usable list including the starting sensitivity, the all-ISO plan is unavailable. Try CCAPI or single ISO. Verify USB enumeration on the specific body before running unattended.
 
-Cover once for all dark pairs. Uncover once for all flat pairs. The shutter window shifts toward longer exposures at lower sensitivities where supported, up to 8 seconds. Keep the target and lighting stable. Each pair attempts to restore the initial ISO and shutter. Inspect both after a transport error. Flat measurements that fail the quality checks are reported separately and the next ISO can proceed. A failed dark measurement or transport error ends the run. Completed profiles survive cancellation. A rejected measurement leaves the last successful profile in place.
+Cover once for all dark pairs. Uncover once for all flat pairs. The shutter window shifts toward longer exposures at lower sensitivities where supported, up to 8 seconds. Keep the target and lighting stable. Each pair attempts to restore the initial ISO, shutter, aperture and requested zoom changes. Inspect both after a transport error. Flat measurements that fail the quality checks are reported separately and the next ISO can proceed. A failed dark measurement or transport error ends the run. Completed profiles survive cancellation. A rejected measurement leaves the last successful profile in place.
 
 ### Profile storage and automatic matching
 
@@ -107,4 +107,45 @@ The default directory is `./data/calibration`. Override it with `camera.calibrat
 
 Live view checks the current camera profile ID, device identifier, model, numeric ISO and aperture. The existing camera reader samples settings on demand. Allow a few seconds after changing settings. No nearest-ISO substitution or interpolation is performed. When readings expire, auto ISO is unresolved or a match is missing, automatic RAW zebra becomes inactive. Selecting a local live JSON file switches to manual mode. Re-enable **Match camera, ISO and aperture automatically** to resume server selection.
 
-Assign separate camera profiles to different bodies, especially if a serial number is unavailable. USB and CCAPI can report different device identifiers. Calibrate each connection separately. Picture style, white balance, lens, focal length and exposure simulation are not verified by this lookup. Keep them consistent or use distinct camera profiles for different setups.
+Assign separate camera profiles to different bodies, especially if a serial number is unavailable. USB and CCAPI can report different device identifiers. Calibrate each connection separately. Picture style, white balance, lens identity and exposure simulation are not verified by this lookup. Motor zoom position participates only when a readable and writable optical zoom endpoint exists. Keep them consistent or use distinct camera profiles for different setups.
+
+## Validation, planning and interpretation
+
+### 1. Independent control exposures
+
+After fitting a single setup, the assistant takes three new pairs. It revisits measured levels near 10%, 50% and 90% green response in disjoint low, middle and upper bands. These are independent captures at previously sampled settings. They test repeatability on the same target. They do not measure performance on arbitrary coloured scenes. The six RAW images and three fresh previews stay outside the fit. Each preview is compared with both sensor samples. The maximum absolute channel error must be at most 12% of saturation and the pooled RMSE at most 8%. A rejected candidate cannot replace the last good revision. These thresholds are application defaults, not a sensor certification.
+
+### 2. Adaptive repeat with Regelsuche
+
+Check **Adaptive repeat with Regelsuche** when repeating a calibration without changing the target, light or framing. A matching previous full sweep is required. Regelsuche MinimumCover selects witnesses for low, middle and high responses in each channel, seven shutter intervals, the shortest level and both final saturation measurements. Additional points preserve the shoulder. The plan falls back to the full grid when a matching baseline or a proven cover is missing. Control captures remain mandatory. If a reduced fit fails, run again with the option off.
+
+The synthetic Bayer regression in CalibrationInsightsTest uses a quadratic preview response, simulated dark noise and a saturation plateau. The full and reduced runs use freshly generated control samples with a one-code preview shift. A separate drift case must fail. This controlled comparison cannot establish camera-specific savings.
+
+### 3. Aperture and optical zoom
+
+Select **Read lens settings** and choose apertures. When the CCAPI optical zoom endpoint reports a writable integer range, enter positions separated by commas. After a successful run the assistant also offers measured focal lengths in mm mapped to these positions. Each setup is checked against the capture metadata. A change in reported focal length above 0.05 mm within the series invalidates the measurement. The live lookup distinguishes motor positions. Older profiles without a position cannot substitute for a known position.
+
+Keep the extending lens unobstructed. Use a dark enclosure with clearance for the entire travel when measuring multiple zoom positions. Use apertures available throughout the chosen zoom range and turn off autofocus. Each combination adds a full series. The limit is 128 combinations per plan. USB uses candidate aperture codes with readback. For lenses without remote zoom use a separate camera profile per manual focal length.
+
+### 4. Dynamic range
+
+Open **Calibration library** in Live view. Select one body, bit depth, aperture, zoom and measured focal length. The chart plots the active revisions on a logarithmic ISO axis. Values are log2 of empirical saturation divided by dark standard deviation, separately for R, Gr, Gb and B. These measurements include effects from the acquisition and decoding pipeline.
+
+### 5. ISO observations
+
+The estimate of equivalent input read noise divides dark standard deviation in digital codes by the fitted slope of variance against mean signal. It requires a positive slope beating the constant baseline at all four sites. It assumes shot noise dominates the fitted slope. Denoising, compression and digital gain can bias it. The table shows the median of the four estimates.
+
+Near-invariance requires at least three readings spanning one stop with no more than 10% spread in each channel. A possible gain switch requires a decrease of at least 25% in all four channels between adjacent samples. Missing estimates and ISO ratios above 2.1 interrupt the comparison. These heuristics do not identify sensor circuitry.
+
+### 6. Expose to the right
+
+With **RAW zebra** enabled, the assistant estimates headroom using the maximum estimated signal in the downsampled preview. It computes a shutter correction toward the zebra threshold using the larger of the observed control error and maximum channel fit RMSE as a margin. Positive corrections are capped at two stops and rounded down to thirds. A clipped preview prompts a reduction and another reading. A very dark preview gives no estimate. The overlay never changes exposure. Small highlights can be lost when resampling. Confirm important exposures against a CR3 capture.
+
+### 7. History and rollback
+
+**Refresh profiles** reloads measurements. The table compares each revision with the active version for that ISO using the minimum channel range. **High agreement** requires control RMSE at most 4% and peak error at most 8%. Older fit-only revisions have no independent validation. Export either JSON file or select **Restore** and confirm. Restoration archives the displaced version first and preserves the original measurement date. The profile directory contains active files and archived revisions. Include both in backups. History is retained until removed by the administrator.
+
+### Measurement references
+
+- [EMVA 1288 Release 4.0 Linear](https://www.emva.org/wp-content/uploads/EMVA1288Linear_4.0Release.pdf) describes the linear camera model and photon-transfer measurements. This workflow does not claim EMVA compliance.
+- Photons to Photos documents [input-referred noise](https://www.photonstophotos.net/Charts/RN_e.htm) and [read noise in digital numbers](https://www.photonstophotos.net/Charts/RN_ADU.htm), including interpretation limits for digital gain.

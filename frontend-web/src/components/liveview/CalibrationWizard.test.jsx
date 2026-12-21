@@ -66,7 +66,7 @@ it('takes every dark before the only pause and reports failed and saved ISO leve
     .mockResolvedValueOnce({...flat,next:3,profiles:{sensor:'{}',live:JSON.stringify(profile)}})
     .mockResolvedValueOnce({...flat,next:4,rejection:'Insufficient range'});
   render(<CalibrationWizard id="cam" apply={vi.fn()} pause={vi.fn()}/>);
-  fireEvent.click(screen.getByRole('checkbox'));
+  fireEvent.click(screen.getByRole('checkbox',{name:/All advertised/}));
   fireEvent.click(screen.getByText('Plan calibration'));
   fireEvent.click(await screen.findByText(/Lens covered/));
   const resume = await screen.findByText(/Lens uncovered/);
@@ -91,4 +91,19 @@ it('stops using a previous profile if aperture changes and rejects mismatched IS
       expect(Boolean(result.current)).toBe(active);
     }
   } finally { vi.useRealTimers(); }
+});
+
+it('plans an adaptive subset for selected apertures and optical zoom positions', async () => {
+  request.mockResolvedValueOnce({apertures:[2.8,4],focalLengths:{10:8.8},zoom:{min:0,max:100,step:5,value:10}})
+    .mockResolvedValueOnce(plan).mockResolvedValueOnce(null);
+  render(<CalibrationWizard id="cam" apply={vi.fn()} pause={vi.fn()}/>);
+  fireEvent.click(screen.getByText('Read lens settings'));
+  fireEvent.click(await screen.findByLabelText('f/4'));
+  fireEvent.change(screen.getByRole('textbox'),{target:{value:'25'}});
+  fireEvent.click(screen.getByText('Add 8.8 mm (position 10)'));
+  fireEvent.click(screen.getByLabelText(/Adaptive repeat/));
+  fireEvent.click(screen.getByText('Plan calibration'));
+  await screen.findByText(/Lens covered/);
+  expect(request.mock.calls[1][0]).toBe('/cameras/cam/calibration/plan-selected');
+  expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({all:false,adaptive:true,apertures:[4],positions:[25,10]});
 });
