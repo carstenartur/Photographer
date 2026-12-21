@@ -11,23 +11,30 @@ async function initialize() {
 }
 
 export async function execute(operation, input, options, consume) {
+  if (operation.startsWith('cr2')) {
+    const {processCR2} = await import('./cr2.js');
+    if (operation==='cr2Strips') return developStrips(await processCR2('cr2Raw',input),consume,options);
+    return processCR2(operation,input,options);
+  }
   if (operation.startsWith('dng')) {
     const {processDNG} = await import('./dng.js');
     if (operation==='dngStrips') return developStrips(await processDNG('dngRaw',input),consume,options);
     return processDNG(operation,input,options);
   }
   const api = await (runtime ??= initialize());
-  const file = new Int8Array(input);
+  const file = input instanceof Int8Array ? input : new Int8Array(input);
   if (operation === 'preview') {
     const jpeg = api.preview(file);
     if (api.error()) throw Error(api.error());
     if (jpeg[0] !== -1 || jpeg[1] !== -40) throw Error('Invalid embedded JPEG');
-    return new Uint8Array(jpeg);
+    return new Uint8Array(jpeg.buffer, jpeg.byteOffset, jpeg.length);
   }
   const edge = operation === 'quick' ? (options?.maxEdge ?? 1600) : 0;
   if (operation === 'quick' && (!Number.isInteger(edge) || edge < 1 || edge > 8192))
     throw RangeError('maxEdge must be between 1 and 8192');
-  const pixels = api.sensor(file, operation === 'metadata', edge);
+  const partition = operation === 'partition' ? options : null;
+  const pixels = api.sensor(file, operation === 'metadata', edge,
+    partition?.part ?? 0, operation === 'directory' ? 0 : partition?.parts ?? 1, partition?.output ?? null);
   if (api.error()) throw Error(api.error());
   const [header, grid] = api.metadata().split(';');
   const fields = header.split(',');
@@ -38,6 +45,7 @@ export async function execute(operation, input, options, consume) {
     pictureStyle: Number(fields[25]), toneSupported: fields[26] === 'true',
     focalLengthMm: Number(fields[27]), lensModel: api.lens(),
     profile: fields.length === 37 ? fields.slice(28).map(Number) : null };
+  if (operation === 'directory') return {metadata,planes:api.planes()};
   if (operation === 'metadata') return metadata;
   const raw = { ...metadata, data: new Uint16Array(pixels.buffer, pixels.byteOffset, pixels.length) };
   if (operation === 'strips') return developStrips(raw, consume, options);
@@ -45,5 +53,5 @@ export async function execute(operation, input, options, consume) {
     const [cols, rows] = grid.split(',').map(Number);
     return developCells(raw, cols, rows, options);
   }
-  return operation === 'raw' ? raw : developRaw(raw, options);
+  return operation === 'raw' || operation === 'partition' ? raw : developRaw(raw, options);
 }

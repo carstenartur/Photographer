@@ -101,14 +101,25 @@ export class CR3Image extends HTMLElement {
       try {
         await image.decode();
         run.abort.signal.throwIfAborted();
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        canvas.getContext('2d', {willReadFrequently:true}).drawImage(image, 0, 0);
+        const scale = run.cr2 ? Math.min(1,1620/Math.max(image.naturalWidth,image.naturalHeight)) : 1;
+        canvas.width = Math.round(image.naturalWidth*scale);
+        canvas.height = Math.round(image.naturalHeight*scale);
+        canvas.getContext('2d', {willReadFrequently:true}).drawImage(image, 0, 0, canvas.width, canvas.height);
       } finally { URL.revokeObjectURL(image.src); }
     } else if (source) {
       canvas.width = source.width;
       canvas.height = source.height;
       canvas.getContext('2d', {willReadFrequently:true}).putImageData(source, 0, 0);
+    }
+    if (this.comparisonTransform) {
+      // Keep the frame fixed, including for the 4:3 gallery sample.
+      const frame = canvas.parentElement;
+      frame.style.cssText += ';overflow:hidden;margin:auto;width:var(--comparison-width,100%);aspect-ratio:' +
+        (this.style.getPropertyValue('--comparison-width') === '100%' ? '3/2' : '4/3');
+      canvas.style.aspectRatio = 'inherit';
+      canvas.style.objectFit = 'fill';
+      canvas.style.transformOrigin = '0 0';
+      canvas.style.transform = this.comparisonTransform(stage);
     }
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     run.abort.signal.throwIfAborted();
@@ -121,7 +132,8 @@ export class CR3Image extends HTMLElement {
   async #load(run, src) {
     this.#out.textContent = 'Vorschau wird geladen …';
     run.dng = /[.]dng$/i.test(new URL(src,document.baseURI).pathname);
-    const open = run.dng ? (await import('./dng.js')).openDNG : openCR3;
+    run.cr2 = /[.]cr2$/i.test(new URL(src,document.baseURI).pathname);
+    const open = this.galleryReader ?? (run.cr2 ? (await import('./cr2.js')).openCR2 : run.dng ? (await import('./dng.js')).openDNG : openCR3);
     run.abort.signal.throwIfAborted();
     const reader = run.reader = open(src, {signal:run.abort.signal, allowFull:this.hasAttribute('allow-full')});
     this.#root.querySelector('a').href = src;
@@ -140,7 +152,7 @@ export class CR3Image extends HTMLElement {
     try {
       if (url) canvas.parentElement.style.backgroundImage = 'url("' + url + '")';
       canvas.style.visibility = 'hidden';
-      const decode = run.dng ? decoder.decodeDNGStrips : decoder.decodeStrips;
+      const decode = run.cr2 ? decoder.decodeCR2Strips : run.dng ? decoder.decodeDNGStrips : decoder.decodeStrips;
       return await decode(file, decoder.canvasWriter(canvas), {look, signal:run.abort.signal});
     } finally {
       if (url) URL.revokeObjectURL(url);
@@ -156,7 +168,7 @@ export class CR3Image extends HTMLElement {
     const started = performance.now();
     this.#button.disabled = true;
     try {
-      look ??= run.dng ? 'natural' : 'camera';
+      look ??= run.dng || run.cr2 ? 'natural' : 'camera';
       if (run.raw && run.look === look && !full && run.jpeg) {
         await this.#show(run, 'preview', run.jpeg, started, 'Kamera-JPEG');
         run.raw = false;
@@ -167,7 +179,7 @@ export class CR3Image extends HTMLElement {
         run.abort.signal.throwIfAborted();
         const rgb = full
           ? await this.#full(run, file, decoder, look)
-          : await (run.dng ? decoder.decodeDNGPreview : decoder.decodePreview)(file, {look});
+          : await (run.cr2 ? decoder.decodeCR2Preview : run.dng ? decoder.decodeDNGPreview : decoder.decodePreview)(file, {look});
         run.abort.signal.throwIfAborted();
         const info = rgb.metadata;
         const label = [info.cameraModel, run.dng ? 'DNG' : 'ISO ' + info.iso, rgb.width + ' × ' + rgb.height,

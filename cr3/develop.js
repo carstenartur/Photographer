@@ -8,7 +8,7 @@ function hasDisplayProfile(m) {
     m.cameraModel === 'Canon EOS R7' || m.cameraModel === 'Canon EOS-1D X Mark III');
 }
 let displayCurve, naturalCurve;
-function applyLook(data, metadata, {look = 'camera'}) {
+export function lookTable(metadata, {look = 'camera'}) {
   let lut;
   if (look === 'natural') {
     naturalCurve ??= Uint16Array.from({length:65536}, (_,i) => Math.round(i*2/(1+i/65535)));
@@ -19,7 +19,13 @@ function applyLook(data, metadata, {look = 'camera'}) {
       return Math.round(65535*(.1*x+.9/(1+Math.exp(-2.215)*((1-x)/x)**1.508)));
     });
     lut = displayCurve;
-  } else return tone(data);
+  } else return null;
+  return lut;
+}
+
+function applyLook(data, metadata, options) {
+  const lut = lookTable(metadata, options);
+  if (!lut) return tone(data);
   for (let i=0; i<data.length; ++i) data[i] = lut[data[i]];
 }
 
@@ -46,7 +52,7 @@ function calibration(raw, { exposure = 0, black = raw.black, white = raw.white,
   return { m: matrix.map((v, i) => v * gains[i % 3] * scale), black, metadata };
 }
 
-function settings(w, h, metadata, options) {
+export function settings(w, h, metadata, options) {
   const { optics = true, cameraTone = true, shading = 1, crop = true } = options;
   if (!Number.isFinite(shading) || shading < 0 || shading > 1) throw RangeError('Invalid shading');
   const corrected = Boolean(crop && optics && metadata.profile && w >= 2 && h >= 2);
@@ -84,7 +90,7 @@ export function developCells(raw, w, h, options = {}) {
   return finish(rgb, w, h, metadata, options);
 }
 
-function sensorRows(raw, options) {
+export function sensorRows(raw, options) {
   const { m, black, metadata } = calibration(raw, options);
   const { data, width: stride, height, pattern } = raw;
   const [left,top,w,h] = options.crop === false || !raw.activeArea
@@ -133,14 +139,19 @@ function sensorRows(raw, options) {
       rgb[j+2] = clip(m[6]*red + m[7]*green + m[8]*blue);
     }
   }
-  return {w, h, metadata, demosaic};
+  return {w, h, metadata, demosaic, left, top, m, black, redSite};
 }
 
 export function developRaw(raw, options = {}) {
   const {w, h, metadata, demosaic} = sensorRows(raw, options);
   const rgb = new Uint16Array(3*w*h);
-  for (let y = 0; y < h; y++) demosaic(y, rgb, y*3*w);
-  return finish(rgb, w, h, metadata, options);
+  const {corrected, toned} = settings(w,h,metadata,options);
+  for (let y = 0; y < h; y++) {
+    demosaic(y, rgb, y*3*w);
+    if (!corrected && toned) applyLook(rgb.subarray(y*3*w,(y+1)*3*w),metadata,options);
+  }
+  if (corrected) return finish(rgb,w,h,metadata,options);
+  return {width:w, height:h, data:rgb, bitDepth:16, metadata, corrected, toned};
 }
 
 // Deliver alternating upper and lower strips in display coordinates. Await

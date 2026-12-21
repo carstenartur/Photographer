@@ -35,6 +35,7 @@ export interface Development {
   /** Use the active area. Setting false disables calibrated optics. */
   crop?: boolean;
   optics?: boolean;
+  look?: 'camera' | 'natural' | 'linear';
   cameraTone?: boolean;
   /** Vignetting correction strength from 0 to 1. */
   shading?: number;
@@ -49,9 +50,73 @@ export interface Development {
 }
 export function readMetadata(file: ArrayBuffer | Blob): Promise<Metadata>;
 export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
-export function decodeRaw(file: ArrayBuffer | Blob): Promise<RawImage>;
-export function decodeCR3(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
+export interface Parallelism { workers?: 1 | 2 | 4 }
+export function decodeRaw(file: ArrayBuffer | Blob, options?: Parallelism): Promise<RawImage>;
+export function decodeCR3(file: ArrayBuffer | Blob, options?: Development & Parallelism): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
-export function renderPreview(image: RGB16, maxEdge?: number): ImageData;
+export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,
   options?: Omit<Development, 'crop'> & { maxEdge?: number }): Promise<RGB16>;
+
+export interface RGB16Strip {
+  width: number;
+  height: number;
+  y: number;
+  imageHeight: number;
+  /** Borrowed until the callback settles. Copy with slice() to retain. */
+  data: Uint16Array;
+}
+/** Full RGB16 in alternating top and bottom strips, each in increasing row order. */
+export function decodeStrips(file: ArrayBuffer | Blob,
+  onStrip: (strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & { signal?: AbortSignal }): Promise<Omit<RGB16, 'data'>>;
+/** Decode one capture ahead while developing the current frame. Holds up to two mosaics. */
+export function decodeSequence(files: Iterable<ArrayBuffer | Blob>,
+  onStrip: (frame: number, strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & { signal?: AbortSignal }): Promise<void>;
+export function canvasWriter(canvas: HTMLCanvasElement | OffscreenCanvas): (strip: RGB16Strip) => void;
+
+export interface DNGMetadata {
+  cameraModel: string | null;
+  width: number;
+  height: number;
+  bitDepth: number;
+  compression: number;
+  orientation: number;
+  bayer: boolean;
+  linear: boolean;
+  version: string;
+}
+export function readDNGMetadata(file: ArrayBuffer | Blob): Promise<DNGMetadata>;
+export function extractDNGPreview(file: ArrayBuffer | Blob): Promise<Blob | null>;
+export function openDNG(src: string | URL, options?: {signal?: AbortSignal}): {
+  readonly bytes: number;
+  readonly size: number | undefined;
+  metadata(): Promise<DNGMetadata>;
+  preview(): Promise<Blob | null>;
+  file(): Promise<Blob>;
+};
+export type DNGSensor = Omit<Metadata,'pattern'> & DNGMetadata & {pattern: Metadata['pattern'] | 'RGB'};
+export type DNGImage = Omit<RGB16,'metadata'> & {metadata:DNGSensor};
+export function decodeDNGRaw(file: ArrayBuffer | Blob): Promise<DNGSensor & {data:Uint16Array}>;
+export function decodeDNG(file: ArrayBuffer | Blob, options?: Development): Promise<DNGImage>;
+export function decodeDNGPreview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<DNGImage>;
+export function decodeDNGStrips(file: ArrayBuffer | Blob,
+  onStrip: (strip: RGB16Strip) => void | Promise<void>,
+  options?: Development & {signal?:AbortSignal}): Promise<Omit<DNGImage,'data'>>;
+
+export function readCR2Metadata(file: ArrayBuffer | Blob): Promise<Metadata>;
+export function extractCR2Preview(file: ArrayBuffer | Blob): Promise<Blob>;
+export function openCR2(src: string | URL, options?: {signal?: AbortSignal}): {
+  readonly bytes: number;
+  readonly size: number | undefined;
+  metadata(): Promise<Metadata>;
+  preview(): Promise<Blob>;
+  file(): Promise<Blob>;
+};
+export function decodeCR2Raw(file: ArrayBuffer | Blob): Promise<RawImage>;
+export function decodeCR2(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
+export function decodeCR2Preview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<RGB16>;
+export const decodeCR2Strips: typeof decodeStrips;
+/** Runs on the calling thread. The destination must be the exact uncropped size. */
+export function decodeCR2RawInto(file: ArrayBuffer | Blob, destination: Uint16Array): Promise<RawImage>;

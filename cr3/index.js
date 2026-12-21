@@ -1,3 +1,4 @@
+import {cr2Options} from './cr2.js';
 export { developRaw, renderPreview, canvasWriter } from './develop.js';
 
 async function run(operation, input, options, consume, signal) {
@@ -6,13 +7,26 @@ async function run(operation, input, options, consume, signal) {
   if (!blob && !(input instanceof ArrayBuffer)) throw new TypeError('Expected an ArrayBuffer');
   const size = blob ? input.size : input.byteLength;
   if (size < 16 || size > 128 * 1024 * 1024) throw RangeError('Invalid RAW size');
+  if ((operation === 'rgb' || operation === 'raw') && options?.workers !== undefined) {
+    const count = options.workers;
+    if (![1,2,4].includes(count)) throw RangeError('Expected 1, 2 or 4 workers');
+    if (count > 1 && typeof SharedArrayBuffer !== 'undefined') {
+      const {parallel} = await import('./parallel.js');
+      const result = await parallel(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, {...options, workers:count});
+      if (result) return result;
+    }
+  }
   if (typeof Worker === 'undefined') {
-    return (await import('./engine.js')).execute(operation, blob ? await input.arrayBuffer() : input, options, consume);
+    return (await import('./engine.js')).execute(operation, blob && !operation.startsWith('cr2') ? await input.arrayBuffer() : input, options, consume);
   }
   // Release the Wasm heap and compressed input before allocating lens
   // rows and the output canvas. Transfer only the Bayer mosaic.
-  const raw = operation === 'strips' || operation === 'dngStrips'
-    ? await run(operation==='strips'?'raw':'dngRaw', input, undefined, undefined, signal) : null;
+  const raw = operation === 'strips' || operation === 'dngStrips' || operation === 'cr2Strips'
+    ? await run(operation==='strips'?'raw':operation==='cr2Strips'?'cr2Raw':'dngRaw', input, undefined, undefined, signal) : null;
+  return workerRun(operation, input, options, consume, signal, raw);
+}
+
+async function workerRun(operation, input, options, consume, signal, raw) {
   signal?.throwIfAborted();
   const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' });
   let cancel;
@@ -40,7 +54,7 @@ async function run(operation, input, options, consume, signal) {
 }
 
 export const decodeCR3 = (file, options) => run('rgb', file, options);
-export const decodeRaw = file => run('raw', file);
+export const decodeRaw = (file, options) => run('raw', file, options);
 export const readMetadata = file => run('metadata', file);
 export const extractPreview = file => run('preview', file);
 export const decodePreview = (file, options) => run('quick', file, options);
@@ -55,9 +69,9 @@ export const decodeDNGStrips = (file, onStrip, options) =>
   strips('dngStrips',file,onStrip,{look:'natural',...options});
 export const decodeStrips = (file, onStrip, options) => strips('strips',file,onStrip,options);
 
-async function strips(operation, file, onStrip, {signal, ...options} = {}) {
+async function strips(operation, file, onStrip, {signal, ...options} = {}, raw) {
   if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
-  return run(operation, file, options, async ({pair, y, count, lower, width, height}) => {
+  const consume = async ({pair, y, count, lower, width, height}) => {
     const split = count*width*3;
     signal?.throwIfAborted();
     await onStrip({width, height:count, y, imageHeight:height, data:pair.subarray(0, split)});
@@ -66,5 +80,50 @@ async function strips(operation, file, onStrip, {signal, ...options} = {}) {
       data:pair.subarray(split, split+lower*width*3)});
     signal?.throwIfAborted();
     return pair;
-  }, signal);
+  };
+  if (raw && typeof Worker === 'undefined')
+    return (await import('./develop.js')).developStrips(raw,consume,options);
+  return raw ? workerRun(operation,file,options,consume,signal,raw)
+    : run(operation,file,options,consume,signal);
 }
+
+// A single speculative read bounds the queue even when a consumer stalls.
+export async function decodeSequence(files, onStrip, {signal, ...options} = {}) {
+  if (typeof onStrip !== 'function') throw TypeError('Expected a strip consumer');
+  signal?.throwIfAborted();
+  const stop = new AbortController();
+  const active = signal ? AbortSignal.any([signal,stop.signal]) : stop.signal;
+  const inputs = files[Symbol.iterator]();
+  function read() {
+    active.throwIfAborted();
+    const item = inputs.next();
+    if (item.done) return null;
+    // In browsers the regular raw worker runs independently of the strip worker.
+    const pool = typeof Worker === 'undefined' ? {workers:2} : undefined;
+    const pending = run('raw',item.value,pool,undefined,active);
+    pending.catch(() => {}); // observed below even if the current consumer fails
+    return pending;
+  }
+  let pending;
+  try {
+    pending = read();
+    for (let frame=0; pending; frame++) {
+      const raw = await pending;
+      pending = read();
+      await strips('strips',null,strip => onStrip(frame,strip),{...options,signal:active},raw);
+    }
+  } finally {
+    stop.abort();
+    if (pending) {
+      inputs.return?.();
+      await pending.catch(() => {});
+    }
+  }
+}
+
+export {decodeCR2RawInto,openCR2,readCR2Metadata,extractCR2Preview} from './cr2.js';
+export const decodeCR2Raw = file => run('cr2Raw',file);
+export const decodeCR2 = (file,options) => run('cr2RGB',file,options);
+export const decodeCR2Preview = (file,options) => run('cr2Quick',file,options);
+export const decodeCR2Strips = (file,onStrip,options) =>
+  strips('cr2Strips',file,onStrip,cr2Options(options));
