@@ -89,11 +89,34 @@ class Srgb16EncoderTest {
     }
 
     @Test
-    void preservesCodesInExceptionBuckets() throws Exception {
+    void quantizedTransitionBinsMatchReference() throws Exception {
+        int[] seeds = seeds();
+        assertEquals(8 * 16384 + 32768, seeds.length);
+        assertEquals((long) seeds.length * Integer.BYTES, Srgb16Encoder.TABLE_BYTES);
+        long first = Double.doubleToRawLongBits(0x1.0p-9);
+        for (int bucket = 0; bucket < seeds.length; bucket++) {
+            int shift = bucket < 8 * 16384 ? 38 : 37;
+            int transition = seeds[bucket] >>> 16;
+            for (int bin = Math.max(0, transition - 2); bin <= Math.min(65535, transition + 2); bin++) {
+                long start = first + ((long) bin << (shift - 16));
+                assertSameCode(Double.longBitsToDouble(start));
+                assertSameCode(Double.longBitsToDouble(start + (1L << (shift - 16)) - 1));
+            }
+            first += 1L << shift;
+        }
+        assertEquals(Double.doubleToRawLongBits(1.0), first);
+    }
+
+    private static int[] seeds() throws Exception {
         Class<?> table = Class.forName("com.photographer.focusstack.cr3.processing.Srgb16Encoder$Tables");
         var field = table.getDeclaredField("SEEDS");
         field.setAccessible(true);
-        int[] seeds = (int[]) field.get(null);
+        return (int[]) field.get(null);
+    }
+
+    @Test
+    void preservesCodesInExceptionBuckets() throws Exception {
+        int[] seeds = seeds();
         for (double value : new double[]{Math.nextUp(0.0031308), 0.37, 0.5, Math.nextDown(1.0)}) {
             int bucket = (int) ((Double.doubleToRawLongBits(value) - 0x3f60000000000000L) >>> 37);
             bucket = bucket < 262144 ? bucket / 2 : bucket - 131072;
