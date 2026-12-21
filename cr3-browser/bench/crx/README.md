@@ -91,7 +91,7 @@ the two synthetic 2016 × 1344 radial profiles each ran 12 measured iterations
 per size. Both profiles were fastest at 28, so we kept 28 despite the
 prediction of 26. For Node with four workers, each uncapped strip size
 had one warmup and two measured full imports per photo. The fit picked
-128 row pairs. Production caps this by available scratch space. These
+128 row pairs. The reusable import sweep below supersedes this setting. These
 short sweeps guide parameter selection only. Use compare_imports.py for
 end-to-end comparisons with the previous revision and LibRaw.
 
@@ -129,7 +129,8 @@ a local four-worker sweep, excluding output checks. Java used three
 warmups and two observations per setting in a shared JVM, Node one warmup
 and four observations per process in each direction. Both reopen the
 file and reuse the RGB16 destination. The fitted minima among tested
-sizes were 2 and 96 respectively. The sweep selects candidates only.
+sizes were 2 and 96 respectively. Use 48 pairs if this fits an additional
+channel ring into the spent compressed input. The sweep selects candidates only.
 
 For independent verification use `compare_imports.py` with the two
 benchmark jars, native executable and

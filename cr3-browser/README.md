@@ -470,7 +470,9 @@ horizontal strips and retains the mosaic.
 For repeated full RGB16 imports with shared Wasm memory and SIMD, the
 Node entry point opens each file inside the worker queue and reads it
 directly into shared scratch. Use two or four workers (default four).
-The regular file must be at most 128 MiB.
+The regular file must be at most 128 MiB. For lossless files the caller
+runs one partition and the remaining partitions run in worker threads.
+Use a dedicated calling thread if event-loop latency is important.
 
 ```js
 import {decodeCR3File} from '@carstenhammer/cr3-decoder/node';

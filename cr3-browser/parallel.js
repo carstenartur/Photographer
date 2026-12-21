@@ -45,7 +45,8 @@ export function parallel(operation, file, options, destination) {
       const module = await (kernel ??= loadKernel());
       if (!module) return null;
       const WorkerClass = globalThis.Worker ?? (await import('node:worker_threads')).Worker;
-      while (pool.length < options.workers)
+      const count = options.workers - (typeof file === 'function' ? 1 : 0);
+      while (pool.length < count)
         pool.push(new WorkerClass(new URL('./partition.js', import.meta.url), {type:'module'}));
       return await processFrame(operation, file, options, module, destination);
     } catch (error) {
@@ -86,7 +87,22 @@ async function processFrame(operation, file, options, module, destination) {
   const size = meta.width*meta.height;
   ensure(src+2*size);
   const raw = {...meta,data:new Uint16Array(memory.buffer,src,size)};
-  const each = create => Promise.all(Array.from({length:parts},(_,i) => send(i,create(i))));
+  // For Node file imports let the caller run the last lossless partition
+  // after dispatching the others. Keep browser UI threads free of this work.
+  const local = typeof file === 'function' && planes &&
+    new WebAssembly.Instance(module,{env:{memory}}).exports;
+  if (!local && pool.length < parts) {
+    // The fallback codec requires a separate TeaVM runtime per partition.
+    const {Worker} = await import('node:worker_threads');
+    pool.push(new Worker(new URL('./partition.js',import.meta.url),{type:'module'}));
+  }
+  const each = create => Promise.all(Array.from({length:parts},async (_,i) => {
+    const message = create(i);
+    if (!local || i !== parts-1) return send(i,message);
+    if (message.task === 'lossless') {
+      for (const plane of message.args) local.lossless(...plane);
+    } else local[message.task](...message.args);
+  }));
   if (planes) {
     const jobs = Array.from({length:parts}, () => []);
     for (let i=0; i<planes.length; i+=5) {
@@ -105,7 +121,7 @@ async function processFrame(operation, file, options, module, destination) {
   const half = Math.ceil(h/2);
   if (destination && destination.length !== 3*w*h) throw RangeError('Expected exactly width * height * 3 RGB16 samples');
   const optics = corrected && geometry(w,h,meta.profile,shading);
-  const span = Math.min(half,corrected ? 96 : 192);
+  let span = Math.min(half,corrected ? 96 : 192);
   const table = toned && (lookTable(meta,options) ?? peakCurve());
   // After entropy decoding the compressed bytes are dead. Keep the
   // Bayer plane live until the last pair of strips has been rendered.
@@ -121,9 +137,22 @@ async function processFrame(operation, file, options, module, destination) {
     cursor += aligned;
     return cursor-aligned;
   }
-  const bands = planBands(w,h,meta.profile,optics,span);
-  const dst = allocate(12*w*span);
+  let bands = planBands(w,h,meta.profile,optics,span);
+  // Try half a band only if this frees at least one additional channel
+  // in the spent input area. Reserve the larger rings before the output.
+  if (corrected && span === 96) {
+    const fit = () => Math.min(3,Math.floor((src-fileStart)/(4*optics.capacity)));
+    const full = fit();
+    if (full < 3) {
+      const narrow = planBands(w,h,meta.profile,optics,48);
+      if (fit() > full) {
+        span = 48;
+        bands = narrow;
+      } else bands = planBands(w,h,meta.profile,optics,span);
+    }
+  }
   const caches = corrected && Array.from({length:3}, () => allocate(4*optics.capacity));
+  const dst = allocate(12*w*span);
   const tables = [];
   function reserve(array) {
     const offset = allocate(array.byteLength);
