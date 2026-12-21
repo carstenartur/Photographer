@@ -32,3 +32,22 @@ class SimulatorTest(unittest.TestCase):
         launch.side_effect = send
         with self.assertRaises(RuntimeError):
             safari.check('raw', *self.command)
+
+    @patch('safari.server', create=True)
+    @patch('safari.launch')
+    def test_mobile_full_mode_keeps_query_and_uses_unique_tokens(self, launch, server):
+        from urllib.parse import parse_qs, urlsplit
+        server.server_port = 8080
+        tokens = []
+
+        def send(command, url):
+            query = parse_qs(urlsplit(url).query, keep_blank_values=True)
+            self.assertIn('full', query)
+            token, = query['run']
+            tokens.append(token)
+            safari.results.put(('/result/' + token, {'ok': True}))
+
+        launch.side_effect = send
+        for label in ('phone', 'tablet'):
+            safari.check(label, *self.command, query='?full')
+        self.assertEqual(2, len(set(tokens)))
