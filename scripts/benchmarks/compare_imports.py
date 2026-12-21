@@ -57,11 +57,13 @@ def main():
             parser.error('Isolated Java GC is a separate control')
         parallel = 4 if workers >= 4 else 2 if workers >= 2 else 1
         if args.npm_control:
-            engines['npmBase'] = ['node', str(args.npm_control), '--workers', str(parallel)]
+            package = args.npm_control.parent.parent / 'target/npm/index.js'
+            control = ['node', 'cr3-browser/bench/import.mjs', '--package', str(package), '--workers']
+            engines['npmBase'] = control + [str(parallel)]
             # The single-worker decoder uses a separate streaming path. Compare
             # it with the same worker count on the base revision as well.
             if parallel > 1:
-                engines['npmBase1'] = ['node', str(args.npm_control), '--workers', '1']
+                engines['npmBase1'] = control + ['1']
         for count in sorted({1, parallel}):
             engines[f'npm{count}'] = ['node', 'cr3-browser/bench/import.mjs', '--workers', str(count)]
     args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -74,6 +76,14 @@ def main():
                 if args.reuse_control:
                     fast = ['--mode', 'rgb16camera', '--memory-mode', 'FAST', '--workers', str(workers), '--reuse-destination']
                     extra = dict(base=fast, head=fast)
+                engines.pop('javaCamera', None)
+                camera = mode == 'default' and (args.reuse_control or args.npm)
+                if camera:
+                    engines['javaCamera'] = engines['head']
+                    extra['javaCamera'] = ['--mode', 'rgb16camera-srgb', '--memory-mode', 'FAST',
+                                           '--workers', str(workers)]
+                    if args.reuse_control:
+                        extra['javaCamera'].append('--reuse-destination')
                 if args.streaming:
                     low = ['--mode', 'rgb16camera', '--memory-mode', 'LOW_MEMORY']
                     extra = {'lowBase': low, 'low': low, 'strips': ['--mode', 'strips'],
@@ -100,7 +110,9 @@ def main():
                         for row in rows:
                             print(json.dumps(dict(row, arm=engine, round=r)), file=stream, flush=True)
                             signature = tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64'))
-                            if mode == 'sensor' or engine in ('base', 'head') or engine in extra:
+                            if engine == 'javaCamera':
+                                npm_rgb.add(signature)
+                            elif mode == 'sensor' or engine in ('base', 'head') or engine in extra:
                                 fingerprints.add(signature)
                             elif engine.startswith('npm'):
                                 npm_rgb.add(signature)
@@ -108,7 +120,7 @@ def main():
                                                 median(row['cpu_ms'] for row in rows),
                                                 max(row['maxrss_kb'] for row in rows)])
                 if len(npm_rgb) > 1:
-                    raise ValueError(f'npm RGB changed: {name} {npm_rgb}')
+                    raise ValueError(f'Camera sRGB16 mismatch: {name} {npm_rgb}')
                 if len(fingerprints) != 1:
                     raise ValueError(f'Output changed: {name} {mode} {fingerprints}')
                 label = 'reuse' if args.reuse_control else mode
@@ -116,6 +128,8 @@ def main():
                 for engine, (ms, cpu, rss) in summary.items():
                     print(f'{name} {label} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
                 pairs = [('head', 'base')]
+                if camera:
+                    pairs.append(('javaCamera', f'npm{parallel}'))
                 if args.streaming:
                     pairs += [('low', 'lowBase'), ('strips', 'head'), ('reuse', 'head')]
                 if args.npm_control or args.reuse_control:

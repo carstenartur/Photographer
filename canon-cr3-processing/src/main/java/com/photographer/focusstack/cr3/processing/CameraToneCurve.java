@@ -106,16 +106,46 @@ public final class CameraToneCurve {
      * @param maxWorkers maximum parallelism or zero for the available processors
      */
     public static void applyLinear16(BufferedImage image, boolean fitted, int maxWorkers) {
+        finishCamera16(image, true, fitted, false, maxWorkers);
+    }
+
+    private static final class Transfer {
+        static final short[] SRGB = new short[MAX + 1];
+        static {
+            for (int i = 0; i <= MAX; i++) {
+                SRGB[i] = (short) Math.round(MAX * SrgbConverter.linearToSrgb((double) i / MAX));
+            }
+        }
+    }
+
+    /**
+     * Finish an owned sRGB destination containing linear camera samples.
+     * @param image dense sRGB16 destination with pending linear values
+     * @param toned whether to apply the camera look
+     * @param fitted whether the capture uses the fitted display matrix
+     * @param maxWorkers maximum parallelism or zero for automatic selection
+     */
+    public static void finishSrgb16(BufferedImage image, boolean toned, boolean fitted, int maxWorkers) {
+        finishCamera16(image, toned, fitted, true, maxWorkers);
+    }
+
+    private static void finishCamera16(BufferedImage image, boolean toned, boolean fitted, boolean srgb, int maxWorkers) {
         int width = image.getWidth(), height = image.getHeight();
-        var bands = BayerDemosaicer.rgb16DestinationBanks(image, width, height, false);
-        if (bands == null) throw new IllegalArgumentException("Expected dense linear RGB16");
+        var bands = BayerDemosaicer.rgb16DestinationBanks(image, width, height, srgb);
+        if (bands == null) throw new IllegalArgumentException("Expected dense RGB16 with matching transfer");
+        short[] transfer = srgb ? Transfer.SRGB : null;
         int workers = Cr3Workers.count(maxWorkers, Pixels.maxStripes(width, height));
         Cr3Workers.run(workers, worker -> {
             int first = width * Pixels.stripeStart(worker, height, workers);
             int end = width * Pixels.stripeStart(worker + 1, height, workers);
-            if (fitted) {
+            if (!toned || fitted) {
+                short[] lut = toned ? Display.LUT : transfer;
                 for (short[] band : bands) {
-                    for (int i = first; i < end; i++) band[i] = Display.LUT[band[i] & MAX];
+                    if (toned && srgb) {
+                        for (int i = first; i < end; i++) band[i] = transfer[lut[band[i] & MAX] & MAX];
+                    } else {
+                        for (int i = first; i < end; i++) band[i] = lut[band[i] & MAX];
+                    }
                 }
                 return;
             }
@@ -123,9 +153,12 @@ public final class CameraToneCurve {
             for (int i = first; i < end; i++) {
                 int r = red[i] & MAX, g = green[i] & MAX, b = blue[i] & MAX;
                 double scale = Linear.SCALE[Math.max(r, Math.max(g, b))];
-                red[i] = (short) (r * scale + 0.5);
-                green[i] = (short) (g * scale + 0.5);
-                blue[i] = (short) (b * scale + 0.5);
+                int r16 = (int) (r * scale + 0.5);
+                int g16 = (int) (g * scale + 0.5);
+                int b16 = (int) (b * scale + 0.5);
+                red[i] = srgb ? transfer[r16] : (short) r16;
+                green[i] = srgb ? transfer[g16] : (short) g16;
+                blue[i] = srgb ? transfer[b16] : (short) b16;
             }
         });
     }

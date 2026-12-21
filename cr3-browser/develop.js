@@ -232,7 +232,19 @@ export async function developStrips(raw, consume, options = {}) {
   return info;
 }
 
-let srgb;
+let srgb, srgb16;
+export function srgb16Table() {
+  return srgb16 ??= Uint16Array.from({length:65536}, (_,i) => {
+    const v = i/65535;
+    return Math.round(65535*(v <= .0031308 ? 12.92*v : 1.055*v**(1/2.4)-.055));
+  });
+}
+
+export function checkTransfer(transfer) {
+  if (transfer !== undefined && transfer !== 'linear' && transfer !== 'srgb')
+    throw RangeError('Expected linear or srgb transfer');
+}
+
 function srgbTable() {
   return srgb ??= Uint8ClampedArray.from({length:65536}, (_, i) => {
     const v = i / 65535;
@@ -240,17 +252,18 @@ function srgbTable() {
   });
 }
 
-export function renderPreview({ width, height, data }, maxEdge = 1600) {
+export function renderPreview({ width, height, data, transfer }, maxEdge = 1600) {
   if (!Number.isInteger(maxEdge) || maxEdge < 1 || data.length !== width * height * 3)
     throw RangeError('Invalid preview dimensions');
   const step = Math.max(1, Math.ceil(Math.max(width, height) / maxEdge));
   const result = new ImageData(Math.ceil(width / step), Math.ceil(height / step));
-  const lut = srgbTable();
+  const lut = transfer === 'srgb' ? null : srgbTable();
   let j = 0;
   for (let y = 0; y < height; y += step) {
     for (let x = 0; x < width; x += step) {
       for (let c = 0; c < 3; c++) {
-        result.data[j++] = lut[data[3*(y*width+x)+c]];
+        const code = data[3*(y*width+x)+c];
+        result.data[j++] = lut ? lut[code] : code/257;
       }
       result.data[j++] = 255;
     }

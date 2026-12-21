@@ -18,3 +18,19 @@ test('camera, natural and linear agree in strip and full paths',async()=>{
   assert.equal(developRaw(raw,{cameraTone:false}).data[0],8192);
   assert.throws(()=>developRaw(raw,{look:'invalid'}), RangeError);
 });
+
+test('preview respects already encoded sRGB16 input', async () => {
+  const {renderPreview} = await import('../develop.js');
+  const previous = globalThis.ImageData;
+  try {
+    globalThis.ImageData = class {
+      constructor(w,h) { this.data = new Uint8ClampedArray(w*h*4); }
+    };
+    const image = {width:1,height:1,data:new Uint16Array([0,32768,65535])};
+    assert.deepEqual([...renderPreview(image).data],[0,188,255,255]);
+    assert.deepEqual([...renderPreview({...image,transfer:'srgb'}).data],[0,128,255,255]);
+  } finally {
+    if (previous === undefined) delete globalThis.ImageData;
+    else globalThis.ImageData = previous;
+  }
+});

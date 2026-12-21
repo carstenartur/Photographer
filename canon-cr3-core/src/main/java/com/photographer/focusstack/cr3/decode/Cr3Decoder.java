@@ -602,12 +602,36 @@ public final class Cr3Decoder implements AutoCloseable {
      */
     public BufferedImage decodeCameraLinear16(BufferedImage destination, int maxWorkers)
             throws Cr3Exception, IOException {
+        return decodeCamera16(destination, maxWorkers, false);
+    }
+
+    /**
+     * Render the same sensor-oriented camera image as {@link #decodeCameraLinear16},
+     * applying the sRGB transfer to the final unsigned 16-bit codes.
+     * This matches the npm camera pipeline, including its rounding before transfer.
+     * The destination is scratch space and may be partially overwritten on failure.
+     *
+     * @param destination optional reusable planar sRGB16 image
+     * @param maxWorkers maximum worker count, zero for automatic selection
+     * @return the developed sRGB image
+     * @throws Cr3Exception if RAW decoding fails
+     * @throws IOException if reading fails
+     */
+    public BufferedImage decodeCameraSrgb16(BufferedImage destination, int maxWorkers)
+            throws Cr3Exception, IOException {
+        return decodeCamera16(destination, maxWorkers, true);
+    }
+
+    private BufferedImage decodeCamera16(BufferedImage destination, int maxWorkers, boolean srgb)
+            throws Cr3Exception, IOException {
         var track = rawTrack();
         var options = Cr3DecodeOptions.cameraRendered().maxWorkers(maxWorkers);
         Rectangle area = processedArea(options, track);
-        if (destination == null) destination = BayerDemosaicer.newRgb16(area.width, area.height, false);
-        var bands = BayerDemosaicer.rgb16DestinationBanks(destination, area.width, area.height, false);
-        if (bands == null) throw new IllegalArgumentException("Expected matching dense linear RGB16 destination");
+        if (destination == null) destination = BayerDemosaicer.newRgb16(area.width, area.height, srgb);
+        var bands = BayerDemosaicer.rgb16DestinationBanks(destination, area.width, area.height, srgb);
+        if (bands == null) throw new IllegalArgumentException("Expected matching dense RGB16 destination and transfer");
+        // Both views share the same three banks. Only expose the encoded view after finishing.
+        var linear = srgb ? BayerDemosaicer.linearWorkspace(destination) : destination;
         var color = getCaptureColorData();
         int black = color == null ? 0
                 : (color.redBlack() + color.greenRedBlack() + color.greenBlueBlack() + color.blueBlack() + 2) / 4;
@@ -622,11 +646,13 @@ public final class Cr3Decoder implements AutoCloseable {
         int red = pattern.name().indexOf('R') ^ (area.x & 1) ^ ((area.y & 1) << 1);
         prepareSensor(track).decodeSelectedRows((x, y, row) -> copyBayerRow(null, bands[1], area, x, y, row),
                 maxWorkers, CrxSensorDecoder.PlaneRowLimit.ALL_ROWS, true);
-        BayerDemosaicer.developCapture16(destination, red, black, white, wb,
+        BayerDemosaicer.developCapture16(linear, red, black, white, wb,
                 fitted ? RawLook.displayMatrix() : resolveColorMatrix(), maxWorkers);
         var lens = resolveLens(options, area);
-        if (lens != null) lens.correction().correctCameraLinear16(destination, maxWorkers);
-        if (CameraToneCurve.supports(model, style)) CameraToneCurve.applyLinear16(destination, fitted, maxWorkers);
+        if (lens != null) lens.correction().correctCameraLinear16(linear, maxWorkers);
+        boolean toned = CameraToneCurve.supports(model, style);
+        if (srgb) CameraToneCurve.finishSrgb16(destination, toned, fitted, maxWorkers);
+        else if (toned) CameraToneCurve.applyLinear16(linear, fitted, maxWorkers);
         return destination;
     }
 

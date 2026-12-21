@@ -49,6 +49,13 @@ async function show(file, canvas) {
 File operations accept File, Blob or ArrayBuffer. Prefer a File to read bytes inside the worker. They return promises and preserve the input ArrayBuffer.
 By default browser module workers are released on completion. The forward strip path uses a single worker.
 Node 24 defaults to the calling thread. ImageData needs a browser.
+For full 16-bit sRGB output use `decodeCR3(file, {workers: 4, transfer: 'srgb'})`.
+The same option works with `decodeCR3Into` and Node's `decodeCR3File`.
+The decoder applies the transfer after the selected look and lens correction.
+The returned image carries `transfer: 'srgb'` so `renderPreview` skips a second
+conversion. Omitting the option preserves the original linear-light encoding.
+Use `look: 'linear'` to disable tone mapping independently of the transfer.
+
 Use one file at a time. At 31 MP the RGB array alone takes about 188 MB
 and the Bayer array about 63 MB. Input copies, Wasm and the canvas add to
 peak memory. The decoder caps input at 128 MiB and sensor output at 55 MP
@@ -267,7 +274,7 @@ awk 'NF == 3 && $1 ~ /^[0-9]+$/ {print $2 "  photos/" $1 ($1 == 3496 ? ".dng" : 
 
 Choose `look: 'camera'` (default), `'natural'` or `'linear'` with decodePreview,
 decodeCR3, decodeStrips or developRaw. The gallery applies the selection to
-both preview and full resolution. The canvas always applies sRGB encoding.
+both preview and full resolution. The canvas displays sRGB.
 Use the RGB16 arrays for linear work. Setting cameraTone to false also bypasses
 display transforms. Natural uses a mild shoulder without a camera style.
 
@@ -301,7 +308,7 @@ LensProfiles calibration and crop solver for the G5 X Mark II and the EOS R
 with RF 24–105 mm F4 L or RF 85 mm F2 Macro. The renderer corrects radial
 distortion, lateral chromatic aberration and vignetting with a bounded row
 cache. The fallback CameraToneCurve peak mapping runs in linear light for supported
-camera and Picture Style combinations. renderPreview applies the sRGB transfer.
+camera and Picture Style combinations. renderPreview applies the sRGB transfer to linear input.
 The corrected and toned flags report which steps ran. The source orientation
 is reported but not applied. Desktop output can differ due to black level,
 sampling and quantization. No bit-exact RGB match is claimed.

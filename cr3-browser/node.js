@@ -1,9 +1,11 @@
 // Node-only entry point. Read directly into the worker pool's private copy.
 // Open the file inside the queue so queued imports hold no descriptors.
 import {open} from 'node:fs/promises';
+import {checkTransfer} from './develop.js';
 import {parallel} from './parallel.js';
 
 export async function decodeCR3File(path, {destination, workers = 4, ...options} = {}) {
+  checkTransfer(options.transfer);
   if (typeof path !== 'string' && !(path instanceof URL)) throw TypeError('Expected a file path or URL');
   if (destination !== undefined && !(destination instanceof Uint16Array))
     throw TypeError('Expected a Uint16Array destination');

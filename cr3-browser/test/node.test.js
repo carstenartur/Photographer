@@ -51,3 +51,17 @@ test('mirrored rings retain both taps across partial bands and the centre', () =
     }
   }
 });
+
+test('sRGB16 applies the transfer once, after optical correction and peak tone', async () => {
+  await assert.rejects(decodeCR3File(sample,{transfer:'unknown'}), RangeError);
+  const image = await decodeCR3File(sample);
+  const expected = Uint16Array.from({length:65536}, (_,i) => {
+    const v=i/65535;
+    return Math.round(65535*(v<=.0031308 ? 12.92*v : 1.055*Math.pow(v,1/2.4)-.055));
+  });
+  const result = await decodeCR3File(sample,{transfer:'srgb'});
+  assert.equal(result.transfer,'srgb');
+  assert.equal(result.data.length,image.data.length);
+  for (let i=0;i<image.data.length;i++)
+    if (result.data[i]!==expected[image.data[i]]) assert.fail('Transfer mismatch at '+i);
+});

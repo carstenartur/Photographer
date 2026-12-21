@@ -23,6 +23,8 @@ export interface RawImage extends Metadata {
   data: Uint16Array;
 }
 export interface RGB16 {
+  /** Absent for the original linear-light output. */
+  transfer?: 'srgb';
   width: number;
   height: number;
   bitDepth: 16;
@@ -50,12 +52,16 @@ export interface Development {
 }
 export function readMetadata(file: ArrayBuffer | Blob): Promise<Metadata>;
 export function extractPreview(file: ArrayBuffer | Blob): Promise<Uint8Array>;
+export interface FullCR3Options extends Development, Parallelism {
+  /** Apply the sRGB transfer after optical correction and tone. Defaults to linear. */
+  transfer?: 'linear' | 'srgb';
+}
 export interface Parallelism { workers?: 1 | 2 | 4 }
 export function decodeRaw(file: ArrayBuffer | Blob, options?: Parallelism): Promise<RawImage>;
-export function decodeCR3(file: ArrayBuffer | Blob, options?: Development & Parallelism): Promise<RGB16>;
+export function decodeCR3(file: ArrayBuffer | Blob, options?: FullCR3Options): Promise<RGB16>;
 /** Reuse exactly width * height * 3 samples. A failed import can leave partial output. */
 export function decodeCR3Into(file: ArrayBuffer | Blob, destination: Uint16Array,
-  options?: Development & Parallelism): Promise<RGB16>;
+  options?: FullCR3Options): Promise<RGB16>;
 export function developRaw(raw: RawImage, options?: Development): RGB16;
 export function renderPreview(image: RGB16 | DNGImage, maxEdge?: number): ImageData;
 export function decodePreview(file: ArrayBuffer | Blob,

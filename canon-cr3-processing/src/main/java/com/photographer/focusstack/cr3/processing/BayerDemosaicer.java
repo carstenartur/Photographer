@@ -207,6 +207,19 @@ public final class BayerDemosaicer {
     }
 
     /**
+     * Borrow the banks of an owned sRGB destination for linear processing.
+     * This view aliases all samples. Apply the transfer before publishing the destination.
+     * @param destination dense planar sRGB16 storage
+     * @return linear workspace sharing the same samples
+     */
+    public static BufferedImage linearWorkspace(BufferedImage destination) {
+        int w = destination.getWidth(), h = destination.getHeight();
+        var banks = rgb16DestinationBanks(destination, w, h, true);
+        if (banks == null) throw new IllegalArgumentException("Expected dense sRGB16");
+        return Rgb16Developer.rgbImage(banks, w, h, false);
+    }
+
+    /**
      * Develops straight into a caller-owned planar RGB16 image. The calibration, crop and
      * orientation have the same meaning as in {@link #develop16Owned}. The caller must have
      * exclusive access to the destination while this method runs. The input is read-only,

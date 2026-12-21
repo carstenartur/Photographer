@@ -7,6 +7,31 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CameraLinear16Test {
     @Test
+    void fusedTransferPreservesEveryRoundedLinearCodeWithAndWithoutCameraTone() {
+        for (int mode = 0; mode < 3; mode++) {
+            var image = BayerDemosaicer.newRgb16(256, 256, true);
+            var view = BayerDemosaicer.linearWorkspace(image);
+            var reference = BayerDemosaicer.newRgb16(256, 256, false);
+            var input = BayerDemosaicer.rgb16DestinationBanks(view, 256, 256, false);
+            var expected = BayerDemosaicer.rgb16DestinationBanks(reference, 256, 256, false);
+            var actual = BayerDemosaicer.rgb16DestinationBanks(image, 256, 256, true);
+            for (int i = 0; i < 65536; i++) {
+                input[0][i] = expected[0][i] = (short) i;
+                input[1][i] = expected[1][i] = (short) (65535 - i);
+                input[2][i] = expected[2][i] = (short) (i / 3);
+            }
+            if (mode != 0) CameraToneCurve.applyLinear16(reference, mode == 2, 1);
+            CameraToneCurve.finishSrgb16(image, mode != 0, mode == 2, 2);
+            for (int band = 0; band < 3; band++) {
+                for (int i = 0; i < 65536; i++) {
+                    double x = (expected[band][i] & 65535) / 65535.0;
+                    assertEquals(Math.round(65535 * SrgbConverter.linearToSrgb(x)), actual[band][i] & 65535);
+                }
+            }
+        }
+    }
+
+    @Test
     void quantizationMatchesClippedRoundEvenAtHalfCodes() {
         for (int i = 0; i <= 65535; i++) {
             double half = i + .5;
