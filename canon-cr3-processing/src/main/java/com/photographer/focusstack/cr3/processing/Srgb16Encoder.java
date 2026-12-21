@@ -30,7 +30,7 @@ final class Srgb16Encoder {
             return (short) MAX_CODE;
         }
         if (linear <= 0.0031308) {
-            return (short) referenceCode(linear);
+            return Pixels.linear16(MAX_CODE * (12.92 * linear));
         }
 
         long bits = Double.doubleToRawLongBits(linear);

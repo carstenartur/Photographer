@@ -173,3 +173,17 @@ RMSE below 10% and above 90% of the npm RGB peak, mean absolute error
 of R-G and B-G differences, and of horizontal gradients. The timings
 exclude dumps and quality checks. Speed and RSS are reported independently
 of the correctness gate.
+
+### sRGB16 transfer
+
+Use BandFit with `srgb.txt`. Column two is the exponent applied to uniform
+random inputs (1, 2 or 4), column three the number of segments per binary
+exponent, and column four the median thread CPU time in milliseconds per
+500,000 encodes. The Java 25 sweep used Random(407) for each distribution,
+six warmups and fourteen measured passes in alternating order. Regelsuche
+selected 2,048 segments for a fixed-point secant approximation. In this sweep the old encoder took 3.032, 3.064
+and 3.597 ms respectively. The [complete import comparison](https://github.com/carstenartur/Photographer/actions/runs/50842208364)
+showed 11.2% and 3.1% longer import times on two of the three inputs.
+The production encoder therefore retains its exact boundary lookup.
+Use the full ImageIO comparison for import times and compare_reflections.py
+for per-import allocation with EXIF orientations 2–4.

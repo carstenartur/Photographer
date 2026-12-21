@@ -46,20 +46,21 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         short[] samples = image.unsignedShorts();
         boolean reuse = channels[1] == samples;
         if (channels[0] == samples || channels[2] == samples || (reuse && !canReuseBayerAsGreen(region, orientation))) {
-            throw new IllegalArgumentException("Only a full, unrotated RGB16 image can reuse Bayer samples as green");
+            throw new IllegalArgumentException("Bayer workspace rows must coincide with output rows");
         }
         developStripes(channels, region, orientation, maxWorkers, reuse);
         return destination;
     }
 
     private boolean canReuseBayerAsGreen(Rectangle region, int orientation) {
-        return orientation == 1 && region.equals(new Rectangle(image.width(), image.height()));
+        return orientation >= 1 && orientation <= 4 && image.bottomUp() == ExifOrientationTransformer.reversesY(orientation)
+                && region.equals(new Rectangle(image.width(), image.height()));
     }
 
     private BufferedImage develop(Rectangle region, int orientation, int maxWorkers, boolean owned) {
         validate(region);
         int[] size = ExifOrientationTransformer.outputDimensions(region.width, region.height, orientation);
-        boolean reuse = owned && image.unsignedShorts() != null && canReuseBayerAsGreen(region, orientation);
+        boolean reuse = owned && orientation == 1 && image.unsignedShorts() != null && canReuseBayerAsGreen(region, orientation);
         int sampleCount = Math.multiplyExact(size[0], size[1]);
         short[][] channels = {new short[sampleCount],
                 reuse ? image.unsignedShorts() : new short[sampleCount], new short[sampleCount]};
@@ -285,7 +286,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             return;
         }
         // The pedestal uses sensor coordinates. Gains and interpolation follow the crop-local CFA.
-        int offset = y * image.width();
+        int offset = image.rowOffset(y);
         if (postInterpolationBlack >= 0) {
             short[] samples = image.unsignedShorts();
             for (int x = from; x < to; x++) row[x + 1] = samples[offset + x] & 0xffff;
