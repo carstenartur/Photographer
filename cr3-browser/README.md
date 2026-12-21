@@ -1,6 +1,6 @@
-# Photographer CR3 and DNG for the browser
+# Photographer CR3, CR2 and DNG for the browser
 
-Display Canon CR3 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
+Display Canon CR3, CR2 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
 decoder. No camera software, server or Java installation is needed at runtime.
 
@@ -366,3 +366,28 @@ channels matched LibRaw. This is basic ProRAW import, without Apple's gain
 maps, semantic masks or proprietary rendering. `decodeDNGRaw` returns interleaved
 camera RGB with pattern `RGB` for this layout. A LinearRaw input is limited
 to 32 MP. Full development may consume several hundred MiB on mobile devices.
+
+## Canon CR2
+
+Full-size 14-bit Bayer files tested on EOS 7D, 5D Mark III, 6D and 80D.
+Other models, sRAW and mRAW are outside the supported subset. The CR2
+reader returns sensor coordinates and reports orientation without rotating.
+
+```js
+import {openCR2, decodeCR2Preview, decodeCR2} from '@carstenhammer/cr3-decoder';
+const remote = openCR2('https://example.org/photo.cr2');
+const jpeg = await remote.preview(); // embedded JPEG Blob via HTTP ranges
+const file = await remote.file();
+const preview = await decodeCR2Preview(file, {maxEdge: 1200});
+const rgb = await decodeCR2(file, {look: 'linear'});
+```
+
+Local File and ArrayBuffer inputs also work with readCR2Metadata,
+extractCR2Preview, decodeCR2Raw and decodeCR2Strips. Natural applies
++0.45 EV by default and a display curve. Choose linear for scientific use
+or decodeCR2Raw for untouched samples. Color and clipping are approximate.
+
+To stage the extra CC0 gallery images, run `node photos/prepare-cr2.mjs`
+from cr3-browser with curl and ImageMagick installed. Serve the resulting
+photos directory with HTTP range support alongside the original CR3/DNG
+assets. The npm tarball contains no camera originals.

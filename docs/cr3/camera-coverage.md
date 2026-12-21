@@ -63,7 +63,7 @@ See the [adaptive C-RAW profile](../cr3-results/2026-11-22-crx-adaptive/README.m
 
 ## Common Canon cameras that record CR2
 
-CR2 sensor data is outside the CR3 reader's scope.
+The separate [CR2 reader](cr2.md) supports selected full-resolution Bayer captures. The list below includes cameras outside that tested subset.
 
 | Family | Examples |
 | --- | --- |

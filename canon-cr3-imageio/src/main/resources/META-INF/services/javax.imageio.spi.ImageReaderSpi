@@ -1,2 +1,3 @@
 com.photographer.focusstack.cr3.imageio.CanonCr3ImageReaderSpi
 com.photographer.focusstack.dng.imageio.DngImageReaderSpi
+com.photographer.focusstack.dng.imageio.Cr2ImageReaderSpi

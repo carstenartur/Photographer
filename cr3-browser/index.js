@@ -1,3 +1,4 @@
+import {cr2Options} from './cr2.js';
 export { developRaw, renderPreview, canvasWriter } from './develop.js';
 
 async function run(operation, input, options, consume, signal) {
@@ -20,8 +21,8 @@ async function run(operation, input, options, consume, signal) {
   }
   // Release the Wasm heap and compressed input before allocating lens
   // rows and the output canvas. Transfer only the Bayer mosaic.
-  const raw = operation === 'strips' || operation === 'dngStrips'
-    ? await run(operation==='strips'?'raw':'dngRaw', input, undefined, undefined, signal) : null;
+  const raw = operation === 'strips' || operation === 'dngStrips' || operation === 'cr2Strips'
+    ? await run(operation==='strips'?'raw':operation==='cr2Strips'?'cr2Raw':'dngRaw', input, undefined, undefined, signal) : null;
   return workerRun(operation, input, options, consume, signal, raw);
 }
 
@@ -119,3 +120,10 @@ export async function decodeSequence(files, onStrip, {signal, ...options} = {}) 
     }
   }
 }
+
+export {openCR2,readCR2Metadata,extractCR2Preview} from './cr2.js';
+export const decodeCR2Raw = file => run('cr2Raw',file);
+export const decodeCR2 = (file,options) => run('cr2RGB',file,options);
+export const decodeCR2Preview = (file,options) => run('cr2Quick',file,options);
+export const decodeCR2Strips = (file,onStrip,options) =>
+  strips('cr2Strips',file,onStrip,cr2Options(options));

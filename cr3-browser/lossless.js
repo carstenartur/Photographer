@@ -1,7 +1,7 @@
 // Lossless Huffman JPEG (SOF3), one interleaved scan per DNG strip or tile.
 // Keep only two decoded rows for the spatial predictors.
 function requireJPEG(ok) {
-  if (!ok) throw Error('Unsupported or damaged DNG lossless JPEG');
+  if (!ok) throw Error('Unsupported or damaged lossless JPEG');
 }
 export function lossless(bytes,width,height,write) {
   let p=0, precision, components, predictor, shift, scan;

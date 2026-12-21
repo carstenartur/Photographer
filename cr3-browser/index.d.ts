@@ -104,3 +104,17 @@ export function decodeDNGPreview(file: ArrayBuffer | Blob, options?: Development
 export function decodeDNGStrips(file: ArrayBuffer | Blob,
   onStrip: (strip: RGB16Strip) => void | Promise<void>,
   options?: Development & {signal?:AbortSignal}): Promise<Omit<DNGImage,'data'>>;
+
+export function readCR2Metadata(file: ArrayBuffer | Blob): Promise<Metadata>;
+export function extractCR2Preview(file: ArrayBuffer | Blob): Promise<Blob>;
+export function openCR2(src: string | URL, options?: {signal?: AbortSignal}): {
+  readonly bytes: number;
+  readonly size: number | undefined;
+  metadata(): Promise<Metadata>;
+  preview(): Promise<Blob>;
+  file(): Promise<Blob>;
+};
+export function decodeCR2Raw(file: ArrayBuffer | Blob): Promise<RawImage>;
+export function decodeCR2(file: ArrayBuffer | Blob, options?: Development): Promise<RGB16>;
+export function decodeCR2Preview(file: ArrayBuffer | Blob, options?: Development & {maxEdge?:number}): Promise<RGB16>;
+export const decodeCR2Strips: typeof decodeStrips;
