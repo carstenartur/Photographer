@@ -22,8 +22,9 @@ from compare_jmh import compare_files, render_markdown, write_json  # noqa: E402
 
 DEFAULT_PATTERN = (
     r"com\.photographer\.focusstack\.cr3\.benchmark\."
-    r"(Cr3BoxParseBenchmark|Cr3MetadataBenchmark|Cr3PreviewExtractBenchmark|"
-    r"CrxLosslessDecodeBenchmark)\..*"
+    r"(?:(Cr3BoxParseBenchmark|Cr3MetadataBenchmark|Cr3PreviewExtractBenchmark|"
+    r"CrxLosslessDecodeBenchmark)\..*|"
+    r"Cr3ImageImportBenchmark\.importDefaultRgb16ViaImageIo$)"
 )
 DEFAULT_JMH_ARGS = (
     "-p", "sample=sample.cr3",
