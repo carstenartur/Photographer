@@ -1,4 +1,8 @@
-import {execute} from './engine.js';
+// SIMD workers only need TeaVM if they inspect the directory or decode a fallback partition.
+async function execute(...args) {
+  const engine = await import('./engine.js');
+  return engine.execute(...args);
+}
 
 const port = typeof self === 'undefined' ? (await import('node:worker_threads')).parentPort : self;
 

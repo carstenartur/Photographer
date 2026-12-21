@@ -77,6 +77,11 @@ def main():
                     fast = ['--mode', 'rgb16camera', '--memory-mode', 'FAST', '--workers', str(workers), '--reuse-destination']
                     extra = dict(base=fast, head=fast)
                 engines.pop('javaCamera', None)
+                engines.pop('npmFile', None)
+                # Retain the ArrayBuffer benchmark and separately measure fresh
+                # Node file reads without a caller-supplied RGB16 destination.
+                if args.npm and mode == 'default' and parallel > 1:
+                    engines['npmFile'] = engines[f'npm{parallel}'] + ['--file']
                 camera = mode == 'default' and (args.reuse_control or args.npm)
                 if camera:
                     engines['javaCamera'] = engines['head']
@@ -150,6 +155,8 @@ def main():
                     candidates.append(f'npm{parallel}')
                 if args.npm:
                     candidates.append('npm1')
+                if 'npmFile' in engines:
+                    candidates.append('npmFile')
                 for candidate in dict.fromkeys(candidates):
                     trials = list(zip(results[candidate], results['native'], strict=True))
                     worst_time = max(row[0] / ref[0] for row, ref in trials)

@@ -70,7 +70,7 @@ The default is 1. Two workers split alternating rows, four split the Bayer
 phases of every tile. RGB development uses Wasm SIMD for pixel pairs,
 a rolling lens cache per channel and two mirrored strips. With lens correction,
 workers own whole rows and share geometry across RGB. Each strip holds up to
-128 rows depending on scratch space, or 192 without lens correction.
+48 rows, or 192 without lens correction.
 Lens lookahead lives in the channel rings. After entropy decoding, the workers
 reuse compressed input space in their private copy for strips and tables. Without lens correction the tone curve runs as each row
 finishes. With correction it runs on the remapped strips.
@@ -83,7 +83,11 @@ Browsers need cross-origin isolation for shared memory, for example
 `Cross-Origin-Opener-Policy: same-origin` and
 `Cross-Origin-Embedder-Policy: require-corp` with same-origin assets.
 Without shared memory, or without SIMD for RGB, the normal path runs.
-Node 24 uses worker threads. Keep parallel.js, partition.js and dist/render.wasm
+Parallel File and Blob imports copy up to 4 MiB at a time into the shared
+workspace. Node 24 runs one lossless partition on the calling thread, which
+can block the event loop during each compute phase. Use a dedicated worker
+for latency-sensitive Node servers. Browser UI threads only coordinate.
+Keep parallel.js, partition.js and dist/render.wasm
 alongside the other package assets. Parallel calls share a queue, workers and
 scratch memory until five seconds of inactivity. For native lossless CRX V1, one TeaVM instance validates the directory.
 Workers read the checked plane extents directly from shared memory, decode
