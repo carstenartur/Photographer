@@ -117,4 +117,40 @@ class CalibrationControllerTest {
         assertEquals(0.5, CalibrationController.seconds("0.5\""));
         assertEquals(0.5, CalibrationController.seconds("0\"5"));
     }
+
+    @Test void zoomKeysSeparateVersionsAndRollbackPreservesCurrent(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var library = new CalibrationProfiles(dir);
+        var key = Key.of("cam", camera.getInfo(), 125, 4, 25);
+        var first = new CalibrationSeries.Profiles("""
+                {"model":"Canon","bits":14,"channels":[{"dynamicRangeEv":9},{"dynamicRangeEv":10},
+                {"dynamicRangeEv":10},{"dynamicRangeEv":11}]}
+                """, """
+                {"errors":[0.01,0.02,0.03]}
+                """);
+        var second = new CalibrationSeries.Profiles(first.sensor(), first.live().replace("0.03","0.05"));
+        library.save(key,first);
+        library.save(key,second);
+        assertNull(library.find(Key.of("cam", camera.getInfo(),125,4,50)));
+        var revisions = library.library("cam");
+        assertEquals(2,revisions.size());
+        var old = revisions.stream().filter(r -> !r.active()).findFirst().orElseThrow();
+        assertEquals(0.03, old.metrics().fitError());
+        assertThrows(IllegalArgumentException.class, () -> library.restore("other",old.version()));
+        assertThrows(IllegalArgumentException.class, () -> library.download("cam","../outside.json"));
+        library.restore("cam",old.version());
+        assertEquals(first,library.find(key));
+        assertEquals(3,library.library("cam").size());
+    }
+
+    @Test void plansSelectedLensCombinationsAndRejectsUnsupportedZoom() {
+        when(camera.zoom()).thenReturn(new CalibrationExposure.Zoom(10,0,50,5));
+        when(camera.apertures()).thenReturn(Set.of(4.,5.6));
+        var selection = new CalibrationController.Selection(false,false,java.util.List.of(4.,5.6),java.util.List.of(10,20));
+        var plan = wizard.prepare("cam",null,selection);
+        assertEquals(4,plan.steps().stream().filter(CalibrationController.Step::dark).count());
+        assertEquals(12,plan.steps().stream().filter(s -> s.control() >= 0).count());
+        assertThrows(IllegalArgumentException.class, () -> wizard.prepare("cam",null,
+                new CalibrationController.Selection(false,false,null,java.util.List.of(23))));
+        verify(camera,never()).captureForProcessing();
+    }
 }

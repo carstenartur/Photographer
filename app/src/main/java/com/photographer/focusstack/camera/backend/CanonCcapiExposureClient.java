@@ -66,10 +66,55 @@ final class CanonCcapiExposureClient implements ExposureCompensationProvider {
                 request(settingUrl("av"), HttpMethod.GET, null).path("value").asText(), choices);
     }
 
+    private java.util.Optional<String> writable(String path, HttpMethod method) {
+        return catalog.get().findOperation("/shooting/" + path, Set.of(HttpMethod.GET, method), false)
+                .map(CcapiEndpointCatalog.Endpoint::url);
+    }
+
+    Map<Double,String> apertureChoices() {
+        var url = writable("settings/av", HttpMethod.PUT);
+        Map<Double,String> values = new LinkedHashMap<>();
+        if (url.isPresent()) {
+            var list = request(url.get(), HttpMethod.GET, null).path("ability");
+            if (list.isArray()) for (var item : list) {
+                String label = item.asText();
+                if (label.matches("f/?[0-9]{1,2}([.][0-9]+)?")) {
+                    values.put(Double.parseDouble(label.replaceFirst("^f/?","")), label);
+                }
+            }
+        }
+        return values;
+    }
+
+    void aperture(double value) {
+        var wire = apertureChoices().get(value);
+        if (wire == null) throw new IllegalArgumentException("Aperture unavailable at this zoom position");
+        request(writable("settings/av", HttpMethod.PUT).orElseThrow(), HttpMethod.PUT, Map.of("value",wire));
+    }
+
+    CalibrationExposure.Zoom zoom() {
+        var url = writable("control/zoom", HttpMethod.POST);
+        if (url.isEmpty()) return null;
+        var state = request(url.get(), HttpMethod.GET, null);
+        var range = state.path("ability");
+        var zoom = new CalibrationExposure.Zoom(state.path("value").asInt(-1), range.path("min").asInt(-1),
+                range.path("max").asInt(-1), range.path("step").asInt(0));
+        if (zoom.min() < 0 || !zoom.supports(zoom.value())) throw rejected();
+        return zoom;
+    }
+
+    void zoom(int position) {
+        var state = zoom();
+        if (state == null || !state.supports(position)) throw new IllegalArgumentException("Invalid zoom position");
+        request(writable("control/zoom", HttpMethod.POST).orElseThrow(), HttpMethod.POST, Map.of("value",position));
+    }
+
     CalibrationExposure.Exposure currentExposure() {
         String iso = request(settingUrl("iso"), HttpMethod.GET, null).path("value").asText();
         String av = request(settingUrl("av"), HttpMethod.GET, null).path("value").asText();
-        return new CalibrationExposure.Exposure(Integer.parseInt(iso), Double.parseDouble(av.replaceFirst("^f/?", "")));
+        var lens = zoom();
+        return new CalibrationExposure.Exposure(Integer.parseInt(iso), Double.parseDouble(av.replaceFirst("^f/?", "")),
+                lens == null ? null : lens.value());
     }
 
     private String writableIso() {
@@ -125,7 +170,7 @@ final class CanonCcapiExposureClient implements ExposureCompensationProvider {
         }
     }
 
-    private JsonNode request(String url, HttpMethod method, Map<String, String> body) {
+    private JsonNode request(String url, HttpMethod method, Map<String, ?> body) {
         try {
             JsonNode response = rest.execute(url, method, request -> {
                 request.getHeaders().setAccept(java.util.List.of(MediaType.APPLICATION_JSON));

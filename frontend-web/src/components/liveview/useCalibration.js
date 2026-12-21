@@ -17,7 +17,7 @@ export function useCalibration(id, enabled) {
         if (data.profiles) {
           const profile = parseProfile(data.profiles.live,id);
           if (profile.iso === data.iso && profile.aperture === data.aperture) {
-            next = {id,profile,files:data.profiles};
+            next = {id,profile:{...profile,controlError:data.profiles.quality?.maximum},files:data.profiles};
           }
         }
       } catch {

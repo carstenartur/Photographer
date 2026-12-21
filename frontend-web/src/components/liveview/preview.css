@@ -24,3 +24,10 @@
 .calibration-wizard { overflow-wrap: anywhere; }
 .calibration-wizard progress { width: 100%; }
 .calibration-wizard ol { padding-inline-start: 1.5rem; }
+.calibration-library { margin-block: .8rem; overflow-x: auto; }
+.calibration-library label { display: block; margin-top: .75rem; }
+.calibration-library table { width: 100%; font-size: .9rem; border-collapse: collapse; }
+.calibration-library th, .calibration-library td { text-align: left; padding: .5rem; border-bottom: 1px solid #94a3b866; }
+.calibration-library button { margin: .2rem .4rem .2rem 0; }
+.iso-chart svg { display: block; max-width: 46rem; width: 100%; font: 12px system-ui; fill: currentColor; }
+.calibration-apertures { display: flex; flex-wrap: wrap; gap: .4rem; }

@@ -1,3 +1,4 @@
+import ProfileLibrary from '../components/liveview/ProfileLibrary';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { parseProfile } from '../components/liveview/rawProfile';
@@ -107,6 +108,7 @@ function CameraDisplay({ id }) {
       <button type="button" disabled={calibrating} onClick={() => setEnabled(!enabled)}>{enabled ? 'Stop preview' : 'Start preview'}</button>
     </header>
     <PreviewStage profile={profile} warning={warning} mode={mode === 'RAW zebra' && !profile ? 'Off' : mode} limit={limit} id={id} enabled={enabled && !calibrating} guides={guides} reference={reference}/>
+    <ProfileLibrary id={id} disabled={calibrating}/>
     <div className="camera-live-controls">
       <fieldset><legend>Preview analysis</legend>
         <label>Display aid <select value={mode} onChange={e => setMode(e.target.value)}>
