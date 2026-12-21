@@ -8,6 +8,8 @@ import com.photographer.focusstack.common.camera.CameraBackend;
 import com.photographer.focusstack.common.camera.CaptureResult;
 import com.photographer.focusstack.common.camera.ProcessingCaptureProvider;
 import com.photographer.focusstack.cr3.cli.CalibrationSeries;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
@@ -24,6 +26,7 @@ import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+@Tag(name = "Camera calibration")
 @RestController
 @RequestMapping({ApiPaths.V1 + "/cameras/{id}/calibration", ApiPaths.LEGACY + "/cameras/{id}/calibration"})
 public class CalibrationController {
@@ -44,6 +47,7 @@ public class CalibrationController {
                        List<Integer> isos, List<Step> steps) {}
     public record Match(int iso, double aperture, CalibrationSeries.Profiles profiles) {}
 
+    @Operation(summary = "Find the calibration profile for the current camera settings")
     @PostMapping("/current")
     public Match current(@PathVariable String id) throws IOException {
         var key = preview.calibrationKey(id);
@@ -120,9 +124,11 @@ public class CalibrationController {
         return List.copyOf(result);
     }
 
+    @Operation(summary = "Prepare calibration at the current ISO")
     @PostMapping("/plan")
     public Plan plan(@PathVariable String id, Principal owner) { return prepare(id, owner, false); }
 
+    @Operation(summary = "Prepare calibration across supported ISO values")
     @PostMapping("/plan-all")
     public Plan planAll(@PathVariable String id, Principal owner) { return prepare(id, owner, true); }
 
@@ -156,6 +162,7 @@ public class CalibrationController {
         return run;
     }
 
+    @Operation(summary = "Cancel a calibration run")
     @PostMapping("/cancel")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@PathVariable String id, Principal owner, @RequestBody Command command) {
@@ -163,6 +170,7 @@ public class CalibrationController {
         runs.remove(command.token(), run);
     }
 
+    @Operation(summary = "Capture the next live view and CR3 pair")
     @PostMapping("/pair")
     public Result pair(@PathVariable String id, Principal owner, @RequestBody Command command) {
         var run = lookup(id, owner, command);
