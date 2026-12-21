@@ -136,15 +136,6 @@ Tone-disabled, linear and Bayer reads receive no tone-table reserve. Worker
 limits remain automatic and CPU-derived, subject to the existing memory policy.
 [Complete-import evidence and reproduction](optical-tone-performance-2026-11-25/README.md)
 
-### Quantizing sRGB16
-
-The display transfer interpolates between precomputed endpoints using a 144 KiB
-table shared across threads. The table stores the start and rise of each segment
-in one word. An error bound determines whether the rounded 16-bit code is
-unambiguous. Near a rounding boundary the encoder evaluates the original power
-function. The linear part of the transfer also uses the original formula.
-[Encoder and error bound](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/Srgb16Encoder.java)
-
 ### Caller-supplied RGB16 storage
 
 For EXIF orientations 5–8, source columns become destination rows. Normal-memory RGB16 development visits up to 32 neighboring source columns over 128 rows at a time. The next scanline revisits the same destination cache lines. Each tile includes a one-column interpolation halo, and the shared normalization code uses the original sensor coordinates for black levels and white balance. [Transposed RGB16 development](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/TransposedRgb16Rows.java)
