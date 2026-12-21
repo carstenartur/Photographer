@@ -17,6 +17,10 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     },
+    "./node": {
+      "types": "./node.d.ts",
+      "node": "./node.js"
+    },
     "./http": {
       "types": "./http.d.ts",
       "default": "./http.js"
@@ -32,6 +36,8 @@
     "demo.html",
     "index.js",
     "index.d.ts",
+    "node.js",
+    "node.d.ts",
     "worker.js",
     "engine.js",
     "parallel.js",

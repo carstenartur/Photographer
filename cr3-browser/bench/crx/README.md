@@ -91,7 +91,7 @@ the two synthetic 2016 × 1344 radial profiles each ran 12 measured iterations
 per size. Both profiles were fastest at 28, so we kept 28 despite the
 prediction of 26. For Node with four workers, each uncapped strip size
 had one warmup and two measured full imports per photo. The fit picked
-128 row pairs. Production caps this by available scratch space. These
+128 row pairs. The reusable import sweep below supersedes this setting. These
 short sweeps guide parameter selection only. Use compare_imports.py for
 end-to-end comparisons with the previous revision and LibRaw.
 
@@ -119,3 +119,25 @@ After warming up at 192, measure 128, 64, 256, 192, two non-overlapped
 Only overlapped samples enter the fit. Use the separate
 [streaming benchmark](../../../scripts/benchmarks/README.md#java-streaming-and-destination-reuse)
 for sustained imports without forced collection.
+
+### Reusable camera RGB16 imports
+
+Run the same Regelsuche 0.5.5 BandFit command with `reuse.txt`. Column
+three is the work unit (Java blocks per claim at a fixed 56-row strip,
+Node mirrored row pairs per band). Column four is median elapsed ms on
+a local four-worker sweep, excluding output checks. Java used three
+warmups and two observations per setting in a shared JVM, Node one warmup
+and four observations per process in each direction. Both reopen the
+file and reuse the RGB16 destination. The fitted minima among tested
+sizes were 2 and 96 respectively. Use 48 pairs if this fits an additional
+channel ring into the spent compressed input. The sweep selects candidates only.
+
+For independent verification use `compare_imports.py` with the two
+benchmark jars, native executable and
+`--reuse-control control/cr3-browser/target/npm/index.js`. Each arm runs
+in its own process. Compare Java FAST and Node file imports with their
+own previous output hashes and with LibRaw quality 0, sRGB, 16 bits.
+Rendering algorithms differ across engines. Include destination storage
+in peak RSS, exclude checksums from timing and check each capture and
+round separately. A green correctness check alone says nothing about
+the 0.80 elapsed and strictly below 1.00 RSS thresholds.

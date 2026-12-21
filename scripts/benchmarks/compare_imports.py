@@ -24,6 +24,7 @@ def main():
     parser.add_argument('--warmup', type=int, default=4)
     parser.add_argument('--iterations', type=int, default=5)
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--reuse-control', type=Path, help='Previous npm index.js for paired reusable RGB16 imports')
     parser.add_argument('--streaming', action='store_true',
                         help='Compare full RGB16 ImageIO, LOW_MEMORY, strip callbacks and reusable destinations')
     parser.add_argument('--npm', action='store_true', help='Compare staged npm single and parallel imports')
@@ -41,6 +42,14 @@ def main():
     java = ['java', *heap, '-XX:ActiveProcessorCount=' + str(workers), '-cp']
     engines = {'base': java + [args.base, PROBE], 'head': java + [args.head, PROBE],
                'native': [args.native]}
+    if args.reuse_control:
+        if args.npm or args.streaming or args.isolated or workers not in (2, 4) or args.warmup < 1:
+            parser.error('Paired reuse requires 2 or 4 workers, warmup and no other modes')
+        parallel = workers
+        env['MALLOC_ARENA_MAX'] = '2'
+        node = ['node', 'cr3-browser/bench/import.mjs', '--workers', str(workers), '--reuse']
+        engines['npmBase'] = node + ['--package', str(args.reuse_control)]
+        engines[f'npm{parallel}'] = node + ['--file']
     if args.npm_control and not args.npm:
         parser.error('--npm-control requires --npm')
     if args.npm:
@@ -60,8 +69,11 @@ def main():
     print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations} isolated={args.isolated}')
     with args.output.open('w') as stream:
         for name in args.samples:
-            for mode in (('default',) if args.streaming else ('sensor', 'default')):
+            for mode in (('default',) if args.streaming or args.reuse_control else ('sensor', 'default')):
                 extra = {}
+                if args.reuse_control:
+                    fast = ['--mode', 'rgb16camera', '--memory-mode', 'FAST', '--workers', str(workers), '--reuse-destination']
+                    extra = dict(base=fast, head=fast)
                 if args.streaming:
                     low = ['--mode', 'rgb16camera', '--memory-mode', 'LOW_MEMORY']
                     extra = {'lowBase': low, 'low': low, 'strips': ['--mode', 'strips'],
@@ -99,31 +111,37 @@ def main():
                     raise ValueError(f'npm RGB changed: {name} {npm_rgb}')
                 if len(fingerprints) != 1:
                     raise ValueError(f'Output changed: {name} {mode} {fingerprints}')
+                label = 'reuse' if args.reuse_control else mode
                 summary = {k: list(map(median, zip(*v))) for k, v in results.items()}
                 for engine, (ms, cpu, rss) in summary.items():
-                    print(f'{name} {mode} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
+                    print(f'{name} {label} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
                 pairs = [('head', 'base')]
                 if args.streaming:
                     pairs += [('low', 'lowBase'), ('strips', 'head'), ('reuse', 'head')]
-                if args.npm_control:
+                if args.npm_control or args.reuse_control:
                     pairs.append((f'npm{parallel}', 'npmBase'))
-                    if parallel > 1:
+                    if parallel > 1 and not args.reuse_control:
                         pairs.append(('npm1', 'npmBase1'))
                 for candidate, control in pairs:
                     time_saved = 1 - summary[candidate][0] / summary['native'][0]
                     control_saved = 1 - summary[candidate][0] / summary[control][0]
                     rss_saved = 1 - summary[candidate][2] / summary[control][2]
-                    print(f'{name} {mode} {candidate} time saved vs LibRaw {time_saved:+.1%}, '
+                    print(f'{name} {label} {candidate} time saved vs LibRaw {time_saved:+.1%}, '
                           f'time saved vs {control} {control_saved:+.1%}, '
                           f'peak RSS saved vs {control} {rss_saved:+.1%}', flush=True)
                 # Compare within each round. A fast run must not mask a slow
                 # capture or a peak above the independent process on another run.
-                for candidate in dict.fromkeys(['head', *extra] + ([f'npm{parallel}', 'npm1'] if args.npm else [])):
+                candidates = ['head', *extra]
+                if args.npm or args.reuse_control:
+                    candidates.append(f'npm{parallel}')
+                if args.npm:
+                    candidates.append('npm1')
+                for candidate in dict.fromkeys(candidates):
                     trials = list(zip(results[candidate], results['native'], strict=True))
                     worst_time = max(row[0] / ref[0] for row, ref in trials)
                     worst_rss = max(row[2] / ref[2] for row, ref in trials)
                     met = worst_time <= 0.8 and worst_rss < 1
-                    print(f'{name} {mode} {candidate} vs LibRaw worst round ratios '
+                    print(f'{name} {label} {candidate} vs LibRaw worst round ratios '
                           f'time={worst_time:.3f} RSS={worst_rss:.3f} '
                           f'20% less time and lower RSS: {met}', flush=True)
                 print('Head time reduction', *(f'{k} {1-summary["head"][0]/summary[k][0]:+.1%}'

@@ -393,7 +393,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         // mirrored patches share the existing tile's radiance storage.
         private static final int BLOCK = 28;
         private static final int STRIP = 2 * BLOCK;
-        private static final int BLOCKS_PER_CLAIM = 4;
+        private static final int BLOCKS_PER_CLAIM = 2;
         private static final int EDGE = Tile.EDGE;
         private static final int PATCH = EDGE * EDGE;
 

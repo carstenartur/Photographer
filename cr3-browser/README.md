@@ -464,3 +464,23 @@ Callbacks run synchronously in vertical slice order. Several segments
 can share a y coordinate. Discard partial output if decoding rejects.
 The existing async `decodeCR2Strips` interface still produces complete
 horizontal strips and retains the mosaic.
+
+### Local files in Node.js (next release)
+
+For repeated full RGB16 imports with shared Wasm memory and SIMD, the
+Node entry point opens each file inside the worker queue and reads it
+directly into shared scratch. Use two or four workers (default four).
+The regular file must be at most 128 MiB. For lossless files the caller
+runs one partition and the remaining partitions run in worker threads.
+Use a dedicated calling thread if event-loop latency is important.
+
+```js
+import {decodeCR3File} from '@carstenhammer/cr3-decoder/node';
+
+const first = await decodeCR3File('frame-1.cr3');
+// Finish consuming first.data before overwriting it with a same-size frame.
+const next = await decodeCR3File('frame-2.cr3', {destination: first.data});
+```
+
+The optional destination must have exactly three Uint16 samples per
+developed pixel. A failed import can leave it partially written.
