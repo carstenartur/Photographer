@@ -1,0 +1,83 @@
+# CRX streaming band calibration
+
+The Java RGB16 low-memory image assembly uses 128 output rows per callback.
+The JavaScript forward path defaults to 64 rows. Applications can set their
+own band height with Java decodeRgb16Strips or JavaScript decodeCR3Rows.
+Neither decoder needs Regelsuche at runtime.
+
+We used the G5 X Mark II lossless sample from the ImageIO tests and C-RAW
+3506 from [the gallery manifest](../../photos/SOURCES.txt). Each process
+discards one warm-up per file, then tries five sizes twice in reversed order.
+The recorded fields are runtime, filename, rows, elapsed milliseconds and
+checksum. Java checks every 64th green sample per row with CRC32. Node hashes
+all RGB16 output with SHA-256. Both check every run against the warm-up.
+Times include opening, development and checksums. Compare sizes within one
+runtime only.
+
+| Mean ms | 8 | 16 | 32 | 64 | 128 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Java lossless | 13821 | 10607 | 7401 | 6326 | 6902 |
+| Java C-RAW | 5931 | 6083 | 5672 | 5672 | 5605 |
+| Node lossless | 4415 | 3663 | 3540 | 4231 | 3586 |
+| Node C-RAW | 3219 | 2982 | 3051 | 3138 | 3016 |
+
+BandFit divides elapsed times by the mean for each capture and runtime.
+Regelsuche 0.5.5 fits a constant plus terms proportional to rows and
+1/rows to model working-set cost and per-band overhead. The minimum over
+the five candidates gives the defaults above. These estimates differ from
+individual observed minima. Two passes on a shared host and one camera
+cannot establish a universal optimum or a performance advantage over LibRaw.
+
+## Reproduce from the repository root
+
+Use JDK 25 and Node 24. Build cr3-core with dependencies and the browser
+WASM first. Set CP to the core runtime classpath, including SLF4J, and
+CRAW to the downloaded 3506.cr3. To refit only, skip the first block and
+use the checked-in timings.txt.
+
+```sh
+D=cr3-browser/bench/crx
+S=canon-cr3-imageio/src/test/resources/samples/sample.cr3
+out=$(mktemp -d)
+javac -cp "$CP" -d "$out" "$D/Bands.java"
+java -XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xmx96m -cp "$out:$CP" Bands "$S" "$CRAW" > "$out/timings.txt"
+node --max-old-space-size=96 "$D/bands.mjs" "$S" "$CRAW" >> "$out/timings.txt"
+```
+
+```sh
+D=cr3-browser/bench/crx
+mvn dependency:get -Dartifact=io.github.carstenartur:regelsuche-math-algorithms:0.5.5
+JAR=$HOME/.m2/repository/io/github/carstenartur/regelsuche-math-algorithms/0.5.5/regelsuche-math-algorithms-0.5.5.jar
+out=${out:-$(mktemp -d)}
+javac -cp "$JAR" -d "$out" "$D/BandFit.java"
+java -cp "$out:$JAR" de.regelsuche.math.algorithms.scientific.BandFit "$D/timings.txt"
+```
+
+Pass "$out/timings.txt" as the last argument to fit fresh measurements.
+
+## Full RGB16 process comparison on Linux
+
+This separate probe reopens each file four times in the same process, discards
+the first duration and reports the median and all three remaining durations
+in milliseconds. Peak RSS in MiB includes warm-up, runtime and output.
+Each file and engine gets its own process. Keep the machine idle and check
+the individual times before drawing conclusions.
+
+Java explicitly selects LOW_MEMORY. Node uses the single-worker full decoder.
+Both use their camera rendering defaults. The shared native probe requests
+LibRaw linear RGB16 with camera white balance, bilinear interpolation and
+no automatic brightness or rotation. Cropping, tone and optical corrections
+differ. This measures application costs for these configurations. For
+the normal ImageIO path and worker comparisons see the
+[import benchmark](../../../scripts/benchmarks/compare_imports.py).
+
+From the repository root with CP, S, CRAW, D and out as above, and LibRaw
+development headers installed, run the following commands.
+
+```sh
+c++ -O3 "$D/../cr2/compare.cpp" -lraw -o "$out/compare"
+javac -cp "$CP" -d "$out" "$D/Full.java"
+export OMP_NUM_THREADS=2 MALLOC_ARENA_MAX=2
+export JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=2 -XX:+UseSerialGC -Xms12m"
+LIBRAW_BENCH="$out/compare" CP="$out:$CP" python3 "$D/full.py" "$S" "$CRAW"
+```

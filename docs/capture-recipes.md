@@ -44,3 +44,44 @@ All paths below require the local user's authentication. A saved recipe can be t
 | `GET /runs/{id}/frames/{frameId}/original` | Download an owner-scoped retained original |
 
 Run `mvn -B test -pl app -am -Dtest=ExposureBracketTest,RecipeCaptureServiceTest,CanonCcapiExposureClientTest,CaptureRecipeServiceTest,CaptureRecipeControllerTest -Dsurefire.failIfNoSpecifiedTests=false` for focused software coverage. These tests complement the [canonical product verification](developer/contributing.md).
+
+## External camera agent
+
+Run Photographer on the host connected to the camera. The Python 3.9+ client uses
+the existing capture recipe API. It does not install software on the camera or
+change its firmware. Save the following recipe as `sweep.json`.
+
+```json
+{"operation":"focus-stack","frames":3,"focusStep":-2,"settleTimeMs":50}
+```
+
+```bash
+python3 scripts/camera_agent.py simulate sweep.json
+```
+
+The offline preview shows the earliest shutter times, excluding lens movement,
+exposure and transfer time. The host moves focus **before every frame**, including
+the first. Use -3 to -1 for near or 1 to 3 for far, 2–1000 frames and 0–10000 ms
+settling time. Steps are relative, not physical distances. Set exposure on the
+camera. The agent does not restore focus or accept exposure overrides.
+
+`capabilities` queries the selected profile without moving focus or releasing
+the shutter. `focus: true` indicates relative focus control through Photographer,
+not support for running code on the camera. **`start` triggers real captures**
+and checks for this capability before saving a recipe.
+Replace the example origin, username and camera profile ID. The client prompts
+for the password. HTTP is allowed only on `127.0.0.1` or `[::1]`.
+
+```bash
+server=https://photographer.example
+python3 scripts/camera_agent.py capabilities --server "$server" --user alice --camera cam
+python3 scripts/camera_agent.py start sweep.json --server "$server" --user alice --camera cam
+python3 scripts/camera_agent.py status RUN_UUID --server "$server" --user alice
+python3 scripts/camera_agent.py cancel RUN_UUID --server "$server" --user alice
+```
+
+Use the returned run `id` for `RUN_UUID`. Each start
+saves a recipe and submits one asynchronous run. The host must stay running
+and connected to the camera, but the client can disconnect. Check run history
+before retrying a lost response to avoid duplicate captures. Cancellation is
+cooperative. Check status again to confirm.

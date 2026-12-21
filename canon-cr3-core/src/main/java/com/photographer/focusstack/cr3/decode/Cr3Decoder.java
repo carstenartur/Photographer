@@ -1,6 +1,7 @@
 package com.photographer.focusstack.cr3.decode;
 
 import com.photographer.focusstack.cr3.Cr3Exception;
+import com.photographer.focusstack.cr3.raw.Cr3Workers;
 import com.photographer.focusstack.cr3.bmff.Cmp1Box;
 import com.photographer.focusstack.cr3.container.Cr3Container;
 import com.photographer.focusstack.cr3.container.Cr3Parser;
@@ -80,6 +81,9 @@ public final class Cr3Decoder implements AutoCloseable {
     private Cr3Metadata metadata;
     private Cr3ColorData captureColorData;
     private boolean captureColorDataRead;
+    // Per decoder/sample. Changing the active margin invalidates the optical-black estimate.
+    private BlackLevel maskedBlack;
+    private int maskedColumns;
     /**
      * Positional access to the same file handle as the owned input stream.
      * Null for streams supplied by the caller.
@@ -390,6 +394,7 @@ public final class Cr3Decoder implements AutoCloseable {
         this.metadata = null;
         this.captureColorData = null;
         this.captureColorDataRead = false;
+        this.maskedBlack = null;
     }
 
     /**
@@ -519,6 +524,31 @@ public final class Cr3Decoder implements AutoCloseable {
             throw new IllegalArgumentException("RGB region must be within the developed image");
         }
         var match = resolveLens(options, fullArea);
+        if (options.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY && (orientation == 1 || match == null)
+                && options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && destination == null
+                && (outputRegion == null || bounds.equals(outputRegion)) && xStep == 1 && yStep == 1
+                && (match == null || options.applySrgbConversion())) {
+            long sites = (long) fullArea.width * fullArea.height;
+            var planned = memoryOptions(options, track, ImageBytes.rgb(true, sites, sites, false, orientation, false),
+                    fullArea.width);
+            BufferedImage[] result = new BufferedImage[1];
+            streamRgb(planned, track, fullArea, match, 128, (y, strip) -> {
+                if (y == 0) {
+                    var model = strip.getColorModel();
+                    var raster = strip.getRaster().createCompatibleWritableRaster(bounds.width, bounds.height);
+                    result[0] = new BufferedImage(model, raster, false, null);
+                }
+                // An oriented sensor band occupies a column range after transposition.
+                boolean transpose = orientation >= 5 && orientation <= 8;
+                int extent = transpose ? strip.getWidth() : strip.getHeight();
+                int offset = switch (orientation) {
+                    case 3, 4, 6, 7 -> fullArea.height - y - extent;
+                    default -> y;
+                };
+                result[0].getRaster().setRect(transpose ? offset : 0, transpose ? 0 : offset, strip.getRaster());
+            });
+            return result[0];
+        }
         if (match != null) LOG.info("RGB optical profile {}", match.description());
         OpticalCorrection lens = match == null ? null : match.correction();
         BufferedImage rgb;
@@ -593,13 +623,93 @@ public final class Cr3Decoder implements AutoCloseable {
         void accept(int firstRow, BufferedImage strip) throws IOException;
     }
 
-    /** Decode CRX once. Keep the 16-bit mosaic plus one RGB window and its optical margins. */
+    /** Stream unrotated CRX through a moving Bayer window. Optical black can require a calibration pass.
+     * Rotated output retains the random-access mosaic. Discard partial strips on failure. */
     public void decodeRgb16Strips(Cr3DecodeOptions settings, int rows, StripConsumer consumer)
             throws Cr3Exception, IOException {
         var options = settings.copy().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN);
         if (rows < 1 || rows > 1024) throw new IllegalArgumentException("Expected 1..1024 rows");
         java.util.Objects.requireNonNull(consumer);
-        prepareStrips(options).render(rows, consumer);
+        if (orientation() != 1) {
+            prepareStrips(options).render(rows, consumer);
+            return;
+        }
+        var track = rawTrack();
+        var area = processedArea(options, track);
+        streamRgb(options, track, area, resolveLens(options, area), rows, consumer);
+    }
+
+    private BlackLevel streamingBlack(Cr3DecodeOptions options, RawTrack track, CrxSensorDecoder sensor)
+            throws Cr3Exception, IOException {
+        if (!options.applyBlackLevel()) return null;
+        if (options.pedestalStrategy() == Cr3DecodeOptions.PedestalStrategy.EXPERIMENTAL_REFERENCE_MATCH) {
+            return BlackLevel.global(options.experimentalPedestalLevel());
+        }
+        int columns = metadata == null ? 0 : metadata.activeAreaLeft();
+        if (maskedBlack != null && maskedColumns == columns) return maskedBlack;
+        var ob = ObBlackLevelEstimator.forSensor(track.width, track.height, columns);
+        if (ob != null) {
+            // The normalization uses a frame-wide minimum, including the masked bottom rows.
+            sensor.decodeSelectedRows(ob::addPlaneRow, options.maxWorkers(),
+                    (x, y, w, h) -> x < columns ? h : 0, false);
+        }
+        return calibratedBlack(ob, columns);
+    }
+
+    private BlackLevel calibratedBlack(ObBlackLevelEstimator ob, int columns) {
+        if (ob == null) return resolveBlackLevelResolution(null).blackLevel();
+        var result = resolveBlackLevelResolution(ob.blackLevel()).blackLevel();
+        maskedColumns = columns;
+        maskedBlack = result;
+        return result;
+    }
+
+    private void streamRgb(Cr3DecodeOptions options, RawTrack track, Rectangle area, LensSource.Match lens,
+                           int rows, StripConsumer consumer) throws Cr3Exception, IOException {
+        if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
+        var sensor = prepareSensor(track);
+        var black = streamingBlack(options, track, sensor);
+        int white = Math.max(1, ((1 << track.depth)-1) - (black == null ? 0 : effectiveMinBlackLevel(black)));
+        var balance = gains(options);
+        var transform = matrix(options);
+        var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        var calibration = lens == null || area.width < 2 || area.height < 2 ? null
+                : lens.correction().select16(area.width, area.height, new Rectangle(area.width, area.height),
+                        1, 1, options.lensShadingStrength());
+        int count = Math.ceilDiv(area.height, rows);
+        var grids = new OpticalCorrection.Selection[count];
+        var sources = new Rectangle[count];
+        int[] first = new int[count];
+        // Non-monotone lens mappings can revisit earlier source rows. Retain the earliest
+        // future tap, one interpolation neighbour and an even origin for crop-local CFA.
+        int earliest = area.height;
+        for (int i = count-1; i >= 0; i--) {
+            int y = i*rows, height = Math.min(rows, area.height-y);
+            grids[i] = calibration == null ? null : calibration.strip(y, height);
+            sources[i] = grids[i] == null ? new Rectangle(0,y,area.width,height) : grids[i].sourceBounds();
+            earliest = Math.min(earliest, Math.max(0, sources[i].y-1) & ~1);
+            first[i] = earliest;
+        }
+        int[] ends = new int[count];
+        for (int i = 0; i < count; i++) {
+            var region = sources[i];
+            ends[i] = Math.max(i == 0 ? 0 : ends[i-1], Math.min(area.height, region.y+region.height+1));
+            region.translate(0, -first[i]);
+        }
+        int workers = Cr3Workers.count(options.maxWorkers(), Integer.MAX_VALUE);
+        boolean overlap = workers > 1 && count > 1 && rows <= 256
+                && options.memoryMode() != Cr3DecodeOptions.MemoryMode.LOW_MEMORY;
+        var render = overlap ? options.copy().maxWorkers(workers-1) : options;
+        int orientation = orientation();
+        var window = new CrxRowWindow(sensor, track.width, area);
+        window.process(first, ends, overlap, (i, samples) -> {
+            var image = BayerDemosaicer.develop16(samples, area.width, ends[i]-first[i], pattern,
+                    black, area.x, area.y+first[i], balance, white, transform, sources[i], orientation,
+                    render.applySrgbConversion(), render.maxWorkers());
+            if (grids[i] != null) image = grids[i].render(image, render.maxWorkers());
+            finishLook(render, image);
+            return image;
+        }, (i, strip) -> consumer.accept(i*rows, strip));
     }
 
     @FunctionalInterface
@@ -945,7 +1055,7 @@ public final class Cr3Decoder implements AutoCloseable {
         BlackLevel black = null;
         if (options.applyBlackLevel()) {
             black = experiment ? BlackLevel.global(options.experimentalPedestalLevel())
-                    : resolveBlackLevelResolution(ob == null ? null : ob.blackLevel()).blackLevel();
+                    : calibratedBlack(ob, blackColumns);
             minBlackLevelSubtracted = effectiveMinBlackLevel(black);
         }
 

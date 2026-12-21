@@ -29,6 +29,22 @@ class CrxSensorDecoderTest {
     private static final CrxHeader.CodecVersion V1 = CrxHeader.CodecVersion.V1;
 
     @Test
+    void orderedCursorsAreIndependentAndRespectOffsetsAndPlaneIndices() throws Exception {
+        var decoder = CrxSensorDecoder.prepare(track(), 4, 2, 14, V1, CMP);
+        var first = decoder.openRows();
+        var second = decoder.openRows();
+        short[] frame = new short[10];
+        assertThrows(IllegalArgumentException.class, () -> first.read(frame, 7));
+        assertTrue(first.read(frame, 1));
+        assertTrue(second.read(frame, 1));
+        assertTrue(first.read(frame, 5));
+        assertFalse(first.read(frame, 1));
+        assertArrayEquals(new short[]{0,8192,8193,8194,8195,8196,8197,8198,8199,0}, frame);
+        assertTrue(second.read(frame, 1));
+        assertEquals(8196, frame[1]);
+    }
+
+    @Test
     void serialOverloadsKeepDirectoryOrderAndParallelWorkersDeliverEverySample() throws Exception {
         try (var input = new MemoryCacheImageInputStream(new ByteArrayInputStream(track()))) {
             var decoder = CrxSensorDecoder.prepare(input, 0, HEADER + 64, 4, 2, 14, V1, CMP);

@@ -74,3 +74,7 @@ mvn -B test -pl app -am \
 ```
 
 The focus tests compare identical mean sharpness with different spatial coverage, check a greedy counterexample and cross-check 80 small instances with independent subset enumeration. The dither tests cover a rational periodic benchmark, cropped and masked boundaries, missing exposures, large-patch limits and translations recovered from synthetic star images. Multipart tests decode real PNG streams through the public endpoints. These controlled fixtures evaluate the implementation. Sensitivity to noise, texture and optical conditions requires held-out acquisitions.
+
+## Reproducing a measurement plan
+
+Photographer uses [Regelsuche (RRID:SCR_029478)](https://scicrunch.org/resolver/SCR_029478) for minimum-cover focus selection, calibrated portrait capture planning and effective-resistance analysis of registered astronomical frames. See [calibrated portrait](calibrated-portrait.md) and [focus benchmark](focus-benchmark.md). Cite the exact SDK artifact used. The resource RRID and [concept DOI](https://doi.org/10.5281/zenodo.20951899) do not identify a particular SDK build.

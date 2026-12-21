@@ -1,4 +1,4 @@
-import { correct, correctedPairs, tone } from './optics.js';
+import { correct, correctedPairs, geometry, tone } from './optics.js';
 
 // Display approximation fitted jointly on CC0 samples 4696, 5634 and 4654.
 // Rows sum to one so this transform preserves a balanced neutral axis.
@@ -279,4 +279,70 @@ export function canvasWriter(canvas) {
     }
     context.putImageData(scratch, 0, y, 0, 0, width, height);
   };
+}
+
+// A CRX cursor returns complete sensor rows from every horizontal tile. Keep
+// three Bayer rows and the vertical support of the lens transform. The
+// mirrored lookup must use the upper row's coordinates for both halves.
+export async function developForward(meta, read, options = {}, consume, batch = 64) {
+  if(!Number.isInteger(batch) || batch<1 || batch>256) throw RangeError('Expected 1..256 CRX rows');
+  const {width:stride,height,pattern}=meta;
+  const [left,top,w,h]=options.crop===false?[0,0,stride,height]:meta.activeArea;
+  if(w<2 || h<2 || left<0 || top<0 || left+w>stride || top+h>height)
+    throw RangeError('Invalid CRX crop');
+  const data=new Uint16Array(3*stride);
+  const {m,black,metadata}=calibration({...meta,data},options);
+  const render=bayerSegment(data,left,top,w,pattern,pattern.indexOf('R'),m,black);
+  const {corrected,toned,shading}=settings(w,h,meta,options);
+  const info={width:w,height:h,bitDepth:16,metadata,corrected,toned};
+  const pitch=3*w;
+  let pair=new Uint16Array(pitch*(consume?Math.min(batch,h):h));
+  const grid=corrected && geometry(w,h,meta.profile,shading,true);
+  const cache=grid && Array.from({length:3},()=>new Float32Array(grid.capacity));
+  const line=grid && new Uint16Array(pitch);
+  let input=0, source=0, band, offset=0;
+  function unpack() {
+    if(!band || offset===band.length) {
+      const n=Math.min(batch,height-input);
+      band=read(n);
+      if(!band || band.length!==stride*n) throw Error('Short CRX band');
+      offset=0;
+    }
+    const y=input++-top;
+    if(y>=0 && y<h) data.set(band.subarray(offset,offset+stride),(y%3)*stride);
+    offset+=stride;
+  }
+  function demosaic(y,output,start) {
+    while(input<=top+Math.min(y+1,h-1)) unpack();
+    const base=(y%3)*stride;
+    const up=((y===0?1:y-1)%3)*stride-base;
+    const down=((y===h-1?h-2:y+1)%3)*stride-base;
+    render(y,output,start,base,up,down,0,w);
+  }
+  for(let y=0;y<h;y+=batch) {
+    const count=Math.min(batch,h-y);
+    const start=consume?0:pitch*y;
+    for(let i=y;i<y+count;i++) {
+      const dest=start+(i-y)*pitch;
+      if(!grid) {
+        demosaic(i,pair,dest);
+        continue;
+      }
+      while(source<Math.min(h,i+grid.reach+1)) {
+        demosaic(source,line,0);
+        const mirror=h-1-source;
+        for(let c=0;c<3;c++)
+          grid.fill(cache[c],Math.min(source,mirror),line,source<=mirror?c:-1,source>mirror?c:-1);
+        source++;
+      }
+      const mirror=h-1-i;
+      for(let c=0;c<3;c++)
+        grid.write(cache[c],Math.min(i,mirror),c,pair,i<mirror?dest+c:-1,i>=mirror?dest+c:-1);
+    }
+    if(y+count===h) while(input<height) unpack();
+    if(toned) applyLook(pair.subarray(start,start+count*pitch),metadata,options);
+    if(consume) pair=await consume({pair,y,count,lower:0,width:w,height:h});
+  }
+  if(!consume) info.data=pair;
+  return info;
 }

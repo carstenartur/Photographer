@@ -14,6 +14,8 @@ import com.photographer.focusstack.cr3.processing.ToneModel;
 import com.photographer.focusstack.cr3.processing.DualIlluminantColorMatrix;
 import com.photographer.focusstack.cr3.processing.LensCalibration;
 import org.teavm.jso.JSExport;
+import org.teavm.jso.JSFunctor;
+import org.teavm.jso.JSObject;
 import org.teavm.jso.JSBody;
 import org.teavm.jso.typedarrays.Int32Array;
 import org.teavm.jso.typedarrays.Int8Array;
@@ -22,6 +24,21 @@ import org.teavm.jso.typedarrays.Int16Array;
 import java.io.IOException;
 
 public final class Decoder {
+    @JSFunctor
+    public interface Rows extends JSObject {
+        Int16Array read(int count);
+    }
+
+    private static Rows rows;
+
+    /** Transfer the cursor to its caller before JS yields to another decode. */
+    @JSExport
+    public static Rows takeRows() {
+        var result = rows;
+        rows = null;
+        return result;
+    }
+
     private static String metadata;
     private static Int32Array planes;
     @JSExport public static Int32Array planes() { return planes; }
@@ -41,11 +58,21 @@ public final class Decoder {
     @JSExport
     public static Int16Array sensor(Int8Array file, boolean inspect, int maxEdge,
             int part, int parts, Int16Array output) {
+        return sensor(new ImageInputStream(file), inspect, maxEdge, part, parts, output);
+    }
+
+    @JSExport
+    public static Int16Array sensorRanges(int length, ImageInputStream.RangeReader reader) {
+        return sensor(new ImageInputStream(length, reader), false, 0, 0, -1, null);
+    }
+
+    private static Int16Array sensor(ImageInputStream input, boolean inspect, int maxEdge,
+            int part, int parts, Int16Array output) {
         metadata = null;
         planes = null;
+        rows = null;
         error = null;
         try {
-            var input = new ImageInputStream(file);
             var container = Cr3Parser.parse(input);
             var track = container.primaryRawTrack();
             if (track == null || track.cmp1() == null) throw new IOException("Missing primary CRX track or CMP1");
@@ -98,9 +125,26 @@ public final class Decoder {
             var version = CrxHeader.detectVersion(cmp, cncv == null ? null : cncv.versionString());
             var decoder = CrxSensorDecoder.prepare(input, frame.offset(), Math.toIntExact(frame.size()),
                     w, h, depth, version, cmp);
+            if (parts == -1) {
+                var stream = decoder.openRows();
+                rows = count -> {
+                    if (count < 1 || count > 256) throw new IllegalArgumentException("Invalid CRX band");
+                    short[] band = new short[count*w];
+                    try {
+                        for (int i = 0; i < count; i++) {
+                            if (!stream.read(band, i*w)) throw new IOException("Short CRX image");
+                        }
+                        return Int16Array.copyFromJavaArray(band);
+                    } catch (Exception e) {
+                        error = e.toString();
+                        return null;
+                    }
+                };
+                return null;
+            }
             if (parts == 0) {
                 if (cmp.isLossless()) {
-                    planes = BrowserPlanes.directory(decoder, Math.toIntExact(frame.offset()), file.getLength());
+                    planes = BrowserPlanes.directory(decoder, Math.toIntExact(frame.offset()), Math.toIntExact(input.length()));
                 }
                 return null;
             }

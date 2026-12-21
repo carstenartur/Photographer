@@ -36,8 +36,8 @@ final class CrxAdaptiveLossyDecoder {
         CrxHeader header = directory.header();
         var map = CrxAdaptiveQuantization.read(new BitReader(track.window(header.headerSize(), directory.mapLength())),
                 width, height);
-        return new CrxTileDecoder(header, width, height, width, (tile, plane, columns, rows, consumer) ->
-                decodePlane(track, map, plane, columns, height / 2, rows, consumer));
+        return new CrxTileDecoder(header, width, height, width, (tile, plane, columns) ->
+                decodePlane(track, map, plane, columns, height / 2));
     }
 
     static Directory readDirectory(CrxTrackInput track, int headerBytes) throws IOException, Cr3Exception {
@@ -116,8 +116,8 @@ final class CrxAdaptiveLossyDecoder {
         }
     }
 
-    private static void decodePlane(CrxTrackInput track, CrxAdaptiveQuantization map, CrxHeader.Plane plane,
-                                    int columns, int height, int rows, CrxSensorDecoder.RowConsumer consumer)
+    private static CrxTileDecoder.PlaneStream decodePlane(CrxTrackInput track, CrxAdaptiveQuantization map, CrxHeader.Plane plane,
+                                    int columns, int height)
             throws IOException, Cr3Exception {
         var shapes = CrxWaveletTile.shapes(columns, height, false, false);
         var bands = new CrxWaveletTile.Band[shapes.length];
@@ -131,7 +131,7 @@ final class CrxAdaptiveLossyDecoder {
                     ? CrxNativeLosslessPlane.approximation(bits, shape.width(), shape.height())
                     : map.expand(CrxWaveletDetail.band(bits, shape.width(), shape.height(), 1), index, GAINS[index]);
         }
-        CrxLossyDecoder.writePlane(bands, columns, height, rows, plane.index() & 1, plane.index() / 2,
-                false, false, map.boundedCoefficients(), true, consumer);
+        return CrxLossyDecoder.stream(bands, columns, height,
+                false, false, map.boundedCoefficients(), true);
     }
 }

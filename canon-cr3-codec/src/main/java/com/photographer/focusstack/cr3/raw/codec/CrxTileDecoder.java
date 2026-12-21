@@ -13,12 +13,60 @@ import java.util.function.Supplier;
  * When a consumer shares row accumulators across tiles, every tile of a given Bayer
  * position runs on the same worker in directory order.
  */
-record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, Supplier<PlaneReader> readers)
+record CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, Supplier<PlaneReader> readers, PlaneFactory streams)
         implements CrxSensorDecoder {
     private static final int BAYER_PHASES = 4;
 
-    CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, PlaneReader reader) {
-        this(header, width, height, tileWidth, () -> reader);
+    @FunctionalInterface
+    interface PlaneStream {
+        int[] next() throws IOException, Cr3Exception;
+    }
+
+    @FunctionalInterface
+    interface PlaneFactory {
+        PlaneStream open(int tile, CrxHeader.Plane plane, int columns) throws IOException, Cr3Exception;
+    }
+
+    CrxTileDecoder(CrxHeader header, int width, int height, int tileWidth, PlaneFactory streams) {
+        this(header, width, height, tileWidth, () -> (tile, plane, columns, rows, consumer) -> {
+            var stream = streams.open(tile, plane, columns);
+            int x = tile * tileWidth + (plane.index() & 1);
+            for (int i = 0; i < rows; i++) consumer.write(x, 2 * i + plane.index()/2, stream.next());
+        }, streams);
+    }
+
+    @Override
+    public RowStream openRows() throws Cr3Exception, IOException {
+        // Keep one predictor per physical stream. Only the two phases for this row advance.
+        var planes = new PlaneStream[header.tiles().size() * BAYER_PHASES];
+        for (int t = 0; t < header.tiles().size(); t++) {
+            for (var plane : header.tiles().get(t).planes()) {
+                planes[4*t+plane.index()] = streams.open(t, plane, columns(t));
+            }
+        }
+        return new RowStream() {
+            private int y;
+
+            @Override
+            public boolean read(short[] destination, int offset) throws Cr3Exception, IOException {
+                if (y == height) return false;
+                if (offset < 0 || offset > destination.length - width) {
+                    throw new IllegalArgumentException("Invalid sensor row destination");
+                }
+                for (int t = 0; t < header.tiles().size(); t++) {
+                    int i = 4*t + 2*(y & 1);
+                    int[] even = planes[i].next();
+                    int[] odd = planes[i+1].next();
+                    int pos = offset + t*tileWidth;
+                    for (int x = 0; x < even.length; x++) {
+                        destination[pos++] = (short) even[x];
+                        destination[pos++] = (short) odd[x];
+                    }
+                }
+                y++;
+                return true;
+            }
+        };
     }
 
     @FunctionalInterface

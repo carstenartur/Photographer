@@ -69,6 +69,18 @@ public interface CrxSensorDecoder {
         return CrxNativeLosslessImage.prepare(track, width, height, depth, version, cmp);
     }
 
+    /** A single forward pass over complete, interleaved sensor rows in increasing y order. */
+    @FunctionalInterface
+    interface RowStream {
+        /** Fill exactly one row. Returns false at end of frame. Discard the stream after an error. */
+        boolean read(short[] destination, int offset) throws Cr3Exception, IOException;
+    }
+
+    /** Opens independent predictor state. The original input must remain open and unchanged. */
+    default RowStream openRows() throws Cr3Exception, IOException {
+        throw new UnsupportedOperationException("Ordered rows require a native CRX directory");
+    }
+
     /** Decodes synchronously in tile and plane directory order, with consecutive rows in each plane. */
     void decodeRows(RowConsumer consumer) throws Cr3Exception, IOException;
 
