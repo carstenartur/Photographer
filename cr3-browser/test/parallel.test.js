@@ -26,6 +26,22 @@ test('SIMD pairs preserve odd edges, crop phase, matrix, clipping and all CFA pa
   }
 });
 
+test('SIMD quantization saturates each lane independently at both RGB16 limits', () => {
+  const memory = new WebAssembly.Memory({initial:2,maximum:16384,shared:true});
+  const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
+  const {render} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const data = new Uint16Array(memory.buffer,65536,8);
+  data.set([65535,65535,65535,65535,65535,65535,65535,65535]);
+  const matrix = new Float64Array(memory.buffer,66000,9);
+  for (const factor of [-1e9,-1,0,0.5,1,1e9]) {
+    matrix.set([factor,0,0,0,1,0,0,0,-factor]);
+    render(65536,8,67000,4,2,0,0,66000,0,2);
+    const clip = n => Math.min(65535,Math.max(0,Math.round(n*65535)));
+    const expected = Uint16Array.from(Array(8).fill([clip(factor),65535,clip(-factor)]).flat());
+    assert.deepEqual(new Uint16Array(memory.buffer,67000,24),expected);
+  }
+});
+
 test('partition parity, error recovery, concurrent callers and transferable results', async () => {
   const file = new Blob([readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3')]);
   await assert.rejects(decodeRaw(file,{workers:3}),RangeError);
@@ -89,14 +105,25 @@ test('Rice byte prefixes cover the Regelsuche design and the entire table', () =
 });
 
 test('lens lookahead consumes each live strip before reuse across the odd centre', async () => {
+  await checkLens(29,37,3,[0,0,0,1.001,0.999,-0.1,0,0,0.72],true);
+});
+
+test('SIMD lens coordinates agree with scalar taps at edges, integers and both sides of centre', async () => {
+  for (const [w,h] of [[2,2],[8,11],[11,8],[30,38]]) {
+    for (const crop of [1,1.05,0.9999999999999999]) {
+      await checkLens(w,h,3,[0,0,0,1,1,0,0,0,crop],false);
+    }
+  }
+});
+
+async function checkLens(w,h,span,profile,lookahead) {
   const {correct:reference} = await import('../optics.js');
   const memory = new WebAssembly.Memory({initial:16,maximum:16384,shared:true});
   const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
   const {correct,cacheRow} = new WebAssembly.Instance(module,{env:{memory}}).exports;
-  const w=29, h=37, span=3, half=Math.ceil(h/2);
-  const profile=[0,0,0,1.001,0.999,-0.1,0,0,0.72];
+  const half=Math.ceil(h/2);
   const optics=geometry(w,h,profile,1,false,span);
-  assert.ok(optics.future > span);
+  if (lookahead) assert.ok(optics.future > span);
   const src=Uint16Array.from({length:3*w*h},(_,i)=>(i*1397)&65535);
   const expected=src.slice();
   reference(expected,w,h,profile,1);
@@ -129,7 +156,7 @@ test('lens lookahead consumes each live strip before reuse across the odd centre
     result.set(pair.subarray(pair.length-3*w*lower),3*w*(h-first-lower));
   }
   assert.deepEqual(result,expected);
-});
+}
 
 test('caller-owned RGB16 rejects aliases and preserves adjacent elements',async()=>{
   const file=readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3');

@@ -13,7 +13,7 @@ function avg(a: v128, b: v128): v128 {
 
 @inline
 function pixels(p: i32): v128 {
-  return f64x2.convert_low_i32x4_u(i32x4.extend_low_i16x8_u(v128.load32_zero(p)));
+  return f64x2.convert_low_i32x4_s(i32x4.extend_low_i16x8_u(v128.load32_zero(p)));
 }
 
 @inline
@@ -21,7 +21,7 @@ function horizontal(p: i32, left: i32, right: i32): v128 {
   if (left == -2 && right == 4) {
     let v = i32x4.extend_low_i16x8_u(v128.load64_zero(p-2));
     let sum = i32x4.add(v,i32x4.shuffle(v,v,2,3,0,1));
-    return f64x2.mul(f64x2.convert_low_i32x4_u(sum),f64x2.splat(0.5));
+    return f64x2.mul(f64x2.convert_low_i32x4_s(sum),f64x2.splat(0.5));
   }
   return pair((<f64>load<u16>(p+left)+load<u16>(p+2))*0.5,
               (<f64>load<u16>(p)+load<u16>(p+right))*0.5);
@@ -32,14 +32,22 @@ function subtract(value: v128, black: f64): v128 {
   return f64x2.pmax(f64x2.splat(0), f64x2.sub(value, f64x2.splat(black)));
 }
 
+// The inputs are unsigned 16-bit samples or sums of two of them. They
+// fit in signed 32-bit lanes. For the output, saturation to signed i32
+// followed by unsigned narrowing clamps each rounded code to 0..65535.
+@inline
+function storePair(first: i32, second: i32, v: v128): void {
+  let codes = i32x4.trunc_sat_f64x2_s_zero(f64x2.add(v, f64x2.splat(0.5)));
+  let packed = i16x8.narrow_i32x4_u(codes,codes);
+  v128.store16_lane(first,packed,0);
+  v128.store16_lane(second,packed,1);
+}
+
 @inline
 function channel(p: i32, m: i32, r: v128, g: v128, b: v128): void {
   let v = f64x2.add(f64x2.add(f64x2.mul(r, f64x2.splat(load<f64>(m))),
     f64x2.mul(g, f64x2.splat(load<f64>(m+8)))), f64x2.mul(b, f64x2.splat(load<f64>(m+16))));
-  let codes = i32x4.trunc_sat_f64x2_u_zero(f64x2.add(v, f64x2.splat(0.5)));
-  codes = i32x4.min_u(codes,i32x4.splat(65535));
-  store<u16>(p, <u16>i32x4.extract_lane(codes, 0));
-  store<u16>(p+6, <u16>i32x4.extract_lane(codes, 1));
+  storePair(p,p+6,v);
 }
 
 // Red site is relative to the cropped origin. Reflect at the active edges.
@@ -133,10 +141,7 @@ function samplePair(cache: i32, rows: i32, l: i32, r: i32, y: i32, fx: v128, fy:
   let a = cache+4*load<i32>(rows+y*4), b = cache+4*load<i32>(rows+y*4+4);
   let upper = line(a+4*l,a+4*r,fx), lower = line(b+4*l,b+4*r,fx);
   let value = f64x2.add(upper,f64x2.mul(f64x2.splat(fy),f64x2.sub(lower,upper)));
-  let codes = i32x4.trunc_sat_f64x2_u_zero(f64x2.add(value,f64x2.splat(0.5)));
-  codes = i32x4.min_u(codes,i32x4.splat(65535));
-  v128.store16_lane(dst+6*x,codes,0);
-  v128.store16_lane(dst+6*j,codes,2);
+  storePair(dst+6*x,dst+6*j,value);
 }
 
 // A worker owns whole rows. Fill three planar rings before the barrier so
@@ -164,13 +169,21 @@ function cachePixel(p: i32, offset: i32, factor: f64, red: i32, green: i32, blue
 function remap(cache: i32, rows: i32, w: i32, h: i32, x: i32, y: i32,
     cx: f64, cy: f64, s: f64, top: i32, bottom: i32): void {
   let dx = (x-cx)*s, dy = (y-cy)*s;
-  let sx = max(0.0,cx+dx), sy = max(0.0,cy+dy);
-  let rx = min(<f64>(w-1),cx-dx), by = min(<f64>(h-1),cy-dy);
-  let l = <i32>sx, t = <i32>sy, r = min(w-2,<i32>rx), b = min(h-2,<i32>by);
+  // Coordinates are symmetric, but independent rounding matters at integer taps.
+  let center = pair(cx, cy), delta = pair(dx, dy);
+  let near = f64x2.pmax(f64x2.splat(0),f64x2.add(center,delta));
+  let far = f64x2.pmin(pair(w-1,h-1),f64x2.sub(center,delta));
+  let n = i32x4.trunc_sat_f64x2_s_zero(near);
+  let f = i32x4.min_s(i32x4.trunc_sat_f64x2_s_zero(far),
+    i32x4.replace_lane(i32x4.splat(w-2),1,h-2));
+  let l = i32x4.extract_lane(n,0), t = i32x4.extract_lane(n,1);
+  let r = i32x4.extract_lane(f,0), b = i32x4.extract_lane(f,1);
+  let nf = f64x2.sub(near,f64x2.convert_low_i32x4_s(n));
+  let ff = f64x2.sub(far,f64x2.convert_low_i32x4_s(f));
   let j = w-1-x;
-  let fx = pair(sx-l,rx-r);
-  samplePair(cache,rows,l,r,t,fx,sy-t,top,x,j);
-  samplePair(cache,rows,l,r,b,fx,by-b,bottom,x,j);
+  let fx = i64x2.shuffle(nf,ff,0,2);
+  samplePair(cache,rows,l,r,t,fx,f64x2.extract_lane(nf,1),top,x,j);
+  samplePair(cache,rows,l,r,b,fx,f64x2.extract_lane(ff,1),bottom,x,j);
 }
 
 export function correct(data: i32, w: i32, h: i32, redScale: f64, blueScale: f64,
