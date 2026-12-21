@@ -18,20 +18,45 @@ public interface CalibrationExposure {
         }
     }
 
+    record Exposure(int iso, double aperture) {}
+    default Exposure current() {
+        var settings = settings();
+        return new Exposure(settings.iso(), settings.aperture());
+    }
+    Set<Integer> isoChoices();
+    void iso(int value);
     Settings settings();
     void shutter(String value);
 
     static CalibrationExposure forCamera(CameraBackend camera) {
         if (camera instanceof CalibrationExposure exposure) return exposure;
-        if (!(camera instanceof PtpCameraBackend)) {
+        if (!(camera instanceof PtpCameraBackend ptp)) {
             throw new IllegalArgumentException("Calibration needs Canon CCAPI or Canon USB exposure control");
         }
         var codes = new LinkedHashMap<String,Integer>();
-        for (int code = 0x48; code <= 0x98; code++) {
+        for (int code = 0x20; code <= 0x98; code++) {
             var label = CanonPropertyDecoder.decodeShutterSpeed(code);
-            if (label.startsWith("1/")) codes.put(label, code);
+            if (label.startsWith("1/") || label.endsWith("\"")) codes.put(label, code);
         }
         return new CalibrationExposure() {
+            private java.util.Map<Integer,Integer> isoMap() {
+                var values = new LinkedHashMap<Integer,Integer>();
+                for (int code : ptp.isoCodes()) {
+                    String value = CanonPropertyDecoder.decodeIso(code);
+                    if (value.matches("[1-9][0-9]{0,5}")) values.put(Integer.valueOf(value), code);
+                }
+                return values;
+            }
+            public Set<Integer> isoChoices() { return isoMap().keySet(); }
+            public void iso(int value) {
+                var code = isoMap().get(value);
+                if (code == null) throw new IllegalArgumentException("USB camera did not advertise ISO " + value);
+                camera.setIso(code);
+            }
+            public Exposure current() {
+                var info = camera.getExposureInfo();
+                return new Exposure(Integer.parseInt(info.iso()), Double.parseDouble(info.aperture().replaceFirst("^f/?", "")));
+            }
             public Settings settings() {
                 var info = camera.getExposureInfo();
                 return Settings.parse(info.shutterSpeed(), info.iso(), info.aperture(), codes.keySet());

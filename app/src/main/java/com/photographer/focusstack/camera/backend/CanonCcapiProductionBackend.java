@@ -200,6 +200,15 @@ final class CanonCcapiProductionBackend implements
     }
 
     @Override
+    public CalibrationExposure.Exposure current() { return exposureClient.currentExposure(); }
+
+    @Override
+    public Set<Integer> isoChoices() { return exposureClient.isoChoices(); }
+
+    @Override
+    public void iso(int value) { exposureClient.calibrationIso(value); }
+
+    @Override
     public CalibrationExposure.Settings settings() {
         return exposureClient.calibrationSettings();
     }

@@ -14,6 +14,12 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.*;
 
+import com.photographer.focusstack.camera.preview.CameraPreviewService;
+import com.photographer.focusstack.camera.service.CalibrationProfiles;
+import com.photographer.focusstack.camera.service.CalibrationProfiles.Key;
+import com.photographer.focusstack.camera.session.CameraSessionConflictException;
+import com.photographer.focusstack.common.camera.CameraInfo;
+import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.Principal;
 import java.time.Instant;
@@ -27,11 +33,29 @@ public class CalibrationController {
     private final DirectCameraControlExecutor control;
     private final Map<UUID, Run> runs = new ConcurrentHashMap<>();
 
-    public CalibrationController(DirectCameraControlExecutor control) { this.control = control; }
+    private final CalibrationProfiles store;
+    private final CameraPreviewService preview;
 
-    public record Plan(UUID token, int iso, double aperture, String original, List<String> levels) {}
+    public CalibrationController(DirectCameraControlExecutor control, CalibrationProfiles store, CameraPreviewService preview) {
+        this.control = control;
+        this.store = store;
+        this.preview = preview;
+    }
+
+    public record Step(int iso, String speed, boolean dark, boolean last) {}
+    public record Plan(UUID token, int iso, double aperture, String original, List<String> levels,
+                       List<Integer> isos, List<Step> steps) {}
+    public record Match(int iso, double aperture, CalibrationSeries.Profiles profiles) {}
+
+    @Operation(summary = "Find the calibration profile for the current camera settings")
+    @PostMapping("/current")
+    public Match current(@PathVariable String id) throws IOException {
+        var key = preview.calibrationKey(id);
+        return key == null ? new Match(0, 0, null) : new Match(key.iso(), key.aperture(), store.find(key));
+    }
+
     public record Command(UUID token, int step) {}
-    public record Result(String shutter, String first, String second, byte[] preview, CalibrationSeries.Profiles profiles) {}
+    public record Result(String shutter, String first, String second, byte[] preview, CalibrationSeries.Profiles profiles, String rejection, int next) {}
 
     private static final class Run {
         final String id;
@@ -40,38 +64,87 @@ public class CalibrationController {
         final Settings original;
         final Plan plan;
         final Set<String> hashes = new HashSet<>();
-        final CalibrationSeries series = new CalibrationSeries();
+        final CameraInfo device;
+        final Map<Integer, CalibrationSeries> series = new HashMap<>();
         volatile Instant expires = Instant.now().plusSeconds(900);
         int next;
 
-        Run(String id, Principal owner, CameraBackend camera) {
+        Run(String id, Principal owner, CameraBackend camera, boolean all) {
             this.id = id;
             this.owner = owner == null ? null : owner.getName();
             this.camera = camera;
-            original = CalibrationExposure.forCamera(camera).settings();
-            plan = new Plan(UUID.randomUUID(), original.iso(), original.aperture(), original.shutter(), levels(original));
+            var exposure = CalibrationExposure.forCamera(camera);
+            original = exposure.settings();
+            device = camera.getInfo();
+            Key.of(id, device, original.iso(), original.aperture());
+            var isos = all ? exposure.isoChoices().stream().filter(i -> i > 0).sorted().toList() : List.of(original.iso());
+            if (!isos.contains(original.iso()) || isos.size() > 64 || (all && isos.size() < 2)) {
+                throw new IllegalArgumentException("No usable manual ISO list. Try single ISO or CCAPI");
+            }
+            var steps = new ArrayList<Step>();
+            var flats = new ArrayList<Step>();
+            for (int iso : isos) {
+                var speeds = all ? shiftedLevels(original, isos.getLast() / (double) iso) : levels(original);
+                steps.add(new Step(iso, speeds.getFirst(), true, false));
+                for (String speed : speeds) flats.add(new Step(iso, speed, false, speed.equals(speeds.getLast())));
+                series.put(iso, new CalibrationSeries());
+            }
+            steps.addAll(flats);
+            plan = new Plan(UUID.randomUUID(), original.iso(), original.aperture(), original.shutter(),
+                    levels(original), isos, List.copyOf(steps));
         }
+    }
+
+    static double seconds(String label) {
+        if (label.matches("1/[1-9][0-9]{0,4}")) return 1.0 / Integer.parseInt(label.substring(2));
+        String value = label.replace('"', '.');
+        if (label.endsWith("\"")) value = label.substring(0, label.length()-1);
+        return value.matches("[0-9]{1,2}([.][0-9]{1,2})?") ? Double.parseDouble(value) : 0;
     }
 
     static List<String> levels(Settings settings) {
-        var levels = new ArrayList<String>();
-        // Allow both half- and third-stop bodies, retaining roughly two thirds of a stop.
-        for (int d : settings.choices().stream().filter(s -> s.matches("1/[1-9][0-9]{0,3}"))
-                .map(s -> Integer.parseInt(s.substring(2))).sorted(Comparator.reverseOrder()).toList()) {
-            if (d >= 4 && d <= 2000 && (levels.isEmpty() || denominator(levels.getLast()) >= 1.45*d)) {
-                levels.add("1/" + d);
-            }
-        }
-        if (levels.size() < 9) throw new IllegalArgumentException("Need at least nine distinct shutter levels");
-        return List.copyOf(levels);
+        var values = range(settings, 1.0 / 2000, .25);
+        if (values.size() < 9) throw new IllegalArgumentException("Need at least nine distinct shutter levels");
+        return values;
     }
 
-    private static int denominator(String speed) { return Integer.parseInt(speed.substring(2)); }
+    static List<String> shiftedLevels(Settings settings, double ratio) {
+        // Shift the shutter window toward longer exposures at low ISO. Keep at least nine pairs.
+        double start = Math.min(ratio / 2000, .05);
+        var values = range(settings, start, Math.min(8, .10 * ratio));
+        return values.size() >= 9 ? values : levels(settings);
+    }
+
+    private static List<String> range(Settings settings, double start, double end) {
+        var result = new ArrayList<String>();
+        for (String speed : settings.choices().stream().sorted(Comparator.comparingDouble(CalibrationController::seconds)).toList()) {
+            double t = seconds(speed);
+            if (t >= start * .95 && t <= end && (result.isEmpty() || t >= seconds(result.getLast()) * 1.45)) result.add(speed);
+        }
+        return List.copyOf(result);
+    }
 
     @Operation(summary = "Prepare calibration at the current ISO")
     @PostMapping("/plan")
-    public Plan plan(@PathVariable String id, Principal owner) {
-        var run = control.withBackend(id, camera -> new Run(id, owner, camera));
+    public Plan plan(@PathVariable String id, Principal owner) { return prepare(id, owner, false); }
+
+    @Operation(summary = "Prepare calibration across supported ISO values")
+    @PostMapping("/plan-all")
+    public Plan planAll(@PathVariable String id, Principal owner) { return prepare(id, owner, true); }
+
+    private Plan prepare(String id, Principal owner, boolean all) {
+        // The retiring preview reader releases its lease after stopping the live stream.
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return register(control.withBackend(id, camera -> new Run(id, owner, camera, all)));
+            } catch (CameraSessionConflictException busy) {
+                if (attempt >= 10) throw busy;
+                pause(150);
+            }
+        }
+    }
+
+    private Plan register(Run run) {
         synchronized (runs) {
             runs.values().removeIf(r -> r.expires.isBefore(Instant.now()));
             if (runs.size() >= 32) throw new IllegalArgumentException("Too many active calibration plans");
@@ -106,20 +179,37 @@ public class CalibrationController {
                 throw new IllegalArgumentException("This pair is no longer pending");
             }
             try {
-                var levels = run.plan.levels();
-                boolean dark = run.next == 0;
-                String speed = levels.get(Math.max(0, run.next - 1));
+                var step = run.plan.steps().get(run.next);
                 var pair = control.withBackend(id, camera -> {
-                    if (camera != run.camera) throw new IllegalArgumentException("Camera connection changed");
-                    return acquire(run, speed, dark);
+                    if (camera != run.camera || !run.device.id().equals(camera.getInfo().id())) throw new IllegalArgumentException("Camera connection changed");
+                    return acquire(run, step);
                 });
-                run.series.add(pair.preview(), pair.a().imageData(), pair.b().imageData(),
-                        run.plan.iso(), run.plan.aperture(), 1.0 / denominator(speed));
-                var profiles = run.next == levels.size() ? run.series.finish(id) : null;
+                var series = run.series.get(step.iso());
+                CalibrationSeries.Profiles profiles = null;
+                String rejection = null;
                 run.next++;
+                try {
+                    series.add(pair.preview(), pair.a().imageData(), pair.b().imageData(),
+                            step.iso(), run.plan.aperture(), seconds(step.speed()));
+                    if (step.last()) profiles = series.finish(id);
+                } catch (IllegalArgumentException invalid) {
+                    if (step.dark() || run.plan.isos().size() == 1) throw invalid;
+                    rejection = Objects.requireNonNullElse(invalid.getMessage(), "Invalid measurement");
+                    while (run.next < run.plan.steps().size() && run.plan.steps().get(run.next).iso() == step.iso()) {
+                        run.next++;
+                    }
+                }
+                if (profiles != null) {
+                    try {
+                        store.save(Key.of(id, run.device, step.iso(), run.plan.aperture()), profiles);
+                    } catch (IOException failure) {
+                        throw new IllegalStateException("Could not save calibration on the server", failure);
+                    }
+                }
                 run.expires = Instant.now().plusSeconds(900);
-                if (profiles != null) runs.remove(command.token());
-                return new Result(speed, pair.a().fileName(), pair.b().fileName(), pair.preview(), profiles);
+                if (run.next == run.plan.steps().size()) runs.remove(command.token());
+                return new Result(step.speed(), pair.a().fileName(), pair.b().fileName(), pair.preview(),
+                        profiles, rejection, run.next);
             } catch (Exception failure) {
                 runs.remove(command.token());
                 if (failure instanceof RuntimeException runtime) throw runtime;
@@ -130,14 +220,22 @@ public class CalibrationController {
 
     private record Pair(byte[] preview, CaptureResult a, CaptureResult b) {}
 
-    private static Pair acquire(Run run, String speed, boolean dark) {
+    private static Pair acquire(Run run, Step step) {
+        boolean dark = step.dark();
+        String speed = step.speed();
+        boolean changeIso = step.iso() != run.original.iso();
+        var target = new Settings(speed, step.iso(), run.original.aperture(), run.original.choices());
         var camera = run.camera;
         var exposure = CalibrationExposure.forCamera(camera);
         if (!run.original.equals(exposure.settings())) throw new IllegalArgumentException("Camera settings changed");
         try {
             if (dark) camera.stopLiveView();
+            if (changeIso) {
+                if (!exposure.isoChoices().contains(step.iso())) throw new IllegalArgumentException("ISO no longer available");
+                exposure.iso(step.iso());
+            }
             exposure.shutter(speed);
-            verify(exposure, run.original, speed);
+            verify(exposure, target, speed);
             byte[] preview = null;
             if (!dark) {
                 try {
@@ -149,16 +247,20 @@ public class CalibrationController {
                     camera.stopLiveView();
                 }
             }
-            verify(exposure, run.original, speed);
+            verify(exposure, target, speed);
             var first = capture(run);
-            verify(exposure, run.original, speed);
+            verify(exposure, target, speed);
             return new Pair(preview, first, capture(run));
         } finally {
             try {
-                exposure.shutter(run.original.shutter());
+                try {
+                    exposure.shutter(run.original.shutter());
+                } finally {
+                    if (changeIso) exposure.iso(run.original.iso());
+                }
                 verify(exposure, run.original, run.original.shutter());
             } catch (RuntimeException failure) {
-                throw new IllegalArgumentException("Restore failed. Check shutter speed " + run.original.shutter(), failure);
+                throw new IllegalArgumentException("Restore failed. Check ISO " + run.original.iso() + " and shutter " + run.original.shutter(), failure);
             }
         }
     }

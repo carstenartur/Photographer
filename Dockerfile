@@ -126,7 +126,7 @@ COPY --from=build /app/LICENSE LICENSE
 
 # Pre-create volume mount-points so they inherit appuser ownership
 # when Docker initializes empty named volumes.
-RUN mkdir -p /app/data/search-index /app/data/observer /app/images /app/plugins \
+RUN mkdir -p /app/data/calibration /app/data/search-index /app/data/observer /app/images /app/plugins \
     && chown -R appuser:appgroup /app
 USER appuser
 

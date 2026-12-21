@@ -1,6 +1,8 @@
 package com.photographer.focusstack.camera.preview;
 
 import com.photographer.focusstack.camera.backend.CameraBackendFactory;
+import com.photographer.focusstack.camera.backend.CalibrationExposure;
+import com.photographer.focusstack.camera.service.CalibrationProfiles.Key;
 import com.photographer.focusstack.camera.backend.CameraBackendTypes;
 import com.photographer.focusstack.camera.exception.CameraOperationException;
 import com.photographer.focusstack.camera.service.CameraProfileService;
@@ -42,6 +44,10 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
         final Map<String, Long> viewers = new HashMap<>();
         Thread thread;
         boolean stopping;
+        volatile boolean exposureRequested;
+        volatile long measuredAt;
+        volatile CalibrationExposure.Exposure exposure;
+        volatile CameraInfo cameraInfo;
         long lastFrameAt;
         long sequence;
         Result latest = Result.state("waiting");
@@ -144,6 +150,36 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
         return new LiveViewFrame(new byte[0], 0, 0, java.time.Instant.now(), "image/jpeg");
     }
 
+    /** Request a sample on the existing reader thread, preserving exclusive camera access. */
+    public Key calibrationKey(String id) {
+        CameraProfile profile = profiles.getProfile(id);
+        Object key = identities.resolve(profile).<Object>map(k -> k).orElse(id);
+        synchronized (this) {
+            Feed feed = feeds.get(key);
+            if (feed == null || feed.stopping || !compatible(feed.profile, profile)) return null;
+            feed.exposureRequested = true;
+            var current = feed.exposure;
+            long now = nanoTime.getAsLong();
+            if (current == null || feed.latest.frame() == null || now - feed.lastFrameAt >= STALE
+                    || now - feed.measuredAt >= STALE) return null;
+            return Key.of(id, feed.cameraInfo, current.iso(), current.aperture());
+        }
+    }
+
+    private void sampleExposure(Feed feed, CameraBackend backend) {
+        feed.exposureRequested = false;
+        try {
+            var current = CalibrationExposure.forCamera(backend).current();
+            if (feed.cameraInfo == null || "ccapi-camera".equals(feed.cameraInfo.id())) {
+                feed.cameraInfo = backend.getInfo();
+            }
+            feed.exposure = current;
+            feed.measuredAt = nanoTime.getAsLong();
+        } catch (RuntimeException unavailable) {
+            feed.exposure = null;
+        }
+    }
+
     public void detach(String id, String viewer) {
         CameraProfile profile = profiles.getProfile(id);
         Object key = identities.resolve(profile).<Object>map(k -> k).orElse(id);
@@ -183,6 +219,7 @@ public final class CameraPreviewService implements CameraShutdownParticipant {
             }
             while (!Thread.currentThread().isInterrupted()) {
                 synchronized (this) { if (feed.stopping) return; }
+                if (feed.exposureRequested) sampleExposure(feed, backend);
                 started = true;
                 LiveViewFrame frame = PreviewImage.validate(backend.getLiveView());
                 synchronized (this) {

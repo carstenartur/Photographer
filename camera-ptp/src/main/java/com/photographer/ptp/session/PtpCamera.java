@@ -179,6 +179,7 @@ public class PtpCamera implements AutoCloseable {
                 List<CanonEventParser.CanonEvent> events = CanonEventParser.parse(dr.data());
                 int cached = 0;
                 for (CanonEventParser.CanonEvent event : events) {
+                    eventLoop.cacheIsoChoices(event);
                     if (event.isPropertyChanged()) {
                         eventLoop.cacheProperty(event.getPropertyCode(), event.getPropertyValue());
                         cached++;
@@ -712,6 +713,8 @@ public class PtpCamera implements AutoCloseable {
         if (isCanon) return getCanonPropertyValue(CanonConstants.DPC_EOS_SHUTTER_SPEED);
         return 0;
     }
+
+    public List<Integer> isoCodes() { return eventLoop.isoCodes(); }
 
     public String getIso() {
         if (isCanon) return CanonPropertyDecoder.decodeIso(getCanonPropertyValue(CanonConstants.DPC_EOS_ISO));

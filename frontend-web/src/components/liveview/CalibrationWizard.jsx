@@ -15,7 +15,9 @@ function download(name, text) {
 export default function CalibrationWizard({id, pause, apply}) {
   const [plan,setPlan] = useState(null);
   const [rows,setRows] = useState([]);
-  const [profiles,setProfiles] = useState(null);
+  const [all,setAll] = useState(false);
+  const [completed,setCompleted] = useState([]);
+  const [position,setPosition] = useState(0);
   const [error,setError] = useState('');
   const [busy,setBusy] = useState(false);
   const [stopping,setStopping] = useState(false);
@@ -40,12 +42,13 @@ export default function CalibrationWizard({id, pause, apply}) {
     const run = {};
     current.current = run;
     setError('');
-    setProfiles(null);
+    setCompleted([]);
+    setPosition(0);
     setRows([]);
     setBusy(true);
     pause(true);
     try {
-      const next = await post(id,'plan');
+      const next = await post(id,all ? 'plan-all' : 'plan');
       if (current.current !== run) {
         await post(id,'cancel',next.token,0);
         return;
@@ -75,22 +78,24 @@ export default function CalibrationWizard({id, pause, apply}) {
     run.running = true;
     setBusy(true);
     try {
-      for (let step = rows.length; step <= plan.levels.length; step++) {
+      let step = position;
+      while (step < plan.steps.length) {
+        const {iso,dark} = plan.steps[step];
         const pair = await post(id,'pair',run.token,step);
         if (current.current !== run) return;
-        const {profiles: result,...row} = pair;
-        setRows(old => [...old,row]);
-        if (run.stop) return finish();
-        if (step === 0) {
+        const {profiles: result,rejection,next,...row} = pair;
+        if (!Number.isInteger(next) || next <= step || next > plan.steps.length) throw Error('Invalid step');
+        setRows(old => [...old,{...row,iso}]);
+        if (result || rejection) {
+          setCompleted(old => [...old,{iso,result,rejection}]);
+          if (result && iso === plan.iso) apply(parseProfile(result.live,id));
+        }
+        step = next;
+        setPosition(step);
+        if (run.stop || step === plan.steps.length) return finish();
+        if (dark && !plan.steps[step].dark) {
           run.running = false;
           setBusy(false);
-          return;
-        }
-        if (step === plan.levels.length) {
-          const profile = parseProfile(result.live,id);
-          apply(profile);
-          setProfiles(result);
-          finish();
           return;
         }
       }
@@ -101,30 +106,37 @@ export default function CalibrationWizard({id, pause, apply}) {
     }
   }
 
-  const total = plan && plan.levels.length + 1;
+  const total = plan?.steps.length;
+  const pending = plan?.steps[position];
   return <fieldset className="calibration-wizard">
     <legend>RAW calibration assistant</legend>
     {!plan && <>
       <small>Use M, CR3, fixed ISO, aperture, focus, white balance and picture style. Enable exposure simulation.
         Fill the frame with an evenly lit neutral target. Close other camera feeds.</small>
+      <label><input type="checkbox" checked={all} disabled={busy} onChange={e => setAll(e.target.checked)}/>
+        All advertised manual ISO values</label>
       <button type="button" disabled={busy} onClick={prepare}>{busy ? 'Reading camera…' : 'Plan calibration'}</button>
     </>}
     {plan && <>
-      <span>ISO {plan.iso} · f/{plan.aperture} · {total*2} exposures · {plan.levels[0]} to {plan.levels.at(-1)} s</span>
-      <small>After each pair the shutter returns to {plan.original} s. Keep this page open.</small>
-      <progress aria-label="Completed pairs" max={total} value={rows.length}/>
-      <span role="status">{rows.length} / {total} pairs {busy && (stopping ? '· Stopping after this pair' :
-        rows.length ? '· Measuring ' + plan.levels[rows.length-1] + ' s' : '· Measuring darkness')}</span>
-      {!busy && <button type="button" onClick={start}>{rows.length ?
-        'Lens uncovered — run all flat pairs' : 'Lens covered — capture dark pair'}</button>}
+      <span>ISO {plan.isos.join(', ')} · f/{plan.aperture} · up to {total*2} exposures</span>
+      <small>Each pair restores ISO {plan.iso} and {plan.original} s. Keep this page open.
+        Allow enough storage and battery for the entire sweep.</small>
+      <progress aria-label="Calibration progress" max={total} value={position}/>
+      <span role="status">{position} / {total} steps {busy && pending && (stopping ? '· Stopping after this pair' :
+        '· ISO ' + pending.iso + ' · ' + (pending.dark ? 'Dark' : pending.speed + ' s'))}</span>
+      {!busy && <button type="button" onClick={start}>{pending?.dark ?
+        'Lens covered — capture dark pairs' : 'Lens uncovered — run all flat pairs'}</button>}
       <button type="button" onClick={cancel} disabled={stopping}>{busy ? 'Stop after pair' : 'Cancel series'}</button>
     </>}
-    {error && <p role="alert">{error} No new profile applied. Check the camera and lighting before restarting.</p>}
-    {profiles && <><strong role="status">RAW zebra enabled</strong>
-      <span>Save profiles before leaving. {download('sensor.json',profiles.sensor)} · {download('live.json',profiles.live)}</span></>}
+    {error && <p role="alert">{error} Check the camera and lighting before restarting.</p>}
+    {completed.map(({iso,result,rejection}) => <div key={iso}>
+      {result ? <><strong>ISO {iso} saved on server</strong><br/>
+        {download('sensor-' + iso + '.json',result.sensor)} · {download('live-' + iso + '.json',result.live)}</>
+        : <span role="alert">ISO {iso} skipped · {rejection}</span>}
+    </div>)}
     {rows.length > 0 && <details><summary>Capture log ({rows.length} pairs)</summary>
-      <ol>{rows.map(({shutter,first,second,preview},i) =>
-        <li key={i}>{shutter} s · {preview ?
+      <ol>{rows.map(({iso,shutter,first,second,preview},i) =>
+        <li key={i}>ISO {iso} · {shutter} s · {preview ?
           <a download={'live-' + i + (preview.startsWith('iVBOR') ? '.png' : '.jpg')}
             href={'data:image/' + (preview.startsWith('iVBOR') ? 'png' : 'jpeg') + ';base64,' + preview}>Live frame</a> : 'Dark'}
           {' → '}{first} · {second}</li>)}</ol>
