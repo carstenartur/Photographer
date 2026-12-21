@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Photographer · Hyperreal Portrait</title>
+<link rel="stylesheet" href="gallery.css">
+</head>
+<body>
+<header><b><svg width="26" height="26" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="16" cy="16" r="14"/><path d="M2 16h9L19 3M30 16h-9L13 29M9 4l5 8h15M23 28l-5-8H3M9 28l5-8-7-13M23 4l-5 8 7 13"/></svg>Photographer</b>
+<span>Hyperreal Portrait</span><button id="lang">EN</button></header>
+<main>
+<section>
+<div class="stage" id="stage">
+  <img id="left" alt="" draggable="false"><img id="right" alt="" draggable="false">
+  <canvas id="localA" width="512" height="512" hidden></canvas>
+  <canvas id="localB" width="512" height="512" hidden></canvas>
+  <span id="before"></span><span id="after"></span>
+  <div id="divider"><b>‹ ›</b></div>
+  <input id="wipe" type="range" min="0" max="100" value="48">
+</div>
+<div class="controls"><button id="a">A</button><button id="both">A | B</button><button id="b">B</button><small id="hint"></small></div>
+</section>
+<aside>
+<nav><button id="studio"></button><button id="public"></button></nav>
+<section id="demo">
+<h1 id="title"></h1><p id="lead"></p>
+<h2 id="viewLabel"></h2><div class="pills" id="views"></div>
+<h2 id="methodLabel"></h2><div id="methods"></div>
+<p class="note" id="detail" aria-live="polite"></p>
+<h2 id="focusLabel"></h2><div class="pills" id="planes"></div>
+<p id="source"></p>
+</section>
+<section id="local" hidden>
+<h1>Aymaz 01</h1><p id="intro"></p>
+<div id="links"></div>
+<p id="steps"></p><label for="files" id="choose"></label>
+<input type="file" id="files" multiple accept="image/png">
+<p id="error" role="alert"></p>
+<div id="eyes" class="pills"></div>
+<h2 id="dataLabel"></h2>
+<p id="data"></p>
+<p id="rights"></p>
+</section>
+</aside>
+</main>
+<footer><details open><summary id="credits"></summary>
+<p><a href="https://github.com/keijiro/InfiniteScan/blob/150b6c46ebb6a011b93ed2e0fee9b612df78281b/Assets/InfiniteScan/License.txt">Infinite, 3D Head Scan</a> · Lee Perry-Smith / Infinite-Realities · <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a> · Morgan McGuire, Guedis Cardenas, Keijiro Takahashi</p>
+<p id="changes"></p></details></footer>
+<script src="gallery.js"></script>
+</body></html>

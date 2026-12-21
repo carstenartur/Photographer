@@ -2,6 +2,8 @@
 
 Use **Portrait** at `/portrait` to combine fine details from a short series while keeping one expression. The result is a photograph. The processor does not invent skin, eyelashes or brush strokes.
 
+Open **Before and after gallery** to compare six rendered focus positions, tone mapping and HDR, or load a local benchmark pair. See the [studio reproduction guide and image credits](../examples/portrait-studio/README.md).
+
 To photograph a new series with the camera, choose [Use camera · Focus + HDR](calibrated-portrait.md). Measure test exposures first, then capture and fuse a separate, shorter series.
 
 For a steady pose at different focus distances, use [Stack focus across head](portrait-focus-stack.md). It can transfer matching detail even in eyes and lips. The workflow below describes the default **Protect expression** mode.
