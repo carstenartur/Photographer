@@ -1,11 +1,11 @@
 'use strict';
-// All images are local. File input creates temporary object URLs in this page only.
+// All images are local. Local PNGs are decoded directly into canvases.
 const el = id => document.getElementById(id);
 let german = !navigator.language.startsWith('en');
 const t = (de,en) => german ? de : en;
 const distances = [744,762,780,802,832,855];
 let plane = 2, method = 0, view = 0, external = false;
-let files = [], offset = 0, zoom = 1;
+let loaded = false, offset = 0, zoom = 1;
 const wipe = el('wipe');
 const stage = el('stage');
 const left = el('left'), right = el('right');
@@ -49,7 +49,7 @@ function render() {
     t('B wurde separat ohne Tiefenunschärfe gerendert. A zeigt den Fokusstack. Achte auf die Kontur des hinteren Ohrs.',
       'B is a separate render without defocus. A shows the focus stack. Check the contour of the far ear.')];
   const fixed = method===2 || method===4;
-  const hasImages = !external || files.length===2;
+  const hasImages = !external || loaded;
   const before = external ? t('Vorher','Before') : method===2 ? names[3] : method===4 ? names[0] : distances[plane]+' mm';
   const after = external ? t('Nachher','After') : names[method];
   document.documentElement.lang = german ? 'de':'en';
@@ -92,17 +92,22 @@ function render() {
   el('eyes').hidden=!external||!hasImages;
   if (!hasImages) return;
   if(external) options('eyes',[t('Gesamt','Full'),t('Links','Left'),t('Rechts','Right')],view,i=>view=i);
-  const pair = external ? files : [asset(method===2?'neutral2':method===4?'focus2':'f'+plane+'_0'),
+  const pair = [asset(method===2?'neutral2':method===4?'focus2':'f'+plane+'_0'),
     asset(['focus2','texture2','hdr2','neutral2','f6_0'][method])];
   stage.style.aspectRatio=external?'1':'5/6';
   const [scale,x,y] = (external ? [[1,50,50],[4,51,42],[4,76,42]]
     : [[1,50,50],[3.6,54,48],[2.25,52,40],[3.6,24,46],[4,54,57]])[view];
   zoom=scale;
   offset=50-x*scale;
-  [left,right].forEach((img,i)=>{
-    if(img.getAttribute('src')!==pair[i]) img.src=pair[i];
+  [left,right].forEach((photo,i)=>{
+    const canvas=el(i?'localB':'localA');
+    photo.hidden=external;
+    canvas.hidden=!external;
+    const img=external?canvas:photo;
+    if(!external && photo.getAttribute('src')!==pair[i]) photo.src=pair[i];
     img.style.transform='translate('+offset+'%,'+(50-y*scale)+'%) scale('+scale+')';
-    img.alt=i?after:before;
+    if(external) canvas.setAttribute('aria-label',i?after:before);
+    else photo.alt=i?after:before;
   });
   wipe.setAttribute('aria-label',t('Bildvergleich','Image comparison'));
   split(wipe.value);
@@ -141,21 +146,28 @@ el('files').onchange=async e=>{
     for(const name of ['reference.png','portrait.png']){
       const file=selected.find(f=>f.name.toLowerCase()===name);
       if(!file || file.size>12000000) throw Error();
-      const img=new Image();
-      const objectUrl=URL.createObjectURL(file);
-      img.src=objectUrl;
-      next.push(objectUrl);
-      await img.decode();
-      if(img.naturalWidth!==512||img.naturalHeight!==512) throw Error();
+      const header=new DataView(await file.slice(0,24).arrayBuffer());
+      if(header.getUint32(0)!==0x89504e47 || header.getUint32(4)!==0x0d0a1a0a
+         || header.getUint32(12)!==0x49484452 || header.getUint32(16)!==512 || header.getUint32(20)!==512) {
+        throw Error();
+      }
+      const bitmap=await createImageBitmap(file);
+      next.push(bitmap);
+      if(bitmap.width!==512||bitmap.height!==512) throw Error();
     }
-    files.forEach(u=>URL.revokeObjectURL(u));
-    files=next;
+    next.forEach((bitmap,i)=>{
+      const ctx=el(i?'localB':'localA').getContext('2d');
+      ctx.clearRect(0,0,512,512);
+      ctx.drawImage(bitmap,0,0);
+    });
+    loaded=true;
     el('error').textContent='';
     view=0;split(50);render();
   } catch {
-    next.forEach(u=>URL.revokeObjectURL(u));
     el('error').textContent=t('Bitte reference.png und portrait.png mit je 512 × 512 Pixeln auswählen.',
       'Select reference.png and portrait.png, each 512 × 512 pixels.');
+  } finally {
+    next.forEach(bitmap=>bitmap.close());
   }
 };
 render();
