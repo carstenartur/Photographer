@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { parseProfile } from '../components/liveview/rawProfile';
+import { useCalibration } from '../components/liveview/useCalibration';
 import CalibrationWizard from '../components/liveview/CalibrationWizard';
 import PreviewStage from '../components/liveview/PreviewStage';
 import { aspects, defaultGuides, readPresets } from '../components/liveview/geometry';
@@ -8,12 +9,14 @@ import { aspects, defaultGuides, readPresets } from '../components/liveview/geom
 function CameraDisplay({ id }) {
   const [mode,setMode] = useState('Off');
   const [limit,setLimit] = useState(245);
-  const [profile,setProfile] = useState(null);
+  const [manual,setProfile] = useState(null);
+  const [automatic,setAutomatic] = useState(true);
   const [warning,setWarning] = useState(90);
   const [profileError,setProfileError] = useState('');
   const request = useRef(0);
 
   async function loadProfile(file) {
+    setAutomatic(false);
     const ticket = ++request.current;
     setProfile(null);
     setProfileError('');
@@ -29,6 +32,8 @@ function CameraDisplay({ id }) {
   }
   const [calibrating,setCalibrating] = useState(false);
   const [enabled,setEnabled] = useState(true);
+  const match = useCalibration(id,automatic && enabled && !calibrating);
+  const profile = automatic ? match?.profile : manual;
   const [guides,setGuides] = useState(defaultGuides);
   const [presets,setPresets] = useState(() => readPresets(id));
   const [name,setName] = useState('');
@@ -101,12 +106,21 @@ function CameraDisplay({ id }) {
     <header className="camera-live-heading"><div><h1>Live view</h1><p>{id}</p></div>
       <button type="button" disabled={calibrating} onClick={() => setEnabled(!enabled)}>{enabled ? 'Stop preview' : 'Start preview'}</button>
     </header>
-    <PreviewStage profile={profile} warning={warning} mode={mode} limit={limit} id={id} enabled={enabled && !calibrating} guides={guides} reference={reference}/>
+    <PreviewStage profile={profile} warning={warning} mode={mode === 'RAW zebra' && !profile ? 'Off' : mode} limit={limit} id={id} enabled={enabled && !calibrating} guides={guides} reference={reference}/>
     <div className="camera-live-controls">
       <fieldset><legend>Preview analysis</legend>
         <label>Display aid <select value={mode} onChange={e => setMode(e.target.value)}>
-          {['Off','Zebra','Focus peaking','False colour','RGB histogram','Waveform',...(profile ? ['RAW zebra'] : [])].map(m => <option key={m}>{m}</option>)}
+          {['Off','Zebra','Focus peaking','False colour','RGB histogram','Waveform',...(profile || mode === 'RAW zebra' ? ['RAW zebra'] : [])].map(m => <option key={m}>{m}</option>)}
         </select></label>
+        <label><input type="checkbox" checked={automatic} disabled={calibrating} onChange={e => {
+          request.current++;
+          setAutomatic(e.target.checked);
+          setProfile(null);
+          setProfileError('');
+        }}/> Match camera, ISO and aperture automatically</label>
+        {automatic && !profile && <small>No verified match. RAW zebra inactive.</small>}
+        {match && <small>Server profile · <a download="live.json" href={'data:application/json,' + encodeURIComponent(match.files.live)}>Live</a>
+          {' · '}<a download="sensor.json" href={'data:application/json,' + encodeURIComponent(match.files.sensor)}>Sensor</a></small>}
         <label>RAW calibration <input type="file" accept=".json" disabled={calibrating} onChange={e => void loadProfile(e.target.files[0])}/></label>
         {profileError && <p role="alert">{profileError}</p>}
         {profile && <small>{profile.model} · ISO {profile.iso} · f/{profile.aperture}. Verify these settings, picture style and white balance before selecting RAW zebra. Maximum validation RMSE {(Math.max(...profile.errors)*100).toFixed(1)}% of full scale.</small>}
@@ -121,10 +135,11 @@ function CameraDisplay({ id }) {
           {mode === 'Focus peaking' && <small>Green marks local contrast. Check fine focus at full resolution.</small>}
         </>}
       </fieldset>
-      <CalibrationWizard id={id} pause={setCalibrating} apply={next => {
+      <CalibrationWizard id={id} pause={setCalibrating} apply={() => {
         request.current++;
         setProfileError('');
-        setProfile(next);
+        setAutomatic(true);
+        setProfile(null);
         setMode('RAW zebra');
       }}/>
       <fieldset><legend>Framing guides</legend>

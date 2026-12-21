@@ -30,6 +30,22 @@ public class EventLoop {
     private final PtpSession session;
     private final SessionTransport transport;
     /** Canon property values cached from GetEvent responses. Thread-safe. */
+    private volatile List<Integer> isoCodes = List.of();
+
+    List<Integer> isoCodes() { return isoCodes; }
+
+    // Only accept bounded, complete 32-bit ISO enumerations. Ignore unrelated notifications.
+    void cacheIsoChoices(CanonEventParser.CanonEvent event) {
+        if ((event.type() != CanonConstants.EVENT_AVAIL_LIST_CHANGED && event.type() != 0xC18A)
+                || event.getPropertyCode() != CanonConstants.DPC_EOS_ISO || event.payload().length < 12) return;
+        var data = java.nio.ByteBuffer.wrap(event.payload()).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int count = data.getInt(8);
+        if (data.getInt(4) != 3 || count < 0 || count > 128 || event.payload().length != 12 + count * 4) return;
+        var values = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < count; i++) values.add(data.getInt(12 + i * 4));
+        isoCodes = List.copyOf(values);
+    }
+
     private final ConcurrentMap<Integer, Integer> propertyCache = new ConcurrentHashMap<>();
     private volatile PtpEventListener listener;
     private volatile boolean running;
@@ -159,6 +175,7 @@ public class EventLoop {
             }
             List<CanonEventParser.CanonEvent> events = CanonEventParser.parse(dr.data());
             for (CanonEventParser.CanonEvent event : events) {
+                cacheIsoChoices(event);
                 if (event.isPropertyChanged()) {
                     propertyCache.put(event.getPropertyCode(), event.getPropertyValue());
                 }

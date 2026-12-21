@@ -5,6 +5,8 @@ import com.photographer.focusstack.camera.controller.CalibrationController.Comma
 import com.photographer.focusstack.camera.service.DirectCameraControlExecutor;
 import com.photographer.focusstack.common.camera.*;
 import com.photographer.focusstack.cr3.cli.CalibrationSeries;
+import com.photographer.focusstack.camera.service.CalibrationProfiles;
+import com.photographer.focusstack.camera.service.CalibrationProfiles.Key;
 import java.time.Instant;
 import java.util.Set;
 import java.util.function.Function;
@@ -17,17 +19,22 @@ class CalibrationControllerTest {
     private final Camera camera = mock(Camera.class);
     private String speed = "1/125";
     private int count;
+    private int iso = 125;
+    private final CalibrationProfiles store = mock(CalibrationProfiles.class);
     private final CalibrationController wizard;
 
     CalibrationControllerTest() {
         var control = mock(DirectCameraControlExecutor.class);
         when(control.withBackend(eq("cam"), any())).thenAnswer(call ->
                 call.<Function<CameraBackend, Object>>getArgument(1).apply(camera));
-        when(camera.settings()).thenAnswer(call -> new CalibrationExposure.Settings(speed, 125, 4,
+        when(camera.settings()).thenAnswer(call -> new CalibrationExposure.Settings(speed, iso, 4,
                 Set.of("1/2000","1/1000","1/500","1/250","1/125","1/60","1/30","1/15","1/8","1/4")));
         doAnswer(call -> { speed = call.getArgument(0); return null; }).when(camera).shutter(anyString());
+        when(camera.isoChoices()).thenReturn(Set.of(250,125,0));
+        doAnswer(call -> { iso = call.getArgument(0); return null; }).when(camera).iso(anyInt());
         when(camera.captureForProcessing()).thenAnswer(call -> shot(++count));
-        wizard = new CalibrationController(control);
+        wizard = new CalibrationController(control, store, null);
+        when(camera.getInfo()).thenReturn(new CameraInfo("body","name","G5","test","",""));
     }
 
     private CaptureResult shot(int i) {
@@ -63,5 +70,51 @@ class CalibrationControllerTest {
         assertEquals("1/125", speed);
         assertThrows(IllegalArgumentException.class, () -> wizard.pair("cam", null, command));
         verify(camera, times(2)).captureForProcessing();
+    }
+
+    @Test void allDarksFirstThenValidatedProfilesSurviveAnotherIsoFailure() throws Exception {
+        var result = new CalibrationSeries.Profiles("sensor", "live");
+        try (var series = mockConstruction(CalibrationSeries.class)) {
+            var plan = wizard.planAll("cam", null);
+            assertEquals(java.util.List.of(125, 250), plan.isos());
+            assertTrue(plan.steps().subList(0, 2).stream().allMatch(CalibrationController.Step::dark));
+            assertTrue(plan.steps().stream().skip(2).noneMatch(CalibrationController.Step::dark));
+            when(series.constructed().getFirst().finish("cam")).thenReturn(result);
+            when(series.constructed().getLast().finish("cam")).thenThrow(new IllegalArgumentException("Low coverage"));
+            when(camera.getLiveView()).thenReturn(new LiveViewFrame(new byte[]{1}, 1, 1, Instant.now(), "image/jpeg"));
+            for (int i = 0; i < plan.steps().size(); i++) {
+                var response = wizard.pair("cam", null, new Command(plan.token(), i));
+                assertEquals(i+1, response.next());
+                assertEquals(125, iso);
+                assertEquals("1/125", speed);
+                if (i == plan.steps().size()-1) assertEquals("Low coverage", response.rejection());
+            }
+            verify(store).save(Key.of("cam", camera.getInfo(), 125, 4), result);
+            verifyNoMoreInteractions(store);
+        }
+    }
+
+    @Test void persistentExactMatchOnly(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var first = new CalibrationProfiles(dir);
+        var key = Key.of("../cam", camera.getInfo(), 125, 4);
+        var profiles = new CalibrationSeries.Profiles("sensor", "live");
+        first.save(key, profiles);
+        var restarted = new CalibrationProfiles(dir);
+        assertEquals(profiles, restarted.find(key));
+        assertNull(restarted.find(Key.of("../cam", camera.getInfo(), 250, 4)));
+        assertNull(restarted.find(Key.of("../cam", camera.getInfo(), 125, 4.5)));
+        assertNull(restarted.find(Key.of("other", camera.getInfo(), 125, 4)));
+        assertNull(restarted.find(Key.of("../cam", new CameraInfo("body2","name","G5","test","",""), 125, 4)));
+        var updated = new CalibrationSeries.Profiles("sensor2", "live2");
+        restarted.save(key, updated);
+        assertEquals(updated, first.find(key));
+    }
+
+    @Test void lowIsoUsesLongerTimes() {
+        var settings = new CalibrationExposure.Settings("1/125", 125, 4,
+                Set.of("1/60","1/30","1/25","1/15","1/8","1/4","0\"5","1\"","2\"","4\"","8\""));
+        assertEquals("8\"", CalibrationController.shiftedLevels(settings, 80).getLast());
+        assertEquals(0.5, CalibrationController.seconds("0.5\""));
+        assertEquals(0.5, CalibrationController.seconds("0\"5"));
     }
 }

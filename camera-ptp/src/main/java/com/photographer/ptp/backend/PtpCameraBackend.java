@@ -169,6 +169,8 @@ public class PtpCameraBackend implements CameraBackend, CameraCapabilityProvider
         }
     }
 
+    public java.util.List<Integer> isoCodes() { return camera.isoCodes(); }
+
     @Override
     public void setIso(int rawValue) {
         camera.setIso(rawValue);

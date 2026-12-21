@@ -66,6 +66,32 @@ final class CanonCcapiExposureClient implements ExposureCompensationProvider {
                 request(settingUrl("av"), HttpMethod.GET, null).path("value").asText(), choices);
     }
 
+    CalibrationExposure.Exposure currentExposure() {
+        String iso = request(settingUrl("iso"), HttpMethod.GET, null).path("value").asText();
+        String av = request(settingUrl("av"), HttpMethod.GET, null).path("value").asText();
+        return new CalibrationExposure.Exposure(Integer.parseInt(iso), Double.parseDouble(av.replaceFirst("^f/?", "")));
+    }
+
+    private String writableIso() {
+        return catalog.get().findOperation("/shooting/settings/iso", Set.of(HttpMethod.GET, HttpMethod.PUT), false)
+                .orElseThrow(() -> new IllegalArgumentException("ISO control unavailable")).url();
+    }
+
+    Set<Integer> isoChoices() {
+        var choices = new java.util.TreeSet<Integer>();
+        var ability = request(writableIso(), HttpMethod.GET, null).path("ability");
+        if (ability.isArray()) {
+            for (var item : ability) {
+                if (item.isTextual() && item.asText().matches("[1-9][0-9]{0,5}")) choices.add(item.asInt());
+            }
+        }
+        return choices;
+    }
+
+    void calibrationIso(int iso) {
+        request(writableIso(), HttpMethod.PUT, Map.of("value", Integer.toString(iso)));
+    }
+
     void calibrationShutter(String value) {
         request(settingUrl("tv"), HttpMethod.PUT, Map.of("value", value));
     }

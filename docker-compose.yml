@@ -38,6 +38,7 @@ services:
       - image-storage:/app/images
       - search-index:/app/data/search-index
       - observer-storage:/app/data/observer
+      - calibration-storage:/app/data/calibration
     depends_on:
       postgres:
         condition: service_healthy
@@ -54,6 +55,7 @@ volumes:
   postgres-data:
   image-storage:
   search-index:
+  calibration-storage:
   observer-storage:
 
 networks:
