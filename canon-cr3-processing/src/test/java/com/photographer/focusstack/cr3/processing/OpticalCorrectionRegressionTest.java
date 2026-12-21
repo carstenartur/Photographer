@@ -56,6 +56,21 @@ class OpticalCorrectionRegressionTest {
     }
 
     @Test
+    void fullFrameReservesOneBlockRowPerEdgePlusTheTapMargin() {
+        int width = 5496, height = 3668;
+        var lens = new OpticalCorrection(0, 0, 0, 1, 1, 0, 0, 0);
+        var bounds = new Rectangle(width, height);
+        long full = OpticalCorrection.estimatedWorkspaceBytes(width, height, 16, 4);
+        long fixed = full - 2L * width * height;
+        var plan = lens.select16(width, height, bounds, 1, 1, 1);
+        // Identity geometry has no radial displacement. Each edge needs
+        // 28 output rows, half a 32-row patch and one interpolation row.
+        assertEquals(fixed + 2L * Short.BYTES * width * (28 + 16 + 1), plan.workspaceBytes(4));
+        var odd = lens.select16(width, height - 1, new Rectangle(width, height - 1), 1, 1, 1);
+        assertEquals(OpticalCorrection.estimatedWorkspaceBytes(width, height - 1, 16, 4), odd.workspaceBytes(4));
+    }
+
+    @Test
     void directGridIncludesBothTapsEvenAtTheImageEdge() {
         int width = 294, height = 198;
         var lens = correction(0);

@@ -526,12 +526,20 @@ public final class Cr3Decoder implements AutoCloseable {
         var match = resolveLens(options, fullArea);
         boolean full16 = options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN
                 && (outputRegion == null || bounds.equals(outputRegion)) && xStep == 1 && yStep == 1;
+        OpticalCorrection lens = match == null ? null : match.correction();
+        // Keep the same optical plan for AUTO selection and either rendering path.
+        // Charging a whole plane here can force streaming even when the bounded
+        // mirror window and the normal decoder both fit.
+        var fullGrid = full16 && lens != null && options.applySrgbConversion()
+                && bounds.width >= 2 && bounds.height >= 2
+                ? lens.select16(bounds.width, bounds.height, bounds, 1, 1, options.lensShadingStrength()) : null;
         if (full16 && options.memoryMode() != Cr3DecodeOptions.MemoryMode.FAST
                 && (destination == null || BayerDemosaicer.rgb16DestinationBanks(destination, bounds.width,
                         bounds.height, options.applySrgbConversion()) != null)) {
             long sites = (long) fullArea.width * fullArea.height;
             var budget = match == null ? options : opticalMemoryOptions(options,
-                    OpticalCorrection.estimatedWorkspaceBytes(bounds.width, bounds.height, 16, options.maxWorkers()),
+                    fullGrid != null ? fullGrid.workspaceBytes(options.maxWorkers())
+                            : OpticalCorrection.estimatedWorkspaceBytes(bounds.width, bounds.height, 16, options.maxWorkers()),
                     0, fullArea.width);
             var layout = ImageBytes.rgb(true, sites, sites, false, orientation, destination != null);
             // At most two windows with two CFA rows above and one below.
@@ -539,11 +547,10 @@ public final class Cr3Decoder implements AutoCloseable {
             var planned = memoryOptions(budget, track, new ImageBytes(layout.normal(),
                     layout.retained() + windows, layout.retained()), fullArea.width);
             if (planned.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY) {
-                return streamImage(planned, track, fullArea, match, destination);
+                return streamImage(planned, track, fullArea, lens, fullGrid, destination);
             }
         }
         if (match != null) LOG.info("RGB optical profile {}", match.description());
-        OpticalCorrection lens = match == null ? null : match.correction();
         BufferedImage rgb;
         if (lens == null) {
             RawLook.Rows tone = destination == null && orientation == 1 && xStep == 1 && yStep == 1
@@ -554,7 +561,8 @@ public final class Cr3Decoder implements AutoCloseable {
                 && bounds.width >= 2 && bounds.height >= 2) {
             Rectangle region = outputRegion == null ? bounds : outputRegion;
             boolean select = !bounds.equals(region) || xStep != 1 || yStep != 1;
-            var grid = lens.select16(bounds.width, bounds.height, region, xStep, yStep, options.lensShadingStrength());
+            var grid = fullGrid != null ? fullGrid
+                    : lens.select16(bounds.width, bounds.height, region, xStep, yStep, options.lensShadingStrength());
             var planned = opticalMemoryOptions(options, grid.workspaceBytes(options.maxWorkers()), 0, fullArea.width);
             var source = developRegion(planned, grid.sourceBounds(), select ? null : destination,
                     1, 1, track, fullArea, bounds, null);
@@ -704,7 +712,8 @@ public final class Cr3Decoder implements AutoCloseable {
     /** The full result already owns all RGB samples. Use the fast in-place lens kernel
      * on that raster instead of developing overlapping optical support for each strip. */
     private BufferedImage streamImage(Cr3DecodeOptions options, RawTrack track, Rectangle area,
-                                      LensSource.Match lens, BufferedImage destination) throws IOException, Cr3Exception {
+                                      OpticalCorrection lens, OpticalCorrection.Selection fullGrid,
+                                      BufferedImage destination) throws IOException, Cr3Exception {
         int orientation = orientation();
         Rectangle bounds = orientedBounds(area, orientation);
         boolean srgb = options.applySrgbConversion();
@@ -734,8 +743,10 @@ public final class Cr3Decoder implements AutoCloseable {
                     srgb, overlap ? workers - 1 : workers, result, y);
             return result;
         }, (i, image) -> { });
-        if (lens != null) {
-            lens.correction().applyToOwned(result, srgb, workers, options.lensShadingStrength());
+        if (fullGrid != null) {
+            fullGrid.render(result, workers);
+        } else if (lens != null) {
+            lens.applyToOwned(result, srgb, workers, options.lensShadingStrength());
         }
         finishLook(options, result);
         return result;

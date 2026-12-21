@@ -411,7 +411,7 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             OpticalCorrection.this.model().super(width, height, shadingStrength);
             this.browser = browser;
             block = browser ? 26 : 28;
-            strip = 2 * block;
+            strip = browser ? 2 * block : block;
         }
 
         // A 28-pixel output block leaves room for both bilinear taps and a

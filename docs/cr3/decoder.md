@@ -114,13 +114,14 @@ RGB8 and linear RGB retain full-field correction before selection.
 Camera tone runs after selection.
 
 For full, dense sRGB16 images with even dimensions of at least 32 × 32, the
-decoder processes mirrored strips from the edges inward. Within each 112-row
-strip, workers take up to four 28 × 28 blocks at a time. Each worker renders the
+decoder processes mirrored strips from the edges inward. Each step covers 28 rows
+at each edge. Workers claim up to two 28 × 28 blocks at a time. Each worker renders the
 three reflections of each block as well. If a patch misses an interpolation tap,
 that worker reprocesses all four positions. Workers join before the decoder
 commits any rows from the strip. It delays overwriting
-rows until subsequent patches cannot read them. The heap estimate includes
-the displacement margin and the actual strip storage. With large displacements
+rows until subsequent patches cannot read them. For a full sRGB16 read, AUTO uses the same optical plan for
+memory selection and rendering. Its scratch estimate includes the pending
+rows at both edges, the interpolation margin and the lens displacement. With large displacements
 the scratch space can reach a full plane.
 [Workspace and sampling measurements](../cr3-results/2026-12-15-windowed-import/README.md)
 [Optical processing](../../canon-cr3-processing/src/main/java/com/photographer/focusstack/cr3/processing/OpticalCorrection.java)
