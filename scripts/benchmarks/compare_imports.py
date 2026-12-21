@@ -47,6 +47,10 @@ def main():
         parallel = 4 if workers >= 4 else 2 if workers >= 2 else 1
         if args.npm_control:
             engines['npmBase'] = ['node', str(args.npm_control), '--workers', str(parallel)]
+            # The single-worker decoder uses a separate streaming path. Compare
+            # it with the same worker count on the base revision as well.
+            if parallel > 1:
+                engines['npmBase1'] = ['node', str(args.npm_control), '--workers', '1']
         for count in sorted({1, parallel}):
             engines[f'npm{count}'] = ['node', 'cr3-browser/bench/import.mjs', '--workers', str(count)]
     args.output.parent.mkdir(exist_ok=True, parents=True)
@@ -92,10 +96,14 @@ def main():
                 pairs = [('head', 'base')]
                 if args.npm_control:
                     pairs.append((f'npm{parallel}', 'npmBase'))
+                    if parallel > 1:
+                        pairs.append(('npm1', 'npmBase1'))
                 for candidate, control in pairs:
                     time_saved = 1 - summary[candidate][0] / summary['native'][0]
+                    control_saved = 1 - summary[candidate][0] / summary[control][0]
                     rss_saved = 1 - summary[candidate][2] / summary[control][2]
                     print(f'{name} {mode} {candidate} time saved vs LibRaw {time_saved:+.1%}, '
+                          f'time saved vs {control} {control_saved:+.1%}, '
                           f'peak RSS saved vs {control} {rss_saved:+.1%}', flush=True)
                 # Compare within each round. A fast run must not mask a slow
                 # capture or a peak above the independent process on another run.
