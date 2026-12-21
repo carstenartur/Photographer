@@ -146,6 +146,8 @@ class OpticalCorrectionTest {
             var window = new java.awt.Rectangle(0, y, width, Math.min(11, height - y));
             assertEquals(lens.select16(width, height, window, 1, 1, .8).sourceBounds(),
                     full.strip(y, window.height).sourceBounds());
+            var conservative = full.streamingStrip(y, window.height).sourceBounds();
+            assertTrue(conservative.contains(full.strip(y, window.height).sourceBounds()));
         }
         assertThrows(IllegalArgumentException.class, () -> full.strip(height, 1));
     }

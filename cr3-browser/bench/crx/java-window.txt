@@ -1,0 +1,8 @@
+java sample.cr3 192 1504.41 1262051907
+java sample.cr3 128 2475.58 1262051907
+java sample.cr3 64 1608.78 1262051907
+java sample.cr3 256 1328.38 1262051907
+java eosr-iso-low.cr3 192 2654.49 346792696
+java eosr-iso-low.cr3 128 2562.06 346792696
+java eosr-iso-low.cr3 64 2127.69 346792696
+java eosr-iso-low.cr3 256 2607.08 346792696

@@ -399,7 +399,7 @@ try (var input = new HttpRangeImageInputStream(uri, 128L << 20);
 ```
 
 For local files use `decoder.setInput(path)`. The preview samples Bayer cells without
-full-resolution demosaicing. For unrotated output, the single-file strip API
+full-resolution demosaicing. For EXIF orientations 1 and 2, the single-file strip API
 advances the four CRX planes of every tile together. Lossless prediction and
 C-RAW wavelet synthesis keep their own state. The moving sensor window
 includes demosaicing neighbours and all source rows needed by the lens map.
@@ -416,16 +416,24 @@ replacement. Changing the left margin triggers a new measurement.
 
 With at least two workers and up to 256 rows per strip, the reader can decode
 the next Bayer window while developing the current one. The callback stays
-on the calling thread. Set `maxWorkers(1)` or use `MemoryMode.LOW_MEMORY` to
-keep only one window. For display-ordered callbacks, rotated output and
-overlapping sequences still need the random-access mosaic.
+on the calling thread. For this callback API, set `maxWorkers(1)` or use
+`MemoryMode.LOW_MEMORY` to keep one window. Reverse-row and transposed
+callbacks (EXIF 3–8) require random access to the mosaic so they can deliver
+rows in display order. Overlapping sequences also retain the mosaic.
 
-For a full RGB16 read without a supplied destination, explicit
-`MemoryMode.LOW_MEMORY` assembles 128-row bands directly into the final
-image. With no lens remapping this works for all eight EXIF orientations,
-including transposed bands that fill columns of the result. With lens
-remapping it applies to unrotated sRGB. The returned full image still
-occupies six bytes per pixel. Use the callback for smaller heaps.
+For full RGB16 images, `AUTO` keeps the regular path when the heap estimate
+fits. Under pressure it selects the same sliding window as explicit
+`MemoryMode.LOW_MEMORY`. `FAST` retains the regular path. The decoder writes
+256 sensor rows at a time into the final planar banks, including transposed
+columns for EXIF 5–8. With two or more available workers the predictor can
+fill another window concurrently. Use `maxWorkers(1)` for a single window.
+The in-place optical and tone stages run on the oriented raster. This also
+works with an eligible caller-owned workspace. As with other workspace
+reads, discard partial results after an error.
+
+A full RGB16 result requires six bytes per pixel even with streaming.
+Use the strip callback when the consumer can release each band immediately.
+Region reads and subsampling use their own selection paths.
 
 CAMERA uses a fitted
 display transform for supported EOS R5, R7 and 1D X Mark III styles and the existing

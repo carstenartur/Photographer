@@ -133,6 +133,11 @@ class Cr3CompactDevelopmentTest {
             var actual = decoder.decode(options);
             var reference = decoder.decode(options.copy().memoryMode(Cr3DecodeOptions.MemoryMode.FAST));
             int w = reference.getWidth(), h = reference.getHeight();
+            var destination = BayerDemosaicer.newRgb16(w, h, true);
+            org.junit.jupiter.api.Assertions.assertSame(destination,
+                    decoder.decodeRawProcessedRegion(options, null, destination));
+            assertArrayEquals(reference.getRaster().getPixels(0,0,w,h,(int[]) null),
+                    destination.getRaster().getPixels(0,0,w,h,(int[]) null));
             assertEquals(w, actual.getWidth());
             assertEquals(h, actual.getHeight());
             assertArrayEquals(reference.getRaster().getPixels(0,0,w,h,(int[]) null),

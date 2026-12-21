@@ -284,3 +284,26 @@ brightening. Bounds, color and optical corrections can differ. The script checks
 full sample fingerprints outside the timed interval across all sensor outputs,
 between both Java RGB outputs and separately between npm RGB outputs. The run fails on mismatches. Timing differences
 are observations and depend on processor, available cores, VM and file.
+
+### Java streaming and destination reuse
+
+Pass `--streaming` to `compare_imports.py` for full camera RGB16 imports.
+Use the control and candidate benchmark classpaths and a compiled LibRaw
+client. Each arm gets its own JVM or native process. The default does no
+explicit garbage collection. Keep `--isolated` results separate.
+
+```sh
+python3 scripts/benchmarks/compare_imports.py "$BASE" "$HEAD" "$NATIVE" \
+  --streaming --rounds 3 --warmup 2 --iterations 5 --output target/streaming.jsonl
+```
+
+The two revisions run both ImageIO defaults and explicit LOW_MEMORY.
+Additional arms consume ordered 128-row strips or lend the reader a
+preallocated RGB16 destination in LOW_MEMORY. Reuse includes the live
+destination in process peak RSS. The full-frame arms hash after timing.
+Strip callbacks hash immediately to avoid retaining an entire frame.
+Their wall and CPU totals include hashing. The JSON reports its wall cost
+as `consumer_ms`. All Java arms must agree on dimensions, precision and the
+full FNV-1a checksum. Native development uses its own crop and colour pipeline.
+Require at most 0.80 times native elapsed time and strictly lower process
+peak RSS in every paired round for each capture.

@@ -177,21 +177,34 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
         private final int xStep, yStep, columns, rows;
 
         private Selection(Frame frame, Rectangle region, int xStep, int yStep) {
+            this(frame, region, xStep, yStep, false);
+        }
+
+        private Selection(Frame frame, Rectangle region, int xStep, int yStep, boolean streaming) {
             this.frame = frame;
             this.region = region;
             this.xStep = xStep;
             this.yStep = yStep;
             columns = Math.ceilDiv(region.width, xStep);
             rows = Math.ceilDiv(region.height, yStep);
-            source = support();
+            source = support(streaming);
         }
 
         /** Reuse this calibration and its immutable axis tables for another full-width strip. */
         public Selection strip(int y, int height) {
+            return strip(y, height, false);
+        }
+
+        /** Bound a full-width strip without visiting every site to find its tight crop. */
+        public Selection streamingStrip(int y, int height) {
+            return strip(y, height, true);
+        }
+
+        private Selection strip(int y, int height, boolean streaming) {
             if (y < 0 || height <= 0 || y > frame.height - height) {
                 throw new IllegalArgumentException("Invalid lens strip");
             }
-            return new Selection(frame, new Rectangle(0, y, frame.width, height), 1, 1);
+            return new Selection(frame, new Rectangle(0, y, frame.width, height), 1, 1, streaming);
         }
 
         /** Includes both bilinear taps of every requested colour channel. */
@@ -199,11 +212,34 @@ public record OpticalCorrection(double a, double b, double c, double redScale, d
             return new Rectangle(source);
         }
 
-        private Rectangle support() {
+        private Rectangle support(boolean streaming) {
             // Avoid a second grid walk for broad requests. A small window can
             // also save most of the Bayer and demosaicing storage.
             if (region.width > frame.width / 2 && region.height > frame.height / 2) {
                 return new Rectangle(frame.width, frame.height);
+            }
+            if (streaming) {
+                // A full-width strip needs only vertical bounds. Every interpolated
+                // scale lies between adjacent radial knots. Include both taps and
+                // one rounding guard row on each side.
+                double min = Double.POSITIVE_INFINITY, max = Double.NEGATIVE_INFINITY;
+                for (double value : frame.geometry) {
+                    min = Math.min(min, value);
+                    max = Math.max(max, value);
+                }
+                int top = frame.height, bottom = 0;
+                for (double channel : new double[]{redScale, 1, blueScale}) {
+                    for (double scale : new double[]{min, max}) {
+                        for (int y : new int[]{region.y, region.y + rows - 1}) {
+                            int sy = Math.clamp((int) (frame.cy + (y - frame.cy) * (channel * scale)),
+                                    0, frame.height - 2);
+                            top = Math.min(top, sy);
+                            bottom = Math.max(bottom, sy);
+                        }
+                    }
+                }
+                int first = Math.max(0, top - 1);
+                return new Rectangle(0, first, frame.width, Math.min(frame.height, bottom + 3) - first);
             }
             int left = frame.width, right = 0, top = frame.height, bottom = 0;
             for (double channel : new double[]{redScale, 1, blueScale}) {

@@ -23,6 +23,20 @@ class Cr3ImportProbeTest {
     @TempDir Path directory;
 
     @Test
+    void stripFingerprintCoversExactlyTheFullCameraImage() throws Exception {
+        String file = fixture().toString();
+        String full = run("--input", file, "--checksum").output();
+        String strips = run("--input", file, "--mode", "strips", "--checksum").output();
+        assertTrue(strips.contains("\"consumer_ms\":"), strips);
+        String key = "\"fnv1a64\":\"";
+        assertTrue(full.contains(key), full);
+        int start = full.indexOf(key);
+        assertTrue(strips.contains(full.substring(start, start + key.length() + 16)), strips);
+        assertThrows(IllegalArgumentException.class,
+                () -> run("--input", file, "--mode", "strips", "--subsample-x", "2"));
+    }
+
+    @Test
     void defaultModeReportsAutomaticMemoryPolicyAndCameraOrientation() throws Exception {
         var result = run("--input", fixture().toString());
 

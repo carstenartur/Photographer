@@ -122,6 +122,21 @@ public final class BayerDemosaicer {
                 whiteBalance, whiteLevel, matrix, srgb).develop(region, orientation, maxWorkers);
     }
 
+    /** Allocate the final planar RGB16 raster once for a sequence of sensor bands. */
+    public static BufferedImage newRgb16(int width, int height, boolean srgb) {
+        if (width <= 0 || height <= 0) throw new IllegalArgumentException("Expected positive image dimensions");
+        return Rgb16Developer.rgbImage(new short[3][Math.multiplyExact(width, height)], width, height, srgb);
+    }
+
+    /** Develop a full-width band with its Bayer halo into the oriented output at sensor row y. */
+    public static void develop16Band(short[] samples, int width, int height, Cr3RawImage.BayerPattern pattern,
+                                     BlackLevel blackLevel, int sensorX, int sensorY, double[] whiteBalance,
+                                     int whiteLevel, double[][] matrix, Rectangle region, int orientation,
+                                     boolean srgb, int maxWorkers, BufferedImage destination, int y) {
+        new Rgb16Developer(BayerSamples.of(samples, width, height, pattern), blackLevel, sensorX, sensorY,
+                whiteBalance, whiteLevel, matrix, srgb).writeBand(destination, region, orientation, maxWorkers, y);
+    }
+
     /**
      * Develops exclusively owned native Bayer storage, reusing it as the green RGB16
      * bank when the region is the complete mosaic and the EXIF orientation is 1.
