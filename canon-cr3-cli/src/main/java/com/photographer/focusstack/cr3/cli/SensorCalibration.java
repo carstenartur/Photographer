@@ -18,24 +18,38 @@ record SensorCalibration(String model, int iso, double aperture, int bits, Chann
     record Point(double time, double signal, double variance) {}
 
     static SensorCalibration fit(Path manifest) throws Exception {
-        var series = new ArrayList<List<Point>>();
-        for (int c = 0; c < 4; c++) series.add(new ArrayList<>());
+        var sweep = new Sweep();
         var seen = new HashSet<Path>();
-        String model = null;
-        double aperture = 0;
-        int iso = 0, depth = 0;
         for (var line : Files.readAllLines(manifest)) {
             if (line.isBlank() || line.startsWith("#")) continue;
             var fields = line.split("\t");
-            boolean dark = series.getFirst().isEmpty();
+            boolean dark = sweep.empty();
             if (fields.length != 3 || !fields[0].equals(dark ? "dark" : "flat")) {
                 throw new IllegalArgumentException("Expected dark pair then flat pairs in increasing shutter time");
             }
             Path a = manifest.resolveSibling(fields[1]).toRealPath();
             Path b = manifest.resolveSibling(fields[2]).toRealPath();
             if (!seen.add(a) || !seen.add(b)) throw new IllegalArgumentException("Repeated calibration frame");
-            var first = SensorSample.read(a);
-            var pair = first.pair(SensorSample.read(b));
+            sweep.add(SensorSample.read(a), SensorSample.read(b));
+        }
+        return sweep.finish();
+    }
+
+    static final class Sweep {
+        private final List<List<Point>> series = new ArrayList<>();
+        private String model;
+        private double aperture;
+        private int iso, depth;
+
+        Sweep() {
+            for (int c = 0; c < 4; c++) series.add(new ArrayList<>());
+        }
+
+        boolean empty() { return series.getFirst().isEmpty(); }
+
+        void add(SensorSample first, SensorSample second) {
+            var pair = first.pair(second);
+            boolean dark = empty();
             if (dark) {
                 model = first.model();
                 iso = first.iso();
@@ -54,9 +68,12 @@ record SensorCalibration(String model, int iso, double aperture, int bits, Chann
                 series.get(c).add(new Point(dark ? 0 : first.seconds(), pair.signal()[c], pair.variance()[c]));
             }
         }
-        var result = new Channel[4];
-        for (int c = 0; c < 4; c++) result[c] = fitSite(series.get(c));
-        return new SensorCalibration(model, iso, aperture, depth, result);
+
+        SensorCalibration finish() {
+            var result = new Channel[4];
+            for (int c = 0; c < 4; c++) result[c] = fitSite(series.get(c));
+            return new SensorCalibration(model, iso, aperture, depth, result);
+        }
     }
 
     static Channel fitSite(List<Point> series) {

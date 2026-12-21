@@ -44,6 +44,32 @@ final class CanonCcapiExposureClient implements ExposureCompensationProvider {
         request(snapshot.url(), HttpMethod.PUT, Map.of("value", wireValue));
     }
 
+    private String settingUrl(String name) {
+        var methods = name.equals("tv") ? Set.of(HttpMethod.GET, HttpMethod.PUT) : Set.of(HttpMethod.GET);
+        return catalog.get().findOperation("/shooting/settings/" + name, methods, false)
+                .orElseThrow(() -> new IllegalArgumentException("Missing CCAPI setting " + name)).url();
+    }
+
+    CalibrationExposure.Settings calibrationSettings() {
+        var mode = catalog.get().findOperation("/shooting/settings/shootingmodedial", Set.of(HttpMethod.GET), false)
+                .map(CcapiEndpointCatalog.Endpoint::url).orElseGet(() -> settingUrl("shootingmode"));
+        if (!"m".equalsIgnoreCase(request(mode, HttpMethod.GET, null).path("value").asText())) {
+            throw new IllegalArgumentException("Set the camera to M before calibration");
+        }
+        var tv = request(settingUrl("tv"), HttpMethod.GET, null);
+        var choices = new java.util.HashSet<String>();
+        if (tv.path("ability").isArray()) {
+            tv.path("ability").forEach(v -> { if (v.isTextual()) choices.add(v.asText()); });
+        }
+        return CalibrationExposure.Settings.parse(tv.path("value").asText(),
+                request(settingUrl("iso"), HttpMethod.GET, null).path("value").asText(),
+                request(settingUrl("av"), HttpMethod.GET, null).path("value").asText(), choices);
+    }
+
+    void calibrationShutter(String value) {
+        request(settingUrl("tv"), HttpMethod.PUT, Map.of("value", value));
+    }
+
     private Snapshot read() {
         var endpoints = catalog.get();
         var exposure = endpoints.findOperation(EXPOSURE, Set.of(HttpMethod.GET, HttpMethod.PUT), false)
