@@ -422,7 +422,10 @@ callbacks (EXIF 3–8) require random access to the mosaic so they can deliver
 rows in display order. Overlapping sequences also retain the mosaic.
 
 For full RGB16 images, `AUTO` keeps the regular path when the heap estimate
-fits. Under pressure it selects the same sliding window as explicit
+fits. Full optically corrected sRGB16 reads with EXIF orientations 1–4
+allocate the final image before measuring free heap. Both paths need those
+banks. This lets the JVM reclaim discarded frames during allocation before
+the decoder selects a worker count. Under pressure it selects the same sliding window as explicit
 `MemoryMode.LOW_MEMORY`. `FAST` retains the regular path. The decoder writes
 256 sensor rows at a time into the final planar banks, including transposed
 columns for EXIF 5–8. With two or more available workers the predictor can

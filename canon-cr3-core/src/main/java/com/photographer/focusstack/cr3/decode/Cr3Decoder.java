@@ -533,6 +533,14 @@ public final class Cr3Decoder implements AutoCloseable {
         var fullGrid = full16 && lens != null && options.applySrgbConversion()
                 && bounds.width >= 2 && bounds.height >= 2
                 ? lens.select16(bounds.width, bounds.height, bounds, 1, 1, options.lensShadingStrength()) : null;
+        var sensor = prepareSensor(track);
+        // The output banks are required by both the normal and compact paths.
+        // Allocate them before sizing scratch so the heap sample reflects the
+        // new frame even when an earlier, unreachable frame awaited collection.
+        if (fullGrid != null && destination == null && orientation >= 1 && orientation <= 4
+                && options.memoryMode() == Cr3DecodeOptions.MemoryMode.AUTO) {
+            destination = BayerDemosaicer.newRgb16(bounds.width, bounds.height, true);
+        }
         if (full16 && options.memoryMode() != Cr3DecodeOptions.MemoryMode.FAST
                 && (destination == null || BayerDemosaicer.rgb16DestinationBanks(destination, bounds.width,
                         bounds.height, options.applySrgbConversion()) != null)) {
@@ -547,7 +555,7 @@ public final class Cr3Decoder implements AutoCloseable {
             var planned = memoryOptions(budget, track, new ImageBytes(layout.normal(),
                     layout.retained() + windows, layout.retained()), fullArea.width);
             if (planned.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY) {
-                return streamImage(planned, track, fullArea, lens, fullGrid, destination);
+                return streamImage(planned, track, sensor, fullArea, lens, fullGrid, destination);
             }
         }
         if (match != null) LOG.info("RGB optical profile {}", match.description());
@@ -555,7 +563,7 @@ public final class Cr3Decoder implements AutoCloseable {
         if (lens == null) {
             RawLook.Rows tone = destination == null && orientation == 1 && xStep == 1 && yStep == 1
                     && options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN ? toneRows(options) : null;
-            rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, fullArea, bounds, tone);
+            rgb = developRegion(options, outputRegion, destination, xStep, yStep, track, sensor, fullArea, bounds, tone);
             if (tone != null) return rgb;
         } else if (options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && options.applySrgbConversion()
                 && bounds.width >= 2 && bounds.height >= 2) {
@@ -565,7 +573,7 @@ public final class Cr3Decoder implements AutoCloseable {
                     : lens.select16(bounds.width, bounds.height, region, xStep, yStep, options.lensShadingStrength());
             var planned = opticalMemoryOptions(options, grid.workspaceBytes(options.maxWorkers()), 0, fullArea.width);
             var source = developRegion(planned, grid.sourceBounds(), select ? null : destination,
-                    1, 1, track, fullArea, bounds, null);
+                    1, 1, track, sensor, fullArea, bounds, null);
             rgb = grid.render(source, options.maxWorkers());
         } else {
             Rectangle region = outputRegion == null ? bounds : outputRegion;
@@ -577,7 +585,7 @@ public final class Cr3Decoder implements AutoCloseable {
                     * Math.ceilDiv(region.height, yStep) * (sampleBytes == 2 ? 6 : 4) : 0;
             // Remapping and extracting the requested raster are successive allocations.
             var planned = opticalMemoryOptions(options, opticalBytes, selectionBytes, fullArea.width);
-            rgb = developRegion(planned, null, select ? null : destination, 1, 1, track, fullArea, bounds, null);
+            rgb = developRegion(planned, null, select ? null : destination, 1, 1, track, sensor, fullArea, bounds, null);
             rgb = lens.applyToOwned(rgb, options.applySrgbConversion(), options.maxWorkers(),
                     options.lensShadingStrength());
             if (select) {
@@ -737,13 +745,13 @@ public final class Cr3Decoder implements AutoCloseable {
 
     /** The full result already owns all RGB samples. Use the fast in-place lens kernel
      * on that raster instead of developing overlapping optical support for each strip. */
-    private BufferedImage streamImage(Cr3DecodeOptions options, RawTrack track, Rectangle area,
+    private BufferedImage streamImage(Cr3DecodeOptions options, RawTrack track, CrxSensorDecoder sensor,
+                                      Rectangle area,
                                       OpticalCorrection lens, OpticalCorrection.Selection fullGrid,
                                       BufferedImage destination) throws IOException, Cr3Exception {
         int orientation = orientation();
         Rectangle bounds = orientedBounds(area, orientation);
         boolean srgb = options.applySrgbConversion();
-        var sensor = prepareSensor(track);
         var black = streamingBlack(options, track, sensor);
         int white = Math.max(1, ((1 << track.depth)-1) - (black == null ? 0 : effectiveMinBlackLevel(black)));
         var balance = gains(options);
@@ -969,7 +977,8 @@ public final class Cr3Decoder implements AutoCloseable {
     }
 
     private BufferedImage developRegion(Cr3DecodeOptions options, Rectangle outputRegion, BufferedImage destination,
-            int xStep, int yStep, RawTrack track, Rectangle fullArea, Rectangle bounds, RawLook.Rows tone)
+            int xStep, int yStep, RawTrack track, CrxSensorDecoder sensor, Rectangle fullArea, Rectangle bounds,
+            RawLook.Rows tone)
             throws Cr3Exception, IOException {
         int orientation = orientation();
         boolean sampled = xStep != 1 || yStep != 1;
@@ -994,7 +1003,6 @@ public final class Cr3Decoder implements AutoCloseable {
                 ? BayerDemosaicer.rgb16DestinationBanks(destination, bounds.width, bounds.height,
                         options.applySrgbConversion())
                 : null;
-        CrxSensorDecoder sensor = prepareSensor(track);
         if (sixteenBit && sampled && (canPackAxis(region.width, columnStep) || canPackAxis(region.height, rowStep))) {
             return decodePackedSampledRgb16(track, options, fullArea, region, area, partial, sensor,
                     columnStep, rowStep, orientation);

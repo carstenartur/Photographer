@@ -7,6 +7,7 @@ import java.awt.image.DataBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.concurrent.TimeUnit;
+import javax.imageio.ImageIO;
 import javax.imageio.stream.FileImageInputStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +26,28 @@ class CanonCr3DestinationMemoryTest {
     @Test
     void rotatedPartialCopyFitsWithOnlyTwoPackedImagesLive(@TempDir Path temporary) throws Exception {
         runProbe(temporary, RotatedPartialProbe.class);
+    }
+
+    @Test
+    void freshImageIoReadsDoNotPlanAgainstDiscardedFrames(@TempDir Path temporary) throws Exception {
+        runProbe(temporary, FreshFramesProbe.class);
+        String diagnostic = Files.readString(temporary.resolve("stderr.txt"));
+        assertTrue(!diagnostic.contains("CR3 low-memory:"), diagnostic);
+    }
+
+    public static final class FreshFramesProbe {
+        public static void main(String[] arguments) throws Exception {
+            Path path = Path.of(arguments[0]);
+            int[] first = readPatch(path);
+            for (int i = 0; i < 3; i++) assertArrayEquals(first, readPatch(path));
+        }
+
+        private static int[] readPatch(Path path) throws Exception {
+            var image = ImageIO.read(path.toFile());
+            assertEquals(DataBuffer.TYPE_USHORT, image.getRaster().getTransferType());
+            assertTrue(image.getColorModel().getColorSpace().isCS_sRGB());
+            return image.getRaster().getPixels(300, 200, 8, 8, (int[]) null);
+        }
     }
 
     private void runProbe(Path temporary, Class<?> probe) throws Exception {
