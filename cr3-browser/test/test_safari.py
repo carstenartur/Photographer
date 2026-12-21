@@ -13,14 +13,14 @@ class SimulatorTest(unittest.TestCase):
     def test_retries_only_simulator_timeouts(self, run, sleep):
         run.side_effect = [subprocess.CompletedProcess([], 1, stderr='code=60'),
                            subprocess.TimeoutExpired([], 90), subprocess.CompletedProcess([], 0)]
-        safari.launch(self.command, '/ready')
+        safari.launch(self.command, '/test/safari.html')
         self.assertEqual(3, run.call_count)
         self.assertEqual(2, sleep.call_count)
 
     @patch('safari.run', return_value=subprocess.CompletedProcess([], 1, stderr='invalid device'))
     def test_other_errors_fail_immediately(self, run):
         with self.assertRaises(subprocess.CalledProcessError):
-            safari.launch(self.command, '/ready')
+            safari.launch(self.command, '/test/safari.html')
         run.assert_called_once()
 
     @patch('safari.server', create=True)
@@ -51,3 +51,10 @@ class SimulatorTest(unittest.TestCase):
         for label in ('phone', 'tablet'):
             safari.check(label, *self.command, query='?full')
         self.assertEqual(2, len(set(tokens)))
+
+    @patch('safari.ready.wait', return_value=True)
+    @patch('safari.run', return_value=subprocess.CompletedProcess([], 1, stderr='code=60'))
+    def test_http_probe_can_arrive_after_simctl_times_out(self, run, wait):
+        safari.launch(self.command, '/ready')
+        run.assert_called_once()
+        wait.assert_called_once_with(5)
