@@ -9,7 +9,7 @@ function lookup(table, index) {
   const i = index | 0;
   return table[i] + (index - i) * (table[i+1] - table[i]);
 }
-export function geometry(w, h, profile, strength, forward = false) {
+export function geometry(w, h, profile, strength, forward = false, batch = 1, budget = Infinity) {
   const [a,b,c,red,blue,k1,k2,k3,crop] = profile;
   const cx = (w-1)/2, cy = (h-1)/2;
   const radius = Math.hypot(cx, cy);
@@ -36,7 +36,11 @@ export function geometry(w, h, profile, strength, forward = false) {
   // ring of row pairs ordered from the two edges towards the center.
   const halfH = (h+1) >>> 1, halfW = (w+1) >>> 1;
   const reach = Math.max(past, future);
-  const rows = forward ? Math.min(h,2*reach+1) : Math.min(halfH, past+future+1);
+  // Two output rows cost 12*w bytes. Each extra row pair in the three
+  // float rings costs another 24*w. Keep them inside the compressed span
+  // when possible, leaving the displacement halo and calibration tables live.
+  batch = Math.min(batch, Math.max(8, Math.floor((budget - 24*w*(past+future))/(36*w))));
+  const rows = forward ? Math.min(h,2*reach+1) : Math.min(halfH, past+future+batch);
   const offsets = new Int32Array(h);
   if (forward) {
     for (let y=0;y<h;y++) offsets[y]=(y%rows)*w;
@@ -74,7 +78,7 @@ export function geometry(w, h, profile, strength, forward = false) {
       if (bottom >= 0) data[bottom+3*right] = sample(cache,low+r,low1+r,rx-r,by-b);
     }
   }
-  return { offsets, x2, y2, gain, scale, fill, write, future, halfH, reach, capacity: (forward?1:2)*w*rows };
+  return { offsets, x2, y2, gain, scale, fill, write, future, halfH, reach, batch, capacity: (forward?1:2)*w*rows };
 }
 
 export function correct(data, w, h, profile, strength) {

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {decodeRaw, decodeCR3, developRaw} from '../index.js';
+import {decodeRaw, decodeCR3, decodeCR3Into, developRaw} from '../index.js';
 
 const hash = data => createHash('sha256').update(data).digest('hex');
 
@@ -35,7 +35,8 @@ test('partition parity, error recovery, concurrent callers and transferable resu
   assert.ok(rgb.data.buffer instanceof ArrayBuffer);
   assert.equal(hash(rgb.data),hash(developRaw(raw).data));
   const options = {workers:2,look:'natural',optics:false,exposure:-0.5};
-  const natural = await decodeCR3(file,options);
+  const natural = await decodeCR3Into(file,rgb.data,options);
+  assert.equal(natural.data,rgb.data);
   assert.equal(hash(natural.data),hash(developRaw(raw,options).data));
 });
 
@@ -90,10 +91,10 @@ test('lens lookahead consumes each live strip before reuse across the odd centre
   const {geometry, correct:reference} = await import('../optics.js');
   const memory = new WebAssembly.Memory({initial:16,maximum:16384,shared:true});
   const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
-  const {correct} = new WebAssembly.Instance(module,{env:{memory}}).exports;
+  const {correct,cacheRow} = new WebAssembly.Instance(module,{env:{memory}}).exports;
   const w=29, h=37, span=3, half=Math.ceil(h/2);
   const profile=[0,0,0,1.001,0.999,-0.1,0,0,0.72];
-  const optics=geometry(w,h,profile,1);
+  const optics=geometry(w,h,profile,1,false,span);
   assert.ok(optics.future > span);
   const src=Uint16Array.from({length:3*w*h},(_,i)=>(i*1397)&65535);
   const expected=src.slice();
@@ -116,14 +117,31 @@ test('lens lookahead consumes each live strip before reuse across the odd centre
       if(row>=half) break;
       pair.set(src.subarray(3*w*row,3*w*(row+1)),3*w*i);
       pair.set(src.subarray(3*w*(h-row-1),3*w*(h-row)),pair.length-3*w*(i+1));
+      for(const [which,at] of [[row,i],[h-row-1,2*span-i-1]])
+        cacheRow(ptr+6*w*at,w,h,which,...maps.slice(0,4),cursor,cursor+4*optics.capacity,cursor+8*optics.capacity);
     }
-    for(let c=0;c<3;c++)
-      correct(ptr+2*c,w,h,[profile[3],1,profile[4]][c],cursor+4*optics.capacity*c,
-        ...maps,optics.future,first,end,span);
     if(first<0) continue;
+    correct(ptr,w,h,profile[3],profile[4],cursor,cursor+4*optics.capacity,cursor+8*optics.capacity,
+      maps[0],maps[1],maps[2],maps[4],first,first,end,span,0,false);
     const lower=Math.min(end-first,h-half-first);
     result.set(pair.subarray(0,3*w*(end-first)),3*w*first);
     result.set(pair.subarray(pair.length-3*w*lower),3*w*(h-first-lower));
   }
   assert.deepEqual(result,expected);
+});
+
+test('caller-owned RGB16 rejects aliases and preserves adjacent elements',async()=>{
+  const file=readFileSync('../canon-cr3-imageio/src/test/resources/samples/sample.cr3');
+  await assert.rejects(decodeCR3Into(file.buffer,new Uint16Array(file.buffer,0,1)),/alias/);
+  const input=new Blob([file]);
+  await assert.rejects(decodeCR3Into(input,new Uint16Array(3)),RangeError);
+  const {activeArea:[,,width,height]}=await (await import('../index.js')).readMetadata(input);
+  const storage=new Uint16Array(width*height*3+2);
+  storage[0]=storage[storage.length-1]=37;
+  const destination=storage.subarray(1,-1);
+  const result=await decodeCR3Into(input,destination);
+  assert.equal(result.data,destination);
+  assert.equal(storage[0],37);
+  assert.equal(storage.at(-1),37);
+  assert.equal(hash(result.data),'457d0e7461c62bb612bc98e314ea0911406692594661ed0eb53e184dbc2b97e0');
 });

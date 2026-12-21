@@ -93,10 +93,11 @@ class Srgb16EncoderTest {
         Class<?> table = Class.forName("com.photographer.focusstack.cr3.processing.Srgb16Encoder$Tables");
         var field = table.getDeclaredField("SEEDS");
         field.setAccessible(true);
-        short[] seeds = (short[]) field.get(null);
+        int[] seeds = (int[]) field.get(null);
         for (double value : new double[]{Math.nextUp(0.0031308), 0.37, 0.5, Math.nextDown(1.0)}) {
             int bucket = (int) ((Double.doubleToRawLongBits(value) - 0x3f60000000000000L) >>> 37);
-            short original = seeds[bucket];
+            bucket = bucket < 262144 ? bucket / 2 : bucket - 131072;
+            int original = seeds[bucket];
             try {
                 seeds[bucket] = 0;
                 assertSameCode(value);

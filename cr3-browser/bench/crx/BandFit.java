@@ -3,6 +3,7 @@ package de.regelsuche.math.algorithms.scientific;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 
@@ -34,10 +35,13 @@ public final class BandFit {
                 }
             }
             if (size == 0) continue;
+            // The solver centres its columns in place. Keep the candidate sizes in original units.
+            int[] sizes = Arrays.stream(x[0]).mapToInt(v -> (int) v).distinct().sorted().toArray();
+            if (sizes.length < 3 || sizes[0] <= 0) throw new IllegalArgumentException("Need three positive sizes");
             double[] fit = CenteredLeastSquares.solve(x,y);
             double best = Double.POSITIVE_INFINITY;
             int choice = 0;
-            for (int rows = 8; rows <= 128; rows *= 2) {
+            for (int rows : sizes) {
                 double cost = fit[0]*rows + fit[1]/rows;
                 if (cost < best) {
                     best = cost;
