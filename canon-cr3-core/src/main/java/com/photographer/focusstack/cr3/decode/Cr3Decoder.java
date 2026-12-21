@@ -524,30 +524,23 @@ public final class Cr3Decoder implements AutoCloseable {
             throw new IllegalArgumentException("RGB region must be within the developed image");
         }
         var match = resolveLens(options, fullArea);
-        if (options.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY && (orientation == 1 || match == null)
-                && options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && destination == null
-                && (outputRegion == null || bounds.equals(outputRegion)) && xStep == 1 && yStep == 1
-                && (match == null || options.applySrgbConversion())) {
+        boolean full16 = options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN
+                && (outputRegion == null || bounds.equals(outputRegion)) && xStep == 1 && yStep == 1;
+        if (full16 && options.memoryMode() != Cr3DecodeOptions.MemoryMode.FAST
+                && (destination == null || BayerDemosaicer.rgb16DestinationBanks(destination, bounds.width,
+                        bounds.height, options.applySrgbConversion()) != null)) {
             long sites = (long) fullArea.width * fullArea.height;
-            var planned = memoryOptions(options, track, ImageBytes.rgb(true, sites, sites, false, orientation, false),
-                    fullArea.width);
-            BufferedImage[] result = new BufferedImage[1];
-            streamRgb(planned, track, fullArea, match, 128, (y, strip) -> {
-                if (y == 0) {
-                    var model = strip.getColorModel();
-                    var raster = strip.getRaster().createCompatibleWritableRaster(bounds.width, bounds.height);
-                    result[0] = new BufferedImage(model, raster, false, null);
-                }
-                // An oriented sensor band occupies a column range after transposition.
-                boolean transpose = orientation >= 5 && orientation <= 8;
-                int extent = transpose ? strip.getWidth() : strip.getHeight();
-                int offset = switch (orientation) {
-                    case 3, 4, 6, 7 -> fullArea.height - y - extent;
-                    default -> y;
-                };
-                result[0].getRaster().setRect(transpose ? offset : 0, transpose ? 0 : offset, strip.getRaster());
-            });
-            return result[0];
+            var budget = match == null ? options : opticalMemoryOptions(options,
+                    OpticalCorrection.estimatedWorkspaceBytes(bounds.width, bounds.height, 16, options.maxWorkers()),
+                    0, fullArea.width);
+            var layout = ImageBytes.rgb(true, sites, sites, false, orientation, destination != null);
+            // At most two windows with two CFA rows above and one below.
+            long windows = 4L * fullArea.width * Math.min(fullArea.height, STREAM_ROWS + 3);
+            var planned = memoryOptions(budget, track, new ImageBytes(layout.normal(),
+                    layout.retained() + windows, layout.retained()), fullArea.width);
+            if (planned.memoryMode() == Cr3DecodeOptions.MemoryMode.LOW_MEMORY) {
+                return streamImage(planned, track, fullArea, match, destination);
+            }
         }
         if (match != null) LOG.info("RGB optical profile {}", match.description());
         OpticalCorrection lens = match == null ? null : match.correction();
@@ -623,14 +616,14 @@ public final class Cr3Decoder implements AutoCloseable {
         void accept(int firstRow, BufferedImage strip) throws IOException;
     }
 
-    /** Stream unrotated CRX through a moving Bayer window. Optical black can require a calibration pass.
-     * Rotated output retains the random-access mosaic. Discard partial strips on failure. */
+    /** Stream upright or horizontally mirrored CRX through a moving Bayer window. Optical black can require a calibration pass.
+     * Reverse-row and transposed callback output retains the random-access mosaic. Discard partial strips on failure. */
     public void decodeRgb16Strips(Cr3DecodeOptions settings, int rows, StripConsumer consumer)
             throws Cr3Exception, IOException {
         var options = settings.copy().bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN);
         if (rows < 1 || rows > 1024) throw new IllegalArgumentException("Expected 1..1024 rows");
         java.util.Objects.requireNonNull(consumer);
-        if (orientation() != 1) {
+        if (orientation() != 1 && orientation() != 2) {
             prepareStrips(options).render(rows, consumer);
             return;
         }
@@ -664,6 +657,48 @@ public final class Cr3Decoder implements AutoCloseable {
         return result;
     }
 
+    private static final int STREAM_ROWS = 256;
+
+    /** The full result already owns all RGB samples. Use the fast in-place lens kernel
+     * on that raster instead of developing overlapping optical support for each strip. */
+    private BufferedImage streamImage(Cr3DecodeOptions options, RawTrack track, Rectangle area,
+                                      LensSource.Match lens, BufferedImage destination) throws IOException, Cr3Exception {
+        int orientation = orientation();
+        Rectangle bounds = orientedBounds(area, orientation);
+        boolean srgb = options.applySrgbConversion();
+        var sensor = prepareSensor(track);
+        var black = streamingBlack(options, track, sensor);
+        int white = Math.max(1, ((1 << track.depth)-1) - (black == null ? 0 : effectiveMinBlackLevel(black)));
+        var balance = gains(options);
+        var transform = matrix(options);
+        var pattern = CrxLosslessRawDecoder.resolveBayerPattern(track.source.cmp1());
+        var result = destination == null ? BayerDemosaicer.newRgb16(bounds.width, bounds.height, srgb) : destination;
+        int workers = Cr3Workers.count(options.maxWorkers(), Integer.MAX_VALUE);
+        int rows = STREAM_ROWS;
+        int count = Math.ceilDiv(area.height, rows);
+        boolean overlap = workers > 1 && count > 1;
+        int[] starts = new int[count], ends = new int[count];
+        for (int i = 0; i < count; i++) {
+            // Even origins preserve CFA phase. Keep both interpolation neighbours.
+            starts[i] = Math.max(0, i * rows - 2);
+            ends[i] = Math.min(area.height, (i + 1) * rows + 1);
+        }
+        var window = new CrxRowWindow(sensor, track.width, area);
+        window.process(starts, ends, overlap, (i, samples) -> {
+            int y = i * rows;
+            Rectangle region = new Rectangle(0, y - starts[i], area.width, Math.min(rows, area.height - y));
+            BayerDemosaicer.develop16Band(samples, area.width, ends[i] - starts[i], pattern,
+                    black, area.x, area.y + starts[i], balance, white, transform, region, orientation,
+                    srgb, overlap ? workers - 1 : workers, result, y);
+            return result;
+        }, (i, image) -> { });
+        if (lens != null) {
+            lens.correction().applyToOwned(result, srgb, workers, options.lensShadingStrength());
+        }
+        finishLook(options, result);
+        return result;
+    }
+
     private void streamRgb(Cr3DecodeOptions options, RawTrack track, Rectangle area, LensSource.Match lens,
                            int rows, StripConsumer consumer) throws Cr3Exception, IOException {
         if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
@@ -685,8 +720,9 @@ public final class Cr3Decoder implements AutoCloseable {
         int earliest = area.height;
         for (int i = count-1; i >= 0; i--) {
             int y = i*rows, height = Math.min(rows, area.height-y);
-            grids[i] = calibration == null ? null : calibration.strip(y, height);
+            grids[i] = calibration == null ? null : calibration.streamingStrip(y, height);
             sources[i] = grids[i] == null ? new Rectangle(0,y,area.width,height) : grids[i].sourceBounds();
+            if (orientation() == 2) sources[i].x = area.width - sources[i].x - sources[i].width;
             earliest = Math.min(earliest, Math.max(0, sources[i].y-1) & ~1);
             first[i] = earliest;
         }
@@ -735,7 +771,7 @@ public final class Cr3Decoder implements AutoCloseable {
             for (int y = 0; y < bounds.height; y += rows) {
                 if (Thread.currentThread().isInterrupted()) throw new java.io.InterruptedIOException("RGB import stopped");
                 var window = new Rectangle(0, y, bounds.width, Math.min(rows, bounds.height - y));
-                var grid = calibration == null ? null : calibration.strip(y, window.height);
+                var grid = calibration == null ? null : calibration.streamingStrip(y, window.height);
                 var source = grid == null ? window : grid.sourceBounds();
                 var region = ExifOrientationTransformer.sourceRegion(source, area.width, area.height, orientation);
                 var image = BayerDemosaicer.develop16(raw.compactSamples(), area.width, area.height, pattern,

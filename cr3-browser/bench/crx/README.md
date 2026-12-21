@@ -99,3 +99,23 @@ With large lens displacements the ring halo alone can exceed the compressed
 input. An eight-pair fallback increased full import time on both G5 X captures
 by 12–13% on the matched runner. Use 32 pairs in that case, the fastest
 measured size for sample.cr3. Smaller explicit requests remain valid.
+
+## Java full-image sensor window
+
+Run BandFit with `java-window.txt` to fit the sensor band height for the
+direct RGB16 destination. With four processors the Regelsuche 0.5.5 fit
+selected 256 from 64, 128, 192 and 256. The G5 X and EOS R have different
+individual minima. This small, noisy calibration is independent of the
+end-to-end comparison. The fit is valid only on the sampled grid.
+
+The input contains median milliseconds and a checksum of the three
+destination banks. The sweep used Java 25 with Serial GC, a 420 MiB heap,
+one warmup, a fresh decoder per import and collection before each timed
+read to keep the planner at four workers. In a temporary build vary
+`STREAM_ROWS` in Cr3Decoder and use cameraRendered() with LOW_MEMORY.
+After warming up at 192, measure 128, 64, 256, 192, two non-overlapped
+192 controls, then 192, 256, 64, 128. Overlap at 192 measured 1504 vs
+1655 ms for sample.cr3 and 2654 vs 2420 ms for eosr-iso-low.cr3.
+Only overlapped samples enter the fit. Use the separate
+[streaming benchmark](../../../scripts/benchmarks/README.md#java-streaming-and-destination-reuse)
+for sustained imports without forced collection.

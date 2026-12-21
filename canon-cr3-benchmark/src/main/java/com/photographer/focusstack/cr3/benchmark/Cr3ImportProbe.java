@@ -83,6 +83,17 @@ public final class Cr3ImportProbe {
         int orientationOverride = integerOption(arguments, "--orientation", 0, 1);
         int xStep = integerOption(arguments, "--subsample-x", 1, 1);
         int yStep = integerOption(arguments, "--subsample-y", 1, 1);
+        if (mode.equals("strips")) {
+            if (!Set.of("--input", "--mode", "--iterations", "--warmup", "--workers", "--checksum",
+                    "--gc-between").containsAll(arguments.keySet())) {
+                throw new IllegalArgumentException("Strip probe requires full camera RGB16");
+            }
+            for (int i = -warmup; i < iterations; i++) {
+                if (arguments.containsKey("--gc-between")) System.gc();
+                measureStrips(files.get(Math.floorMod(i, files.size())), workers, i, warmup);
+            }
+            return;
+        }
         validateReadRequest(mode, workers, memoryMode, orientationOverride);
         if ((xStep != 1 || yStep != 1) && !mode.startsWith("rgb")) {
             throw new IllegalArgumentException("Source subsampling requires an explicit RGB mode, received " + mode);
@@ -416,14 +427,56 @@ public final class Cr3ImportProbe {
         return -1;
     }
 
+    /** Include callback hashing in the reported wall time and expose its cost separately. */
+    private static void measureStrips(Path file, int workers, int iteration, int warmup) throws Exception {
+        class Sink {
+            int width, height;
+            long fingerprint = 0xcbf29ce484222325L;
+            long consumerNanos;
+
+            void append(int y, BufferedImage strip) throws IOException {
+                long start = System.nanoTime();
+                if (y == 0) width = strip.getWidth();
+                if (y != height || width != strip.getWidth() || strip.getRaster().getNumBands() != 3
+                        || strip.getSampleModel().getSampleSize(0) != 16) throw new IOException("Invalid strip");
+                height += strip.getHeight();
+                fingerprint = hash(strip, true, fingerprint);
+                consumerNanos += System.nanoTime() - start;
+            }
+        }
+        var sink = new Sink();
+        long cpu = OS.getProcessCpuTime();
+        long start = System.nanoTime();
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(file);
+            var options = Cr3DecodeOptions.cameraRendered().maxWorkers(workers);
+            var bounds = decoder.getRawProcessedBounds(options);
+            decoder.decodeRgb16Strips(options, 128, sink::append);
+            if (sink.width != bounds.width || sink.height != bounds.height) throw new IOException("Short image");
+        }
+        long elapsed = System.nanoTime() - start;
+        cpu = OS.getProcessCpuTime() - cpu;
+        if (iteration >= 0) {
+            System.out.printf(Locale.ROOT,
+                    "{\"engine\":\"Photographer\",\"input\":\"%s\",\"mode\":\"strips\","
+                            + "\"iteration\":%d,\"warmup\":%d,\"width\":%d,\"height\":%d,\"channels\":3,\"bits\":16,"
+                            + "\"total_ms\":%.6f,\"consumer_ms\":%.6f,\"cpu_ms\":%.6f,\"maxrss_kb\":%d,\"fnv1a64\":\"%016x\"}%n",
+                    escape(file.toString()), iteration, warmup, sink.width, sink.height, elapsed / 1e6,
+                    sink.consumerNanos / 1e6, cpu / 1e6, statusKb("VmHWM"), sink.fingerprint);
+        }
+    }
+
     static long hash(BufferedImage image, boolean full) {
+        return hash(image, full, 0xcbf29ce484222325L);
+    }
+
+    private static long hash(BufferedImage image, boolean full, long hash) {
         Raster raster = image.getRaster();
         int width = image.getWidth();
         int height = image.getHeight();
         int step = full ? 1 : Math.max(1, height / 64);
         int bits = image.getSampleModel().getSampleSize(0);
         int[] row = new int[width * raster.getNumBands()];
-        long hash = 0xcbf29ce484222325L;
         for (int y = 0; y < height; y += step) {
             raster.getPixels(0, y, width, 1, row);
             for (int value : row) {

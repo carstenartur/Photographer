@@ -2,7 +2,7 @@ package com.photographer.focusstack.cr3.decode;
 
 import com.photographer.focusstack.cr3.Cr3Exception;
 import com.photographer.focusstack.cr3.raw.codec.CrxSensorDecoder;
-import com.photographer.focusstack.cr3.raw.Cr3Workers;
+import java.util.concurrent.Executors;
 import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.util.function.BiFunction;
@@ -31,36 +31,47 @@ final class CrxRowWindow {
     void process(int[] starts, int[] ends, boolean parallel, BiFunction<Integer, short[], BufferedImage> render,
                  Cr3Decoder.StripConsumer output) throws IOException, Cr3Exception {
         read(starts[0], ends[0], false);
-        for (int i = 0; i < starts.length; i++) {
-            if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("RGB import stopped");
-            if (i+1 == starts.length) {
-                finish();
-                output.accept(i, render.apply(i, samples));
-            } else if (!parallel) {
-                output.accept(i, render.apply(i, samples));
-                read(starts[i+1], ends[i+1], false);
-            } else {
-                int index = i;
-                short[] current = samples;
-                var result = new BufferedImage[1];
-                var failure = new Exception[1];
-                Cr3Workers.run(2, task -> {
-                    if (task == 0) {
-                        result[0] = render.apply(index, current);
-                    } else {
-                        try {
-                            read(starts[index+1], ends[index+1], true);
-                        } catch (IOException | Cr3Exception e) {
-                            failure[0] = e;
-                        }
+        // Keep the caller outside the shared worker pool so nested RGB stripes can run
+        // concurrently. Closing the executor joins any outstanding read on every exit.
+        try (var loader = parallel ? Executors.newSingleThreadExecutor() : null) {
+            for (int i = 0; i < starts.length; i++) {
+                checkInterrupted();
+                if (i + 1 == starts.length) {
+                    finish();
+                    output.accept(i, render.apply(i, samples));
+                } else if (loader == null) {
+                    output.accept(i, render.apply(i, samples));
+                    read(starts[i+1], ends[i+1], false);
+                } else {
+                    int nextIndex = i + 1;
+                    short[] current = samples;
+                    var pending = loader.submit(() -> {
+                        read(starts[nextIndex], ends[nextIndex], true);
+                        return null;
+                    });
+                    var result = render.apply(i, current);
+                    try {
+                        pending.get();
+                    } catch (InterruptedException stopped) {
+                        Thread.currentThread().interrupt();
+                        throw new InterruptedIOException("RGB import stopped");
+                    } catch (java.util.concurrent.ExecutionException failed) {
+                        Throwable cause = failed.getCause();
+                        if (cause instanceof IOException io) throw io;
+                        if (cause instanceof Cr3Exception cr3) throw cr3;
+                        if (cause instanceof RuntimeException bug) throw bug;
+                        if (cause instanceof Error error) throw error;
+                        throw new IOException(cause);
                     }
-                });
-                if (failure[0] instanceof IOException e) throw e;
-                if (failure[0] instanceof Cr3Exception e) throw e;
-                if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("RGB import stopped");
-                output.accept(i, result[0]);
+                    checkInterrupted();
+                    output.accept(i, result);
+                }
             }
         }
+    }
+
+    private static void checkInterrupted() throws InterruptedIOException {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("RGB import stopped");
     }
 
     private void read(int start, int end, boolean alternate) throws IOException, Cr3Exception {

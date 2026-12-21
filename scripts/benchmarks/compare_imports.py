@@ -24,6 +24,8 @@ def main():
     parser.add_argument('--warmup', type=int, default=4)
     parser.add_argument('--iterations', type=int, default=5)
     parser.add_argument('--workers', type=int, default=4)
+    parser.add_argument('--streaming', action='store_true',
+                        help='Compare full RGB16 ImageIO, LOW_MEMORY, strip callbacks and reusable destinations')
     parser.add_argument('--npm', action='store_true', help='Compare staged npm single and parallel imports')
     parser.add_argument('--npm-control', type=Path, help='Previous staged package import probe')
     parser.add_argument('--isolated', action='store_true',
@@ -58,7 +60,14 @@ def main():
     print(f'workers={workers} rounds={args.rounds} warmup={args.warmup} iterations={args.iterations} isolated={args.isolated}')
     with args.output.open('w') as stream:
         for name in args.samples:
-            for mode in ('sensor', 'default'):
+            for mode in (('default',) if args.streaming else ('sensor', 'default')):
+                extra = {}
+                if args.streaming:
+                    low = ['--mode', 'rgb16camera', '--memory-mode', 'LOW_MEMORY']
+                    extra = {'lowBase': low, 'low': low, 'strips': ['--mode', 'strips'],
+                             'reuse': low + ['--reuse-destination']}
+                    for arm in extra:
+                        engines[arm] = engines['base' if arm == 'lowBase' else 'head']
                 options = ['--input', str(SAMPLES / (name + '.cr3')), '--warmup', str(args.warmup),
                            '--iterations', str(args.iterations), '--checksum']
                 results = {engine: [] for engine in engines}
@@ -68,7 +77,7 @@ def main():
                     order = list(engines)
                     for engine in order[r % len(order):] + order[:r % len(order)]:
                         native = engine == 'native'
-                        flags = ['--mode', mode]
+                        flags = list(extra.get(engine, ['--mode', mode]))
                         if args.isolated and not native:
                             flags.append('--gc-between')
                         if native and mode == 'default':
@@ -79,7 +88,7 @@ def main():
                         for row in rows:
                             print(json.dumps(dict(row, arm=engine, round=r)), file=stream, flush=True)
                             signature = tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64'))
-                            if mode == 'sensor' or engine in ('base', 'head'):
+                            if mode == 'sensor' or engine in ('base', 'head') or engine in extra:
                                 fingerprints.add(signature)
                             elif engine.startswith('npm'):
                                 npm_rgb.add(signature)
@@ -94,6 +103,8 @@ def main():
                 for engine, (ms, cpu, rss) in summary.items():
                     print(f'{name} {mode} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
                 pairs = [('head', 'base')]
+                if args.streaming:
+                    pairs += [('low', 'lowBase'), ('strips', 'head'), ('reuse', 'head')]
                 if args.npm_control:
                     pairs.append((f'npm{parallel}', 'npmBase'))
                     if parallel > 1:
@@ -107,7 +118,7 @@ def main():
                           f'peak RSS saved vs {control} {rss_saved:+.1%}', flush=True)
                 # Compare within each round. A fast run must not mask a slow
                 # capture or a peak above the independent process on another run.
-                for candidate in dict.fromkeys(['head'] + ([f'npm{parallel}', 'npm1'] if args.npm else [])):
+                for candidate in dict.fromkeys(['head', *extra] + ([f'npm{parallel}', 'npm1'] if args.npm else [])):
                     trials = list(zip(results[candidate], results['native'], strict=True))
                     worst_time = max(row[0] / ref[0] for row, ref in trials)
                     worst_rss = max(row[2] / ref[2] for row, ref in trials)

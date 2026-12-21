@@ -58,14 +58,33 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         short[][] channels = {new short[sampleCount],
                 reuse ? image.unsignedShorts() : new short[sampleCount], new short[sampleCount]};
         developStripes(channels, region, orientation, maxWorkers, reuse);
-        return rgbImage(channels, size[0], size[1]);
+        return rgbImage(channels, size[0], size[1], srgb);
     }
 
     private void developStripes(short[][] channels, Rectangle region, int orientation, int maxWorkers, boolean reuse) {
+        developBand(channels, region, orientation, maxWorkers, reuse, 0, region.height);
+    }
+
+    void writeBand(BufferedImage destination, Rectangle region, int orientation, int maxWorkers, int y) {
+        validate(region);
+        boolean transpose = orientation >= 5 && orientation <= 8;
+        int height = transpose ? destination.getWidth() : destination.getHeight();
+        var bands = BayerDemosaicer.rgb16DestinationBanks(destination,
+                transpose ? height : region.width, transpose ? region.width : height, srgb);
+        if (bands == null || y < 0 || y > height - region.height
+                || Arrays.asList(bands).contains(image.unsignedShorts())) {
+            throw new IllegalArgumentException("Expected an independent planar RGB16 destination and a valid band");
+        }
+        int start = ExifOrientationTransformer.reversesY(orientation) ? height - y - region.height : y;
+        developBand(bands, region, orientation, maxWorkers, false, start, height);
+    }
+
+    private void developBand(short[][] channels, Rectangle region, int orientation, int maxWorkers, boolean reuse,
+                             int outputStart, int outputHeight) {
         int stripes = Cr3Workers.count(maxWorkers, Pixels.maxStripes(region.width, region.height));
 
         if (orientation >= 5 && orientation <= 8) {
-            TransposedRgb16Rows.develop(this, channels, region, orientation, stripes);
+            TransposedRgb16Rows.develop(this, channels, region, orientation, stripes, outputStart, outputHeight);
             return;
         }
 
@@ -84,7 +103,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             int end = region.y + Pixels.stripeStart(stripe + 1, region.height, stripes);
             double[] originalAbove = seams == null || stripe == 0 ? null : seams[stripe - 1][0];
             double[] originalBelow = seams == null || stripe + 1 == stripes ? null : seams[stripe][1];
-            developRows(channels, region, orientation, first, end, originalAbove, originalBelow);
+            developRows(channels, region, orientation, first, end, originalAbove, originalBelow, outputStart);
         });
     }
 
@@ -123,7 +142,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
                 }
             }
         });
-        return rgbImage(channels, columns, rows);
+        return rgbImage(channels, columns, rows, srgb);
     }
 
     private void validate(Rectangle region) {
@@ -138,7 +157,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
         }
     }
 
-    private BufferedImage rgbImage(short[][] channels, int width, int height) {
+    static BufferedImage rgbImage(short[][] channels, int width, int height, boolean srgb) {
         var space = ColorSpace.getInstance(srgb ? ColorSpace.CS_sRGB : ColorSpace.CS_LINEAR_RGB);
         var colorModel = new ComponentColorModel(space, false, false, Transparency.OPAQUE, DataBuffer.TYPE_USHORT);
         var raster = Raster.createBandedRaster(new DataBufferUShort(channels, channels[0].length),
@@ -147,7 +166,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
     }
 
     private void developRows(short[][] channels, Rectangle region, int orientation, int first, int end,
-                             double[] originalAbove, double[] originalBelow) {
+                             double[] originalAbove, double[] originalBelow, int outputStart) {
         // A zero on either end lets the same sums handle borders. Divisors count only real neighbors.
         int rowLength = image.width() + 2;
         // Each seam side has a unique reader. The upper halo becomes
@@ -176,7 +195,7 @@ record Rgb16Developer(BayerSamples image, BlackLevel black, int sensorX, int sen
             } else {
                 correctRow(y + 1, below);
             }
-            int outputRow = flipY ? region.y + region.height - 1 - y : y - region.y;
+            int outputRow = outputStart + (flipY ? region.y + region.height - 1 - y : y - region.y);
             int destination = firstColumn + (transpose ? outputRow : outputRow * region.width);
             PixelColor even = color(0, y);
             PixelColor odd = color(1, y);
