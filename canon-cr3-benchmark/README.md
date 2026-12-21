@@ -44,7 +44,7 @@ microbenchmarks.
 | Class | Measured path |
 |---|---|
 | `Cr3RawProcessingStagesBenchmark` | black-level subtraction, white balance, Bayer demosaic, colour matrix and sRGB conversion as separate measurements |
-| `Cr3ImageImportBenchmark` | complete public ImageIO import: file open, reader discovery, parsing, metadata, decoding, processing and cleanup |
+| `Cr3ImageImportBenchmark` | complete public ImageIO imports and direct camera sRGB16 imports with fresh output |
 
 The ImageIO benchmark records native Bayer, processed RGB and embedded preview imports. Comparing these with the direct decoder benchmarks shows
 whether a change comes from the codec/processing pipeline or from integration
@@ -184,6 +184,23 @@ image, kernel, CPU, Java and Maven). The `jmh-result` artifact includes
 metric is milliseconds per RGB import, and `gc.alloc.rate.norm` is bytes
 allocated per import. Environment changes must be considered
 when interpreting long-term movement on hosted runners.
+
+## Fresh sRGB16 imports
+
+Run both public entry points with per-operation allocation measurements.
+
+```bash
+java -jar canon-cr3-benchmark/target/benchmarks.jar \
+  'Cr3ImageImportBenchmark.import(DefaultRgb16ViaImageIo|CameraSrgb16Direct)' \
+  -p sample=sample.cr3,sample-iso-high.cr3,eosr-iso-low.cr3 \
+  -jvmArgs '-Xms64m -Xmx1g -XX:ActiveProcessorCount=4' -prof gc
+```
+
+Each invocation opens the file and allocates its own image. The direct
+camera path keeps sensor orientation. ImageIO applies its default processing.
+The GC profiler reports bytes allocated per operation. Use
+`scripts/benchmarks/compare_imports.py` for full-frame checksums and
+process peak RSS alongside npm and LibRaw.
 
 ## Pull-request comparison
 

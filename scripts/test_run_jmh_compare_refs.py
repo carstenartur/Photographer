@@ -22,6 +22,14 @@ from run_jmh_compare_refs import (  # noqa: E402
 
 class RunJmhCompareRefsTest(unittest.TestCase):
 
+    def test_sentinels_include_default_full_import_only_from_image_suite(self) -> None:
+        prefix = "com.photographer.focusstack.cr3.benchmark."
+        self.assertRegex(prefix + "CrxLosslessDecodeBenchmark.decode", DEFAULT_PATTERN)
+        image = prefix + "Cr3ImageImportBenchmark."
+        self.assertRegex(image + "importDefaultRgb16ViaImageIo", DEFAULT_PATTERN)
+        self.assertNotRegex(image + "importPreviewViaImageIo", DEFAULT_PATTERN)
+        self.assertNotRegex(image + "importProcessedRegionViaImageIo", DEFAULT_PATTERN)
+
     def test_base_head_order_is_explicit(self) -> None:
         revisions = ordered_revisions("base-head", "a" * 40, "b" * 40)
         self.assertEqual(("base", "head"), tuple(item.label for item in revisions))

@@ -1,6 +1,7 @@
 package com.photographer.focusstack.cr3.benchmark;
 
 import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
+import com.photographer.focusstack.cr3.decode.Cr3Decoder;
 import com.photographer.focusstack.cr3.imageio.CanonCr3ImageReadParam;
 
 import org.openjdk.jmh.annotations.Benchmark;
@@ -112,6 +113,15 @@ public class Cr3ImageImportBenchmark {
             throw new IOException("No ImageIO reader found for " + file);
         }
         return image;
+    }
+
+    /** Full camera sRGB16 import with a new decoder and new destination on every invocation. */
+    @Benchmark
+    public BufferedImage importCameraSrgb16Direct() throws Exception {
+        try (var decoder = new Cr3Decoder()) {
+            decoder.setInput(file);
+            return decoder.decodeCameraSrgb16(null, 0);
+        }
     }
 
     /** Complete fast-preview import path, including parsing and JPEG extraction. */

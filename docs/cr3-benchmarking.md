@@ -183,7 +183,7 @@ Each benchmark/parameter pair is classified independently. Results are never ave
 
 ## Sentinel scope
 
-Pull requests run the shorter parser, metadata, preview extraction and complete lossless-decoder sentinels. They compile the complete benchmark module, but do not execute every expensive component and import benchmark for both revisions.
+Pull requests measure parsing, metadata, preview extraction, complete lossless decoding and the full default RGB16 import through `ImageIO.read(File)`. They compile the complete benchmark module, but do not execute every expensive component and import benchmark for both revisions.
 
 The default pull-request command currently uses one fork to control hosted-runner cost. The raw JSON and environment artifacts are retained so suspicious changes can be repeated locally with additional JMH arguments, for example:
 
@@ -201,7 +201,7 @@ execution orders when investigating a noisy signal.
 ## Unchanged-code calibration
 
 Run `python3 scripts/calibrate_cr3_sentinels.py` from a clean checkout.
-It builds once and measures the four PR sentinels on the same revision in
+It builds once and measures the five PR sentinels on the same revision in
 both execution orders at one, two and three forks. Each case includes raw
 JMH JSON, per-tuple verdicts and environment information. Elapsed build
 and measurement times are recorded separately in `target/jmh-calibration`.
@@ -220,7 +220,7 @@ Relevant pushes to `main`, the weekly schedule and manual workflow runs execute 
 - complete lossless CRX decoding and RAW-linear/RAW-processed pipelines;
 - CRX header, plane decoding, MED prediction, tile copying, plane interleaving and per-symbol entropy/adaptation stages;
 - black-level, white-balance, demosaic, colour-matrix and sRGB stages;
-- end-to-end ImageIO preview, full-sensor and processed-RAW imports, plus Bayer and RGB regions. `importDefaultRgb16ViaImageIo` measures full 16-bit sRGB development through `ImageIO.read(File)`. Earlier `importDefaultRawViaImageIo` measurements used RGB8.
+- end-to-end ImageIO preview, full-sensor and processed-RAW imports, plus Bayer and RGB regions. `importDefaultRgb16ViaImageIo` measures full 16-bit sRGB development through `ImageIO.read(File)`. Earlier `importDefaultRawViaImageIo` measurements used RGB8. The full suite also measures `importCameraSrgb16Direct` with a fresh decoder and output on each invocation.
 
 Use the hierarchy to localise a change. For example, a slower ImageIO import with stable direct decoder and processing-stage series points toward import/integration overhead. A slower processed-RAW total accompanied by a stable entropy decoder but slower demosaic series points toward the processing layer.
 
