@@ -30,12 +30,19 @@ final class LosslessJpeg {
     private ImageInputStream stream;
     private int unread, slices, span, tail;
 
+    @FunctionalInterface
+    interface Segment {
+        void accept(short[] samples, int offset, int x, int y, int length) throws IOException;
+    }
+    private Segment sink;
+
     static void decodeCanon(ImageInputStream stream, int length, int width, int height,
-                            short[] data, int slices, int span, int tail) throws IOException {
+                            short[] data, int slices, int span, int tail, Segment sink) throws IOException {
         byte[] block = new byte[Math.min(length,65536)];
         stream.readFully(block);
         var decoder = new LosslessJpeg(block);
         decoder.stream = stream;
+        decoder.sink = sink;
         decoder.unread = length-block.length;
         decoder.slices = slices;
         decoder.span = span;
@@ -60,6 +67,16 @@ final class LosslessJpeg {
 
     private boolean ended;
     private void refill() throws IOException {
+        // Two unstuffed bytes fit whenever the prefix lookup needs more bits.
+        if (!ended && remaining <= 16 && input.remaining() >= 2) {
+            int pair = input.getShort(input.position()) & 65535;
+            if (pair < 0xff00 && (pair & 255) != 255) {
+                bits = (bits << 16) | pair;
+                remaining += 16;
+                input.position(input.position()+2);
+                return;
+            }
+        }
         while (!ended && remaining <= 16) {
             int v = next();
             if (v == 255) {
@@ -121,14 +138,16 @@ final class LosslessJpeg {
         int[] first = new int[step], previous = new int[step];
         for (int i=0; i<step; i++) {
             first[i] = 8192;
-            lut[i] = fused(scan[i]);
+            int same = 0;
+            while (same < i && scan[same] != scan[i]) same++;
+            lut[i] = same == i ? fused(scan[i]) : lut[same];
         }
         // Prediction resets at JPEG row boundaries, independent of output slices.
         int x = 0;
         for (int slice=0; slice<=slices; slice++) {
             int n = slice == slices ? tail : span;
             for (int y=0; y<height; y++) {
-                int start = y*width + slice*span;
+                int start = sink == null ? y*width + slice*span : 0;
                 for (int pos=start; pos<start+n; pos++) {
                     int c = x & (step-1);
                     if (remaining < PREFIX) refill();
@@ -146,6 +165,7 @@ final class LosslessJpeg {
                     data[pos] = (short)value;
                     if (++x == width) x = 0;
                 }
+                if (sink != null) sink.accept(data,0,slice*span,y,n);
             }
         }
         check(remaining < 8 && (ended || (next()==255 && next()==217)));
@@ -253,13 +273,14 @@ final class LosslessJpeg {
                         // General SOF3 fallback retains the other spatial predictors.
                         byte[] bytes = java.util.Arrays.copyOf(input.array(),input.capacity()+unread);
                         stream.readFully(bytes,input.capacity(),unread);
-                        short[] flat = new short[samples.length];
+                        short[] flat = new short[width*height];
                         decode(bytes,width,height,flat);
                         int source = 0;
                         for (int slice=0; slice<=slices; slice++) {
                             int n = slice == slices ? tail : span;
                             for (int y=0; y<height; y++) {
-                                System.arraycopy(flat,source,samples,y*width+slice*span,n);
+                                if (sink == null) System.arraycopy(flat,source,samples,y*width+slice*span,n);
+                                else sink.accept(flat,source,slice*span,y,n);
                                 source += n;
                             }
                         }

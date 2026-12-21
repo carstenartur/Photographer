@@ -37,6 +37,7 @@
     "parallel.js",
     "partition.js",
     "dist/render.wasm",
+    "dist/canon.wasm",
     "develop.js",
     "dist/classes.wasm",
     "dist/classes.wasm-runtime.js",

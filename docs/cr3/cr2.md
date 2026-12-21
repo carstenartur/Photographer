@@ -68,3 +68,34 @@ reads the compressed data in 64 KiB blocks, retains only the first and
 previous sample per component and writes directly into the requested
 sensor slice. General predictors use the buffered fallback. An I/O error
 can leave a partially written destination. See the [native comparison](../../cr3-browser/bench/cr2/README.md).
+
+## Stream linear RGB16 to a consumer
+
+For predictor 1 the Java reader develops the active area into the destination
+as it unpacks the scan. Three rotating sensor rows and two retained boundary
+columns suffice for the bilinear filter. The first pixel of a new slice
+completes the final column of the preceding slice. A 6000 × 4000 Bayer
+buffer would occupy 45.8 MiB beyond the RGB output.
+
+Use `developTo` to avoid retaining the RGB image as well. This example
+counts clipped red samples with a file-backed stream.
+
+```java
+try (var input = new javax.imageio.stream.FileImageInputStream(file)) {
+    var decoder = new com.photographer.focusstack.dng.imageio.Cr2Decoder(input);
+    long[] clipped = {0};
+    decoder.developTo((x, y, pixels, rgb) -> {
+        for (int i = 0; i < 3 * pixels; i += 3) {
+            if (Short.toUnsignedInt(rgb[i]) == 65535) clipped[0]++;
+        }
+    });
+    System.out.println(clipped[0]);
+}
+```
+
+Coordinates refer to the unrotated active area. Use `activeWidth()` and
+`activeHeight()` for its dimensions. Segments arrive in vertical slice
+order, so y can return to zero. Only the first `3 * pixels` entries are
+valid. The next callback can overwrite the array. Throw IOException to
+stop. Commit output only after the method returns successfully because a
+bad end marker may be detected after the last callback.

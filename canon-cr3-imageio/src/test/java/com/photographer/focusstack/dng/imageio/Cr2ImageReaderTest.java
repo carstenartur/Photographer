@@ -30,4 +30,25 @@ class Cr2ImageReaderTest {
         file[402] = 3;
         assertThrows(IOException.class,()->ImageIO.read(new ByteArrayInputStream(file)));
     }
+
+    @Test void borrowedRowsAndSliceBorders() throws IOException {
+        var file = HexFormat.of().parseHex(Files.readString(Path.of("src/test/resources/tiny-cr2.hex")).strip());
+        for (int[] layout : new int[][]{{0,4,4},{1,1,3},{1,3,1},{3,1,1},{1,2,2}}) {
+            for (int k=0; k<3; k++) file[400+2*k] = (byte) layout[k];
+            try (var in = ImageIO.createImageInputStream(new ByteArrayInputStream(file))) {
+                var decoder = new Cr2Decoder(in);
+                int[] hits = new int[8];
+                short[] rgb = new short[24];
+                decoder.developTo((x,y,n,pixels) -> {
+                    for (int i=0; i<n; i++) hits[y*4+x+i]++;
+                    System.arraycopy(pixels,0,rgb,3*(y*4+x),3*n);
+                });
+                assertArrayEquals(new int[]{1,1,1,1,1,1,1,1},hits);
+                assertArrayEquals(rgb,(short[])decoder.develop().getRaster().getDataElements(0,0,4,2,null));
+                assertThrows(IOException.class, () -> decoder.developTo((x,y,n,pixels) -> {
+                    throw new IOException("cancelled");
+                }));
+            }
+        }
+    }
 }

@@ -131,25 +131,72 @@ public final class Cr2Decoder {
     public void readMosaic(short[] data) throws IOException {
         if (data.length != width*height) throw new IllegalArgumentException("Wrong CR2 sensor buffer size");
         seek(offset);
-        LosslessJpeg.decodeCanon(stream,length,width,height,data,count,span,last);
+        LosslessJpeg.decodeCanon(stream,length,width,height,data,count,span,last,null);
     }
 
     private static int clip(double v) {
         return (int) Math.min(65535,Math.max(0,v+0.5));
     }
 
-    /** Bilinear interpolation with reflection at the active area edges. */
+    /** A borrowed horizontal segment of interleaved RGB16. Copy before returning if retained. */
+    @FunctionalInterface
+    public interface RgbSink {
+        void write(int x, int y, int pixels, short[] rgb) throws IOException;
+    }
+
+    public int activeWidth() { return columns; }
+    public int activeHeight() { return rows; }
+
+    /** Segments arrive in vertical slice order. Discard partial output on decode failure. */
+    public void developTo(RgbSink sink) throws IOException {
+        java.util.Objects.requireNonNull(sink);
+        seek(offset);
+        LosslessJpeg.decodeCanon(stream,length,width,height,new short[width],count,span,last,
+                new Interpolator(sink)::accept);
+    }
+
     public BufferedImage develop() throws IOException {
-        short[] data = mosaic();
         BufferedImage image = RGB.createBufferedImage(columns,rows);
-        int black = model.equals("Canon EOS 80D") ? 512 : 2048;
-        int phase = model.equals("Canon EOS 7D") ? 1 : 0;
-        double scale = 65535.0/(16383-black);
-        int[] line = new int[columns*3];
-        for (int y = 0; y < rows; y++) {
-            int up = y == 0 ? width : -width, down = y == rows-1 ? -width : width;
-            for (int x = 0; x < columns; x++) {
-                int i = (top+y)*width+left+x;
+        developTo((x,y,n,pixels) -> image.getRaster().setDataElements(x,y,n,1,pixels));
+        return image;
+    }
+
+    private final class Interpolator {
+        final RgbSink sink;
+        final short[] data = new short[3*width];
+        // Delay the last column until its right neighbour arrives in the next slice.
+        final short[] seam = new short[2*rows];
+        final short[] line = new short[columns*3];
+        final int black = model.equals("Canon EOS 80D") ? 512 : 2048;
+        final int phase = model.equals("Canon EOS 7D") ? 1 : 0;
+        final double scale = 65535.0/(16383-black);
+
+        Interpolator(RgbSink sink) { this.sink = sink; }
+
+        void accept(short[] src, int offset, int start, int row, int n) throws IOException {
+            int y = row-top;
+            int lo = Math.max(left,start), hi = Math.min(left+columns,start+n);
+            if (y < 0 || y >= rows || lo >= hi) return;
+            int base = y%3*width;
+            if (lo > left) data[base+lo-1] = seam[2*y+1];
+            if (lo > left+1) data[base+lo-2] = seam[2*y];
+            System.arraycopy(src,offset+lo-start,data,base+lo,hi-lo);
+            if (hi > left+1) seam[2*y] = data[base+hi-2];
+            seam[2*y+1] = data[base+hi-1];
+            int from = Math.max(0,lo-left-1);
+            int to = hi-left == columns ? columns : hi-left-1;
+            if (from >= to || y == 0) return;
+            render(y-1,from,to);
+            if (y == rows-1) render(y,from,to);
+        }
+
+        void render(int y, int from, int to) throws IOException {
+            int base = y%3*width;
+            int up = (y == 0 ? 1 : (y-1)%3)*width-base;
+            int down = (y == rows-1 ? (y-1)%3 : (y+1)%3)*width-base;
+            int j = 0;
+            for (int x = from; x < to; x++) {
+                int i = base+left+x;
                 int a = x == 0 ? 1 : -1, b = x == columns-1 ? -1 : 1;
                 double horizontal = (data[i+a]+data[i+b])*0.5;
                 double vertical = (data[i+up]+data[i+down])*0.5;
@@ -161,12 +208,11 @@ public final class Cr2Decoder {
                 r = Math.max(0,r-black)*red*scale;
                 g = Math.max(0,g-black)*scale;
                 v = Math.max(0,v-black)*blue*scale;
-                line[x*3] = clip(1.7*r-.6*g-.1*v);
-                line[x*3+1] = clip(-.2*r+1.4*g-.2*v);
-                line[x*3+2] = clip(-.4*g+1.4*v);
+                line[j++] = (short)clip(1.7*r-.6*g-.1*v);
+                line[j++] = (short)clip(-.2*r+1.4*g-.2*v);
+                line[j++] = (short)clip(-.4*g+1.4*v);
             }
-            image.getRaster().setPixels(0,y,columns,1,line);
+            sink.write(from,y,to-from,line);
         }
-        return image;
     }
 }

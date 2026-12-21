@@ -53,3 +53,52 @@ test('file-backed and in-memory CR2 reuse respect buffer bounds',async()=>{
   const file=sample();
   await assert.rejects(decodeCR2RawInto(file,new Uint16Array(file,0,8)));
 });
+
+test('borrowed CR2 segments cover each pixel once, including one-column slices',async()=>{
+  const {decodeCR2Segments,developRaw}=await import('../index.js');
+  const {cr2Options}=await import('../cr2.js');
+  for(const [count,span,last] of [[0,4,4],[1,1,3],[1,3,1],[3,1,1],[1,2,2]]) {
+    const file=sample();
+    new Uint8Array(file,400,6).set([count,0,span,0,last,0]);
+    const raw=await decodeCR2Raw(file);
+    const expected=developRaw(raw,cr2Options());
+    const pixels=new Uint16Array(24),seen=new Uint8Array(8);
+    const info=await decodeCR2Segments(file,({x,y,width,data})=>{
+      assert.equal(data.length,3*width);
+      for(let i=0;i<width;i++) seen[y*4+x+i]++;
+      pixels.set(data,(y*4+x)*3);
+    });
+    assert.ok(!('data' in info));
+    assert.deepEqual(seen,new Uint8Array(8).fill(1));
+    assert.deepEqual(pixels,expected.data);
+  }
+  await assert.rejects(decodeCR2Segments(sample(),async()=>{}),/synchronous/);
+});
+
+test('SOF3 WASM and JS agree including the last bits, invalid codes and missing EOI',async()=>{
+  const {lossless}=await import('../lossless.js');
+  for(const wasm of [true,false]){
+    const data=new Uint16Array(8);
+    const decode=async bytes=>lossless(bytes,4,2,null,{count:1,span:2,last:2,data,wasm});
+    const bytes=new Uint8Array(sample(),800,56);
+    await decode(bytes);
+    assert.deepEqual(data,(await decodeCR2Raw(sample())).data);
+    await assert.rejects(decode(bytes.subarray(0,55)));
+    bytes[52]=0xfe;
+    await assert.rejects(decode(bytes));
+  }
+});
+
+test('rolling rows match full development across cropped uneven slices and CFA phases',async()=>{
+  const {canonRows,developRaw}=await import('../develop.js');
+  const data=Uint16Array.from({length:14*11},(_,i)=>(i*713)%16384);
+  for(const pattern of ['RGGB','GBRG']) for(const crop of [false,true]) {
+    const meta={...await (await import('../index.js')).readCR2Metadata(sample()),
+      pattern,width:14,height:11,activeArea:[2,2,9,7]};
+    const options={look:'linear',crop};
+    const {collect,result}=canonRows(meta,options);
+    for(const [start,n] of [[0,5],[5,5],[10,4]])
+      for(let y=0;y<11;y++) collect(data.subarray(14*y,14*y+14),y,start,n);
+    assert.deepEqual(result,developRaw({...meta,data},options));
+  }
+});

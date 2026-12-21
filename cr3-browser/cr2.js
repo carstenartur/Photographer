@@ -1,4 +1,4 @@
-import {local,openTiff,developMosaic} from './dng.js';
+import {local,openTiff} from './dng.js';
 import {lossless} from './lossless.js';
 
 function check(ok) {
@@ -73,7 +73,7 @@ export async function extractCR2Preview(file) {
   const read=local(file);
   return preview(await parse(read),read);
 }
-export async function processCR2(operation,file,options,destination) {
+export async function processCR2(operation,file,options,destination,consume) {
   const read=local(file);
   const {meta,offset,length,count,span,last}=await parse(read);
   const {width,height}=meta;
@@ -87,7 +87,9 @@ export async function processCR2(operation,file,options,destination) {
     check(destination instanceof Uint16Array && destination.length===width*height &&
       destination.buffer!==file && operation==='cr2Raw');
   }
-  const data=destination??new Uint16Array(reduced?4*cols*rows:width*height);
+  const rgb=operation==='cr2RGB'
+    ? (await import('./develop.js')).canonRows(meta,cr2Options(options),consume) : null;
+  const data=rgb?null:destination??new Uint16Array(reduced?4*cols*rows:width*height);
   function collect(row,y,start,n) {
     const v=y-top;
     if(v<0 || v%step>1 || v>=rows*step) return;
@@ -104,13 +106,13 @@ export async function processCR2(operation,file,options,destination) {
   const input=await read(offset,window?Math.min(length,524288):length);
   // JPEG predictors follow scan order. Place each reconstructed sample directly
   // into its final slice without a second full-frame buffer.
-  await lossless(input,width,height,null,{count,span,last,data,window,quick:reduced?collect:null});
+  await lossless(input,width,height,null,{count,span,last,data,window,quick:rgb?rgb.collect:reduced?collect:null});
+  if(rgb) return rgb.result;
   if(reduced) {
     const {developCells}=await import('./develop.js');
     return developCells({...meta,data},cols,rows,cr2Options(options));
   }
-  const raw={...meta,data};
-  return operation==='cr2Raw'?raw:developMosaic(raw,operation,cr2Options(options));
+  return {...meta,data};
 }
 
 // Display-only default. Linear exports keep the sensor exposure.
@@ -123,4 +125,10 @@ export function cr2Options(options={}) {
 export function decodeCR2RawInto(file,destination) {
   if(!(destination instanceof Uint16Array)) throw TypeError('Expected Uint16Array');
   return processCR2('cr2Raw',file,undefined,destination);
+}
+
+// Borrowed RGB16 view, valid only during the callback, in vertical slice order.
+export function decodeCR2Segments(file,consume,options) {
+  if(typeof consume!=='function') throw TypeError('Missing CR2 segment consumer');
+  return processCR2('cr2RGB',file,options,undefined,consume);
 }

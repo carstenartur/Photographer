@@ -97,7 +97,7 @@ two stages in separate workers. Node uses two decode workers when shared
 memory and SIMD are available and develops strips on the calling thread.
 
 Maven installs the locked AssemblyScript compiler under kernel/ at build
-time and compiles kernel/render.ts and kernel/plane.ts alongside the TeaVM decoder. No compiler
+time and compiles kernel/render.ts, kernel/plane.ts and kernel/canon.ts alongside the TeaVM decoder. No compiler
 is shipped. Run `python3 test/parallel.py` after packaging with Playwright
 and Chromium available to compare full RGB16 in an isolated browser.
 The CR3 full import comparison workflow calls compare_imports.py with
@@ -402,3 +402,32 @@ windows and the quick preview keeps only sampled cells and one sensor row.
 The gallery serves each CR2 in six static parts prepared by the staging
 script. The first contains the embedded JPEG. Subsequent requests complete
 the original for local RAW decoding. The download link points to raw.pixls.us.
+
+### Stream CR2 RGB16 segments
+
+For predictor 1, `decodeCR2` develops directly into its RGB16 result.
+A private WebAssembly instance unpacks the lossless scan using
+`dist/canon.wasm`. Serve that file alongside the existing kernels.
+JavaScript handles missing WebAssembly support and small inputs.
+Other predictors retain the general SOF3 decoder.
+
+Use `decodeCR2Segments` inside your own worker to skip both the full Bayer
+and the full RGB allocation. Pass a File or Blob for bounded input reads.
+
+```js
+import {decodeCR2Segments} from '@carstenhammer/cr3-decoder';
+let clipped = 0;
+const info = await decodeCR2Segments(file, ({x, y, width, data}) => {
+  for (let i = 0; i < 3 * width; i += 3) {
+    if (data[i] === 65535) clipped++;
+  }
+}, {look: 'linear'});
+console.log(info.width, info.height, clipped);
+```
+
+Each callback receives a borrowed interleaved Uint16Array at (x, y) in
+the output image. Copy with `data.slice()` if retaining the segment.
+Callbacks run synchronously in vertical slice order. Several segments
+can share a y coordinate. Discard partial output if decoding rejects.
+The existing async `decodeCR2Strips` interface still produces complete
+horizontal strips and retains the mosaic.
