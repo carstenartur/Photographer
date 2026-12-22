@@ -56,7 +56,7 @@ def publish(path, tag, digest):
             raise ValueError('npm version already has different content')
         print('Identical package already published')
         return
-    subprocess.run(['npm', 'publish', str(path.resolve()), '--access', 'public', '--tag', 'alpha',
+    subprocess.run(['npm', 'publish', str(path.resolve()), '--access', 'public', '--tag', 'latest',
                     '--provenance', '--ignore-scripts', '--registry=https://registry.npmjs.org/'], check=True)
 
 
