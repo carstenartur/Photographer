@@ -14,6 +14,7 @@ METHODS = {'imageio': 'importDefaultRgb16ViaImageIo', 'java': 'importCameraSrgb1
 ARMS = ['libraw', 'imageio', 'npm-array', 'java', 'npm-file']
 SAMPLES = ['sample.cr3', 'sample-iso-high.cr3', 'eosr-iso-low.cr3']
 JVM = ['-Xms64m', '-Xmx1g', '-XX:ActiveProcessorCount=4']
+COMPACT_JVM = ['-Xms64m', '-Xmx224m', '-XX:ActiveProcessorCount=4']
 ROUNDS, WARMUP, COUNT = 5, 5, 7
 
 
@@ -63,7 +64,7 @@ def compare(args, sample, env):
     for arm in METHODS:
         flags = ['--mode', 'default'] if arm == 'imageio' else [
             '--mode', 'rgb16camera-srgb', '--memory-mode', 'FAST', '--workers', '4']
-        row, = run(['java', *JVM, '-cp', args.jar, PACKAGE+'Cr3ImportProbe', *flags, *opts,
+        row, = run(['java', *args.jvm, '-cp', args.jar, PACKAGE+'Cr3ImportProbe', *flags, *opts,
                     '--warmup', '0', '--iterations', '1'], env, folder / (arm+'.check'))
         checks[arm] = signature(row)
     rows = []
@@ -77,7 +78,7 @@ def compare(args, sample, env):
                 run(['java', '-cp', args.jar, 'org.openjdk.jmh.Main',
                      'Cr3ImageImportBenchmark.'+METHODS[arm]+'$', '-p', 'sample='+sample,
                      '-bm', 'ss', '-tu', 'ms', '-f', '1', '-wi', str(WARMUP), '-i', str(COUNT),
-                     '-jvmArgs', ' '.join(JVM), '-prof', 'gc', '-prof', PACKAGE+'ImportMemoryProfiler',
+                     '-jvmArgs', ' '.join(args.jvm), '-prof', 'gc', '-prof', PACKAGE+'ImportMemoryProfiler',
                      '-foe', 'true', '-rf', 'json', '-rff', str(path)], env, prefix.with_suffix('.log'))
                 result, = json.loads(path.read_text())
                 record[arm] = parse_jmh(result, COUNT)
@@ -124,11 +125,17 @@ def main():
     parser.add_argument('native')
     parser.add_argument('--samples', type=Path, default=Path('canon-cr3-imageio/src/test/resources/samples'))
     parser.add_argument('--output', type=Path, default=Path('target/srgb16'))
+    parser.add_argument('--compact', action='store_true',
+                        help='Use a 224 MiB Java heap and mmap large glibc allocations in all engines')
     args = parser.parse_args()
+    args.jvm = COMPACT_JVM if args.compact else JVM
     args.output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS='4', OMP_THREAD_LIMIT='4', OMP_DYNAMIC='FALSE',
                PHOTOGRAPHER_SAMPLES_DIR=str(args.samples.resolve()))
-    info = dict(platform=platform.platform(), jvm=JVM, rounds=ROUNDS, warmup=WARMUP, count=COUNT,
+    if args.compact:
+        env['MALLOC_MMAP_THRESHOLD_'] = '131072'
+    info = dict(platform=platform.platform(), jvm=args.jvm, mmap_threshold=env.get('MALLOC_MMAP_THRESHOLD_'),
+                rounds=ROUNDS, warmup=WARMUP, count=COUNT,
                 sha256={s: hashlib.sha256((args.samples/s).read_bytes()).hexdigest() for s in SAMPLES})
     for cmd in [['git', 'rev-parse', 'HEAD'], ['node', '--version'], ['java', '-version'], [args.native, '--version']]:
         info[cmd[0]] = subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
@@ -136,7 +143,8 @@ def main():
     results = {sample: compare(args, sample, env) for sample in SAMPLES}
     passed = all(v['passed'] for group in results.values() for v in group.values())
     (args.output/'summary.json').write_text(json.dumps(dict(passed=passed, results=results), indent=2))
-    (args.output/'report.md').write_text(report(results, passed), encoding='utf-8')
+    label = 'Compact (224 MiB heap, glibc mmap threshold 128 KiB)' if args.compact else 'Standard (1 GiB heap)'
+    (args.output/'report.md').write_text(f'# {label}\n\n' + report(results, passed), encoding='utf-8')
     print('All fresh sRGB16 targets met:', passed)
 
 

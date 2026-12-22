@@ -48,6 +48,11 @@ jobs:
           export PATH="$PWD/cr3-browser/target/node:$PATH"
           python3 scripts/benchmarks/compare_srgb16.py canon-cr3-benchmark/target/benchmarks.jar "$RUNNER_TEMP/libraw-bench"
           cat target/srgb16/report.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare compact runtime settings separately
+        run: |
+          export PATH="$PWD/cr3-browser/target/node:$PATH"
+          python3 scripts/benchmarks/compare_srgb16.py canon-cr3-benchmark/target/benchmarks.jar "$RUNNER_TEMP/libraw-bench" --compact --output target/srgb16/compact
+          cat target/srgb16/compact/report.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: always()
         with:
