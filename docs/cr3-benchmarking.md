@@ -27,9 +27,17 @@ mode with a single import per iteration. JMH measures `ImageIO.read(File)` and
 `-Xms64m -Xmx1g`. Node uses four workers with either an ArrayBuffer or a file.
 The reference is LibRaw with camera white balance, quality 0 and sRGB16.
 The pipelines can differ in crop, optics, tone and demosaicing. The trial
-checks the direct Java and npm output against each other. ImageIO has its own
-rendering. Java fingerprints are collected in separate preflight processes.
+requires identical dimensions and full-frame fingerprints for ImageIO, direct
+Java and both npm entry points on these upright, profiled fixtures. LibRaw
+has its own fingerprint. Java fingerprints are collected in separate preflight processes.
 No destination is supplied, no GC is requested and each call reopens the file.
+
+The workflow repeats the comparison with `--compact --output target/srgb16/compact`.
+This second profile uses `-Xms64m -Xmx224m` and sets `MALLOC_MMAP_THRESHOLD_=131072`
+for all processes on glibc. The heap budget covers one fresh result for these
+fixtures. Larger photos or applications retaining images need extra headroom.
+Report the two profiles separately. See the [JMH module](../canon-cr3-benchmark/README.md#fresh-srgb16-imports)
+for a separate Linux hardware counter run.
 
 Divide each process median time and peak RSS by the corresponding LibRaw
 measurement in its round. Every time ratio must be at most 0.80 and every
