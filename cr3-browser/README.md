@@ -7,15 +7,15 @@ decoder. No camera software, server or Java installation is needed at runtime.
 [Try the photo gallery](https://carstenartur.github.io/Photographer/cr3/gallery.html) · [Open your own file](https://carstenartur.github.io/Photographer/cr3/) · [npm](https://www.npmjs.com/package/@carstenhammer/cr3-decoder)
 
 ```sh
-npm install @carstenhammer/cr3-decoder@alpha
+npm install @carstenhammer/cr3-decoder
 ```
 
 Choose Camera Look, Natural or Linear RGB16 for CR3. For DNG try the
 [Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496).
 The viewer selects DNG by the URL path extension. Use openDNG for other URLs.
 
-For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.11`. The package
-shares its version with the Java libraries. The npm distribution tag remains `alpha`.
+For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.12`. This is the first
+npm release with Canon CR2 support. Stable packages use the `latest` tag.
 
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
@@ -366,7 +366,10 @@ The Maven Release Plugin updates the parent and browser module together. The
 release workflow verifies the stable checkout, checks the packed name, version and
 integrity, then passes the same tarball to the npm job. Before the first publication,
 configure the npm trusted publisher for `carstenartur/Photographer`,
-`deploy-release.yml`, environment `release`. The distribution tag stays `alpha`.
+`deploy-release.yml`, environment `release`. Use `npm_only` on main or the
+`release: npm` label on a merged same-repository PR for an npm-only release.
+The Maven Release Plugin runs locally on the runner. Only the npm tarball is published.
+Choose a new version for subsequent releases if the package changes.
 Dry runs skip publication. A retry accepts only identical bytes for an existing version.
 
 Run `python3 test/browser.py` with Playwright, Chromium and WebKit installed.

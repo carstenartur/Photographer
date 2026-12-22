@@ -53,6 +53,8 @@ class PackageTest(unittest.TestCase):
         lookup.side_effect = HTTPError('', 404, '', {}, None)
         npm.publish(self.path, 'v1.2.3', self.digest)
         run.assert_called_once()
+        command = run.call_args.args[0]
+        self.assertEqual(command[command.index('--tag') + 1], 'latest')
         self.assertEqual(run.call_args.args[0][:3], ['npm', 'publish', str(self.path)])
 
 

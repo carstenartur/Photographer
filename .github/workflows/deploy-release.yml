@@ -9,6 +9,10 @@ on:
       development_version:
         description: 'Next development version (optional, defaults to the next patch SNAPSHOT)'
         type: string
+      npm_only:
+        description: 'Publish only the verified browser package to npm latest'
+        type: boolean
+        default: false
       dry_run:
         description: 'Test the complete local Maven release without publishing'
         type: boolean
@@ -21,7 +25,7 @@ permissions: {}
 
 concurrency:
   group: >-
-    ${{ github.event_name == 'pull_request' && !(github.event.pull_request.merged && contains(github.event.pull_request.labels.*.name, 'release: publish')) && github.run_id || 'photographer-release' }}
+    ${{ github.event_name == 'pull_request' && !(github.event.pull_request.merged && (contains(github.event.pull_request.labels.*.name, 'release: publish') || contains(github.event.pull_request.labels.*.name, 'release: npm'))) && github.run_id || 'photographer-release' }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +38,7 @@ jobs:
        (github.event.pull_request.merged &&
         github.event.pull_request.head.repo.full_name == github.repository &&
         github.event.pull_request.merge_commit_sha == github.sha &&
-        contains(github.event.pull_request.labels.*.name, 'release: publish')))
+        (contains(github.event.pull_request.labels.*.name, 'release: publish') || contains(github.event.pull_request.labels.*.name, 'release: npm'))))
     permissions:
       actions: read
       contents: write
@@ -42,6 +46,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
+      npm_only: ${{ steps.maven.outputs.npm_only }}
       stable_sha: ${{ steps.maven.outputs.stable_sha }}
       release_tag: ${{ steps.maven.outputs.release_tag }}
       npm_sha256: ${{ steps.maven.outputs.npm_sha256 }}
@@ -65,10 +70,19 @@ jobs:
           RELEASE_VERSION: ${{ inputs.release_version }}
           DEVELOPMENT_VERSION: ${{ inputs.development_version }}
           DRY_RUN: ${{ inputs.dry_run || false }}
+          NPM_ONLY: >-
+            ${{ inputs.npm_only || contains(github.event.pull_request.labels.*.name, 'release: npm') }}
         run: |
           options=(--release-version "$RELEASE_VERSION" --development-version "$DEVELOPMENT_VERSION")
-          if [[ "$DRY_RUN" == true ]]; then options+=(--dry-run); fi
+          echo "npm_only=$NPM_ONLY" >> "$GITHUB_OUTPUT"
+          # Local release:prepare and release:perform produce the verified tarball.
+          # An npm-only run must stop before any remote Git or Maven publication.
+          if [[ "$DRY_RUN" == true || "$NPM_ONLY" == true ]]; then options+=(--dry-run); fi
           python3 scripts/release_handoff.py "${options[@]}"
+          if [[ "$NPM_ONLY" == true && "$DRY_RUN" != true ]]; then
+            PYTHONPATH=scripts python3 -c 'import os, release_handoff as r; r.wait_for_main_ci(os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"])'
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA"
+          fi
 
       - name: Recover an existing Fiji archive pair for the read-only build
         if: steps.maven.outputs.reuse_fiji == 'true'
@@ -106,7 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ needs.release.outputs.stable_sha }}
+          ref: ${{ needs.release.outputs.npm_only == 'true' && github.sha || needs.release.outputs.stable_sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
@@ -125,7 +139,7 @@ jobs:
     name: Open next development PR
     environment: release
     needs: release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -149,7 +163,7 @@ jobs:
   docker:
     environment: release
     needs: release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}
     permissions:
       contents: read
       packages: write
@@ -197,7 +211,7 @@ jobs:
 
   fiji:
     needs: release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}
     permissions:
       actions: read
       contents: write
@@ -210,7 +224,7 @@ jobs:
 
   central:
     needs: release
-    if: ${{ !inputs.dry_run }}
+    if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}
     permissions:
       contents: read
     uses: ./.github/workflows/cr3-central-release.yml
