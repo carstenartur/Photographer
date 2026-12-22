@@ -90,17 +90,31 @@ function galleryCR2(url,id,signal) {
   const size = id===771 ? 25965009 : 23207438;
   const chunk = 4500000, parts = [];
   let bytes = 0;
-  async function part(index) {
+  async function part(index, retry=true) {
     if (parts[index]) return parts[index];
-    const response = await fetch(url+'.'+index,{signal});
-    if (!response.ok) throw Error('CR2 part '+index+' HTTP '+response.status);
-    const data = await response.blob();
-    if (data.size!==Math.min(chunk,size-index*chunk)) throw Error('Incomplete CR2 part');
-    bytes += data.size;
-    return parts[index] = data;
+    try {
+      const response = await fetch(url+'.'+index,{signal,cache:retry?'default':'reload'});
+      if (!response.ok) throw Error('CR2 part '+index+' HTTP '+response.status);
+      const data = await response.blob();
+      if (data.size!==Math.min(chunk,size-index*chunk)) throw Error('Incomplete CR2 part');
+      bytes += data.size;
+      return parts[index] = data;
+    } catch (error) {
+      if (!retry || signal.aborted) throw error;
+      return part(index,false);
+    }
   }
   return {
     size, get bytes(){return bytes;},
+    async thumbnail(){
+      // Keep a small, independent JPEG visible even if the CR2 is unavailable.
+      try {
+        const response = await fetch('./photos/'+id+'.jpg',{signal});
+        if (response.ok) return await response.blob();
+      } catch (error) {
+        if (signal.aborted) throw error;
+      }
+    },
     async preview(){
       const {extractCR2Preview} = await import('./cr2.js');
       return extractCR2Preview(await part(0));
@@ -185,10 +199,11 @@ function select(i) {
   current.setAttribute('alt',genre+' · '+title);
   current.setAttribute('src',src);
   const seen = new Set();
+  let hasPreview=false;
   current.addEventListener('cr3error',({detail})=>{
     if (image!==current) return;
+    busy(!ready && !cr2);
     status.textContent=detail.message;
-    busy(!ready);
   });
   current.addEventListener('cr3stage',({detail:{stage,bytes,ms,size:total}})=>{
     if (image!==current) return;
@@ -201,7 +216,12 @@ function select(i) {
     if (stage==='thumbnail') return;
     ready=true;
     const jpeg = stage==='preview';
+    if (jpeg) hasPreview=true;
     toggle.textContent=jpeg ? t('Develop RAW preview','RAW-Vorschau entwickeln') : t('Show camera JPEG','Kamera-JPEG anzeigen');
+    if (cr2 && !hasPreview) {
+      toggle.textContent=t('Retry camera JPEG','Kamera-JPEG erneut laden');
+      current.retryPreview=()=>{ ready=false; select(i); };
+    }
     $('#download').textContent=t('Original '+format,'Originaldatei')+' · '+size(total);
     status.textContent=bytes<total ? t('RAW needs another ','RAW lädt weitere ')+size(total-bytes)+'.'
       : t('Complete file in memory.','Vollständige Datei im Speicher.');
@@ -220,9 +240,17 @@ for (const [i,[id,,,,genre]] of shots.entries()) {
 }
 function render(fullSize=false) {
   busy(true);
-  image.develop(fullSize,look.value).catch(()=>busy(!ready));
+  const current = image;
+  current.develop(fullSize,look.value).catch(error=>{
+    if (current!==image) return;
+    busy(false);
+    status.textContent=error.message;
+  });
 }
-toggle.onclick=()=>render();
+toggle.onclick=()=>{
+  if (!image.retryPreview) return render();
+  image.retryPreview();
+};
 look.onchange=()=>{
   if ($('#mode').textContent===labels.raw || $('#mode').textContent===labels.full)
     render($('#mode').textContent===labels.full);
