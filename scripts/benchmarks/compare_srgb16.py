@@ -67,6 +67,9 @@ def compare(args, sample, env):
         row, = run(['java', *args.jvm, '-cp', args.jar, PACKAGE+'Cr3ImportProbe', *flags, *opts,
                     '--warmup', '0', '--iterations', '1'], env, folder / (arm+'.check'))
         checks[arm] = signature(row)
+    # All three fixtures are upright captures with calibrated camera styles.
+    if checks['imageio'] != checks['java']:
+        raise ValueError(f'ImageIO and camera RGB16 output differ for {sample}')
     rows = []
     for index in range(ROUNDS):
         record = {}

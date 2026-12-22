@@ -2,6 +2,24 @@
 
 Since 0.1.9, `ImageIO.read(file)` develops the full-resolution CR3 RAW or C-RAW into three unsigned 16-bit sRGB channels. Open an explicit reader to select the embedded JPEG, get the original Bayer values, or configure RAW development.
 
+In the development version, a full default read of the primary frame uses
+the same camera processing as `decodeCameraSrgb16(null, 0)` and the npm
+sRGB16 path when the capture has EXIF orientation 1, supported camera and
+picture style, and capture color data. The camera pipeline applies the sRGB
+transfer after optical correction and tone mapping. Color and tone values
+can differ from earlier ImageIO output. Rotated or reflected frames retain
+the orientation-aware renderer. Explicit options, region reads, subsampling
+and supplied destinations retain configurable processing.
+
+To reproduce the earlier development or match a region to a full frame,
+use the same explicit options for both reads.
+
+```java
+var param = new CanonCr3ImageReadParam();
+param.setDecodeOptions(Cr3DecodeOptions.cameraRendered());
+BufferedImage image = reader.read(0, param);
+```
+
 RAW development uses the as-shot white balance when the capture contains supported CTMD ColorData. The current development version also applies supported lens correction and camera tone profiles by default; either stage can be disabled. Its color reproduction is experimental. The embedded JPEG shows the camera’s own rendering, including the picture style and any corrections it applied. [Compare RGB16 with the JPEG from the same exposure](camera-jpeg-comparison.md) · [Measure RGB16 color with a physical chart](color-chart-validation.md)
 
 | Output | ImageIO call for image index `0` | Result |
@@ -566,13 +584,12 @@ For supported files, `ImageIO.read(file)` returns active-area linear RGB16.
 
 ## Matching the npm camera development
 
-The direct Java API has a separate full-resolution path for comparing with
+The direct Java API offers the same full-resolution camera rendering as
 `decodeCR3File` from the npm package. Both return the active area in sensor
 orientation with supported optics and camera contrast. Use
 `decodeCameraLinear16` for the default npm encoding or `decodeCameraSrgb16`
 for npm's `transfer: 'srgb'`. The latter applies the sRGB transfer to the
-rounded 16-bit camera output within the same pass as tone mapping. The ordinary ImageIO read keeps
-its established sRGB and EXIF orientation behaviour.
+rounded 16-bit camera output within the same pass as tone mapping. The default ImageIO full import uses this camera rendering for eligible captures.
 
 ```java
 try (var decoder = new com.photographer.focusstack.cr3.decode.Cr3Decoder()) {

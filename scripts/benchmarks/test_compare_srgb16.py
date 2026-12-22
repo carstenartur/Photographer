@@ -1,5 +1,6 @@
 import unittest
 
+from compare_imports import check_defaults
 from profile_srgb16 import counts, EVENTS
 
 from compare_srgb16 import ROUNDS, measure, paired, parse_jmh, signature
@@ -8,6 +9,13 @@ from compare_srgb16 import ROUNDS, measure, paired, parse_jmh, signature
 class FreshImports(unittest.TestCase):
     def setUp(self):
         self.rows = [dict(libraw=measure([100], 100), java=measure([80], 99)) for _ in range(ROUNDS)]
+
+    def test_default_development_requires_an_exact_reference(self):
+        check_defaults('same', {1}, {1}, {1}, lambda: self.fail('unexpected legacy read'))
+        check_defaults('transition', {2}, {1}, {1}, lambda: {2})
+        for base, head in [({3}, {1}), ({1, 2}, {1}), ({1}, {2}), ({1}, {1, 2})]:
+            with self.assertRaises(ValueError):
+                check_defaults('bad', base, head, {1}, lambda: {2})
 
     def test_perf_requires_real_hardware_events(self):
         metrics = {e + ':u': dict(scoreUnit='#/op', score=25) for e in EVENTS}

@@ -7,6 +7,9 @@ import com.photographer.focusstack.cr3.decode.Cr3Decoder;
 import com.photographer.focusstack.cr3.metadata.Cr3Metadata;
 import com.photographer.focusstack.cr3.preview.Cr3PreviewExtractor;
 import com.photographer.focusstack.cr3.processing.BayerDemosaicer;
+import com.photographer.focusstack.cr3.processing.CameraToneCurve;
+import com.photographer.focusstack.cr3.processing.LensSource;
+import com.photographer.focusstack.cr3.processing.RawLook;
 import com.photographer.focusstack.dng.imageio.DngImageMetadata;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -212,6 +215,21 @@ public class CanonCr3ImageReader extends ImageReader {
             checkIndex(imageIndex);
             minIndex = imageIndex;
         }
+        if (imageIndex == 0 && defaultCameraRequest(param, options)) {
+            checkIndex(imageIndex);
+            var meta = decoder.getMetadata();
+            // The camera renderer produces sensor-oriented pixels. Keep the
+            // orientation-aware pipeline for reflected and rotated captures.
+            if (meta != null && meta.orientation() == 1 && decoder.primaryTrack() != null
+                    && CameraToneCurve.supports(meta.cameraModel(), meta.pictureStyle())
+                    && decoder.getCaptureColorData() != null) {
+                try {
+                    return decoder.decodeCameraSrgb16(null, options.maxWorkers());
+                } catch (Cr3Exception e) {
+                    throw decodeError(options, e);
+                }
+            }
+        }
         if (param == null) {
             return decode(imageIndex, options);
         }
@@ -230,6 +248,25 @@ public class CanonCr3ImageReader extends ImageReader {
         }
         return copyImage(param, decoded, imageRegions(param, decoded.getWidth(), decoded.getHeight()),
                 param.getSourceXSubsampling(), param.getSourceYSubsampling());
+    }
+
+    // ImageIO.read(File) supplies the reader's default parameter. Direct
+    // reader.read(0) passes null. Both must produce the same fresh image.
+    static boolean defaultCameraRequest(ImageReadParam param, Cr3DecodeOptions options) {
+        if (param == null) return true;
+        if (param instanceof CanonCr3ImageReadParam cr3 && cr3.hasExplicitDecodeOptions()) return false;
+        return param.getSourceRegion() == null && param.getSourceXSubsampling() == 1
+                && param.getSourceYSubsampling() == 1 && param.getSourceBands() == null
+                && param.getDestination() == null && param.getDestinationType() == null
+                && param.getDestinationBands() == null && param.getDestinationOffset().equals(new Point())
+                && options.outputMode() == OutputMode.RAW_PROCESSED && !options.hasExplicitBitDepth()
+                && options.bitDepth() == Cr3DecodeOptions.BitDepth.SIXTEEN && options.applySrgbConversion()
+                && options.applyBlackLevel() && options.applyWhiteBalance() && options.applyColorMatrix()
+                && options.cropToActiveArea() && options.applyLensCorrection() && options.lensShadingStrength() == 1
+                && options.lensSource() == LensSource.BUILT_IN && options.applyCameraTone()
+                && options.look() == RawLook.DEFAULT && options.exposureEv() == 0
+                && options.pedestalStrategy() == Cr3DecodeOptions.PedestalStrategy.DEFAULT
+                && options.memoryMode() == Cr3DecodeOptions.MemoryMode.AUTO && options.postDecodeMemoryBytes() == 0;
     }
 
     private static Cr3DecodeOptions negotiateRgbDestination(Cr3DecodeOptions options, ImageReadParam param) {

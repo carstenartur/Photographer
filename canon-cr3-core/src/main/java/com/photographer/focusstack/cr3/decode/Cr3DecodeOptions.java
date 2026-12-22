@@ -384,7 +384,7 @@ public final class Cr3DecodeOptions {
 
     /**
      * Requests the normal developed RGB16 output with the available lens profile and camera tone curve.
-     * This is equivalent to {@code rawProcessed(BitDepth.SIXTEEN)} and the ImageIO default.
+     * This is equivalent to {@code rawProcessed(BitDepth.SIXTEEN)} and selects the configurable pipeline when passed explicitly to ImageIO.
      * Both adjustments are independent and may be disabled or enabled individually.
      * The pixels are developed from RAW sensor data.
      *
