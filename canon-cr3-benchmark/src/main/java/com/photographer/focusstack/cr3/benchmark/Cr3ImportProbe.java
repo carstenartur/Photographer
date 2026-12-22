@@ -57,7 +57,7 @@ import java.util.Set;
  * and orientation overrides are rejected for this mode.
  * {@code rgb8}, {@code rgb16}, and {@code rgb16linear} use an ImageIO reader with
  * explicit processing options. {@code rgb16camera} uses that reader with
- * {@link Cr3DecodeOptions#cameraRendered()}, equivalent to current RGB16 defaults.
+ * {@link Cr3DecodeOptions#cameraRendered()}, selecting the configurable RGB16 pipeline.
  * {@code rgb16neutral} explicitly disables lens correction and camera tone;
  * {@code rgb16linear} keeps that neutral development with linear transfer.
  * {@code sensor} uses the ImageIO sensor path,

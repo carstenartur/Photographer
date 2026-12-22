@@ -39,6 +39,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  */
 class CanonCr3ImageReaderTest {
 
+    @Test
+    void onlyUnmodifiedFullImportsCanSelectTheCameraRenderer() {
+        var param = new CanonCr3ImageReadParam();
+        var options = param.getDecodeOptions();
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isTrue();
+        options.applyCameraTone(false);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isFalse();
+        options.applyCameraTone(true).exposureEv(1);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isFalse();
+        options.exposureEv(0).memoryMode(Cr3DecodeOptions.MemoryMode.LOW_MEMORY);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isFalse();
+        options.memoryMode(Cr3DecodeOptions.MemoryMode.AUTO);
+        param.setSourceSubsampling(2, 1, 0, 0);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isFalse();
+        param.setSourceSubsampling(1, 1, 0, 0);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isTrue();
+        param.setDecodeOptions(options);
+        assertThat(CanonCr3ImageReader.defaultCameraRequest(param, options)).isFalse();
+    }
+
     @Nested
     @DisplayName("Reading via CanonCr3ImageReader")
     class ReadTests {

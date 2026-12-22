@@ -46,10 +46,14 @@ class Cr3CameraRenderingIT {
             var plain = new ImageReadParam();
             plain.setSourceRegion(WINDOW);
             assertArrayEquals(expected, pixels(reader.read(0, plain)), "ordinary ImageReadParam");
-            assertArrayEquals(expected, window(reader.read(0, null)), "null read parameters");
+            camera.setSourceRegion(null);
+            assertArrayEquals(expected, window(reader.read(0, camera)), "explicit full-frame development");
+            int[] rendered = window(reader.getDecoder().decodeCameraSrgb16(null, 0));
+            assertFalse(Arrays.equals(expected, rendered), "fixture must distinguish both pipelines");
+            assertArrayEquals(rendered, window(reader.read(0, null)), "null read parameters");
             var image = ImageIO.read(file);
             assertArrayEquals(new int[]{16, 16, 16}, image.getSampleModel().getSampleSize());
-            assertArrayEquals(expected, window(image), "ImageIO.read(File)");
+            assertArrayEquals(rendered, window(image), "ImageIO.read(File)");
 
             // Both controls remain independent and survive the temporary preview selection.
             defaults.getDecodeOptions().applyLensCorrection(false).applyCameraTone(false);

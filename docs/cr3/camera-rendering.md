@@ -18,7 +18,7 @@ param.getDecodeOptions().applyLensCorrection(false).applyCameraTone(false);
 BufferedImage neutral = reader.read(0, param);
 ```
 
-Keep one flag enabled to use that stage independently. `Cr3DecodeOptions.cameraRendered()` remains an explicit factory for the same RGB16 defaults. Native sensor reads, Bayer DNG export and the explicit JPEG preview each retain their original pixel source.
+Keep one flag enabled to use that stage independently. `Cr3DecodeOptions.cameraRendered()` selects the previous configurable RGB16 development when supplied explicitly. [Default full imports](imageio.md) use the camera pipeline for supported upright captures and may produce different color and tone values. Native sensor reads, Bayer DNG export and the explicit JPEG preview each retain their original pixel source.
 
 ## Local Lensfun XML
 
