@@ -94,7 +94,9 @@ workspace. Node 24 runs one lossless partition on the calling thread, which
 can block the event loop during each compute phase. Use a dedicated worker
 for latency-sensitive Node servers. Browser UI threads only coordinate.
 Keep parallel.js, partition.js and dist/render.wasm
-alongside the other package assets. Parallel calls share a queue, workers and
+alongside the other package assets. Node also loads dist/render-relaxed.wasm
+when available and supported. It uses relaxed SIMD only for bounded lens
+coordinates. RGB16 quantization retains saturating conversion. Parallel calls share a queue, workers and
 scratch memory until five seconds of inactivity. For native lossless CRX V1, one TeaVM instance validates the directory.
 Workers read the checked plane extents directly from shared memory, decode
 adaptive Rice symbols and runs, and write to disjoint Bayer sites.

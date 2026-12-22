@@ -2,6 +2,17 @@ import {sensorLayout, settings, lookTable, srgb16Table} from './develop.js';
 import {geometry, peakCurve} from './optics.js';
 
 async function loadKernel() {
+  // Node can read the extra local kernel without a second HTTP request.
+  // Older runtimes and deployments with just the portable kernel still work.
+  if (localWorker && import.meta.url.startsWith('file:')) {
+    const {readFile} = await import('node:fs/promises');
+    try {
+      const bytes = await readFile(new URL('./dist/render-relaxed.wasm',import.meta.url));
+      if (WebAssembly.validate(bytes)) return WebAssembly.compile(bytes);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  }
   const url = new URL('./dist/render.wasm', import.meta.url);
   const bytes = url.protocol === 'file:' && typeof process !== 'undefined'
     ? await (await import('node:fs/promises')).readFile(url)

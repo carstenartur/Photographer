@@ -43,6 +43,7 @@
     "parallel.js",
     "partition.js",
     "dist/render.wasm",
+    "dist/render-relaxed.wasm",
     "dist/canon.wasm",
     "develop.js",
     "dist/classes.wasm",
