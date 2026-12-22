@@ -15,6 +15,21 @@ def run(command, options, env):
     return [json.loads(line) for line in result.stdout.splitlines() if line.startswith('{')]
 
 
+def fingerprint(row):
+    return tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64'))
+
+
+def check_defaults(name, base, head, camera, legacy):
+    if len(head) != 1 or head != camera:
+        raise ValueError(f'ImageIO camera mismatch: {name} {head} {camera}')
+    if base != head:
+        # A control predating the camera default must reproduce the explicit
+        # configurable pipeline on the candidate, including every pixel.
+        if len(base) != 1 or base != legacy():
+            raise ValueError(f'Unexpected control output: {name} {base}')
+        print(f'{name} default development changed: configurable base vs camera head')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('base', help='classpath of control reader with Cr3ImportProbe')
@@ -83,7 +98,8 @@ def main():
                 if args.npm and mode == 'default' and parallel > 1:
                     engines['npmFile'] = engines[f'npm{parallel}'] + ['--file']
                 camera = mode == 'default' and (args.reuse_control or args.npm)
-                if camera:
+                fresh = mode == 'default' and not (args.streaming or args.reuse_control)
+                if camera or fresh:
                     engines['javaCamera'] = engines['head']
                     extra['javaCamera'] = ['--mode', 'rgb16camera-srgb', '--memory-mode', 'FAST',
                                            '--workers', str(workers)]
@@ -93,13 +109,16 @@ def main():
                     low = ['--mode', 'rgb16camera', '--memory-mode', 'LOW_MEMORY']
                     extra = {'lowBase': low, 'low': low, 'strips': ['--mode', 'strips'],
                              'reuse': low + ['--reuse-destination']}
+                    # Strip callbacks use the configurable development.
+                    extra.update(base=['--mode', 'rgb16camera'], head=['--mode', 'rgb16camera'])
                     for arm in extra:
-                        engines[arm] = engines['base' if arm == 'lowBase' else 'head']
+                        engines[arm] = engines['base' if arm in ('base', 'lowBase') else 'head']
                 options = ['--input', str(SAMPLES / (name + '.cr3')), '--warmup', str(args.warmup),
                            '--iterations', str(args.iterations), '--checksum']
                 results = {engine: [] for engine in engines}
                 fingerprints = set()
                 npm_rgb = set()
+                base_defaults = set()
                 for r in range(args.rounds):
                     order = list(engines)
                     for engine in order[r % len(order):] + order[:r % len(order)]:
@@ -114,9 +133,11 @@ def main():
                             raise ValueError(f'Unexpected record count for {engine}')
                         for row in rows:
                             print(json.dumps(dict(row, arm=engine, round=r)), file=stream, flush=True)
-                            signature = tuple(row[k] for k in ('width', 'height', 'bits', 'channels', 'fnv1a64'))
+                            signature = fingerprint(row)
                             if engine == 'javaCamera':
                                 npm_rgb.add(signature)
+                            elif fresh and engine == 'base':
+                                base_defaults.add(signature)
                             elif mode == 'sensor' or engine in ('base', 'head') or engine in extra:
                                 fingerprints.add(signature)
                             elif engine.startswith('npm'):
@@ -126,9 +147,15 @@ def main():
                                                 max(row['maxrss_kb'] for row in rows)])
                 if len(npm_rgb) > 1:
                     raise ValueError(f'Camera sRGB16 mismatch: {name} {npm_rgb}')
+                if fresh:
+                    def legacy():
+                        flags = ['--input', options[1], '--warmup', '0', '--iterations', '1',
+                                 '--checksum', '--mode', 'rgb16camera']
+                        return {fingerprint(row) for row in run(engines['head'], flags, env)}
+                    check_defaults(name, base_defaults, fingerprints, npm_rgb, legacy)
                 if len(fingerprints) != 1:
                     raise ValueError(f'Output changed: {name} {mode} {fingerprints}')
-                label = 'reuse' if args.reuse_control else mode
+                label = 'reuse' if args.reuse_control else 'configurable' if args.streaming else mode
                 summary = {k: list(map(median, zip(*v))) for k, v in results.items()}
                 for engine, (ms, cpu, rss) in summary.items():
                     print(f'{name} {label} {engine} {ms:.1f} ms {cpu:.1f} CPU-ms {rss/1024:.1f} MiB', flush=True)
