@@ -15,6 +15,31 @@ records input and tool hashes, complete output comparisons, measurement settings
 and results. Keep the exact measured harness version when reproducing a recorded
 run. Later argument/provider guards are distinguished from those frozen sources.
 
+## Fresh sRGB16 runtime profiles
+
+Run the [paired comparison](compare_srgb16.py) on Linux with the benchmark
+JAR and the LibRaw executable as the first two arguments. Use separate
+output directories for the three runs.
+
+| Arguments | Java heap (initial / maximum) | Collection policy | glibc mmap threshold |
+| --- | --- | --- | --- |
+| `--output target/srgb16` | 64 MiB / 1 GiB | JVM default | inherited |
+| `--compact --output target/srgb16/compact` | 64 MiB / 224 MiB | JVM default | 128 KiB |
+| `--g1 --output target/srgb16/g1` | 256 MiB / 1 GiB | G1 with fixed 80% initiating heap occupancy | 128 KiB |
+
+The G1 profile sets `-XX:+UseG1GC -XX:-G1UseAdaptiveIHOP -XX:InitiatingHeapOccupancyPercent=80`.
+The initial heap can accommodate the three large RGB16 planes of each fixture.
+G1 can reclaim previous planes on subsequent large allocations. The 1 GiB
+maximum leaves room for larger images. Actual peak RSS depends on the collector,
+image size and other live objects. These flags are an experiment for dedicated
+import processes and affect the entire JVM. The library leaves JVM settings alone.
+
+The glibc setting applies to every process including LibRaw. All profiles use
+four workers, fresh destinations, five paired rounds, five warmups and seven
+measured imports per round. No profile requests GC between imports. The report
+checks each path against LibRaw in the same profile and round. A completed
+workflow can still report missed time or memory targets.
+
 ## Java probe
 
 Build with the project's normal build JDK:

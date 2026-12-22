@@ -15,6 +15,8 @@ ARMS = ['libraw', 'imageio', 'npm-array', 'java', 'npm-file']
 SAMPLES = ['sample.cr3', 'sample-iso-high.cr3', 'eosr-iso-low.cr3']
 JVM = ['-Xms64m', '-Xmx1g', '-XX:ActiveProcessorCount=4']
 COMPACT_JVM = ['-Xms64m', '-Xmx224m', '-XX:ActiveProcessorCount=4']
+G1_JVM = ['-Xms256m', '-Xmx1g', '-XX:ActiveProcessorCount=4', '-XX:+UseG1GC',
+          '-XX:-G1UseAdaptiveIHOP', '-XX:InitiatingHeapOccupancyPercent=80']
 ROUNDS, WARMUP, COUNT = 5, 5, 7
 
 
@@ -128,14 +130,18 @@ def main():
     parser.add_argument('native')
     parser.add_argument('--samples', type=Path, default=Path('canon-cr3-imageio/src/test/resources/samples'))
     parser.add_argument('--output', type=Path, default=Path('target/srgb16'))
-    parser.add_argument('--compact', action='store_true',
-                        help='Use a 224 MiB Java heap and mmap large glibc allocations in all engines')
+    profiles = parser.add_mutually_exclusive_group()
+    profiles.add_argument('--compact', action='store_true',
+                          help='Use a 224 MiB Java heap and mmap large glibc allocations in all engines')
+    profiles.add_argument('--g1', action='store_true',
+                          help='Use a 256 MiB initial G1 heap with a 1 GiB limit and fixed 80% IHOP. '
+                               'Apply the compact glibc settings to all engines.')
     args = parser.parse_args()
-    args.jvm = COMPACT_JVM if args.compact else JVM
+    args.jvm = COMPACT_JVM if args.compact else G1_JVM if args.g1 else JVM
     args.output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ, OMP_NUM_THREADS='4', OMP_THREAD_LIMIT='4', OMP_DYNAMIC='FALSE',
                PHOTOGRAPHER_SAMPLES_DIR=str(args.samples.resolve()))
-    if args.compact:
+    if args.compact or args.g1:
         env['MALLOC_MMAP_THRESHOLD_'] = '131072'
     info = dict(platform=platform.platform(), jvm=args.jvm, mmap_threshold=env.get('MALLOC_MMAP_THRESHOLD_'),
                 rounds=ROUNDS, warmup=WARMUP, count=COUNT,
@@ -147,6 +153,8 @@ def main():
     passed = all(v['passed'] for group in results.values() for v in group.values())
     (args.output/'summary.json').write_text(json.dumps(dict(passed=passed, results=results), indent=2))
     label = 'Compact (224 MiB heap, glibc mmap threshold 128 KiB)' if args.compact else 'Standard (1 GiB heap)'
+    if args.g1:
+        label = 'G1 (256 MiB initial, 1 GiB maximum, fixed 80% IHOP, glibc mmap threshold 128 KiB)'
     (args.output/'report.md').write_text(f'# {label}\n\n' + report(results, passed), encoding='utf-8')
     print('All fresh sRGB16 targets met:', passed)
 
