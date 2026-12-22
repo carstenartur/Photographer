@@ -138,9 +138,19 @@ export class CR3Image extends HTMLElement {
     const reader = run.reader = open(src, {signal:run.abort.signal, allowFull:this.hasAttribute('allow-full')});
     this.#root.querySelector('a').href = src;
     const thumb = await reader.thumbnail?.();
-    if (thumb) await this.#show(run, 'thumbnail', thumb, run.start, 'Miniatur');
-    run.jpeg = await reader.preview();
-    if (run.jpeg) await this.#show(run, 'preview', run.jpeg, run.start, 'Kamera-JPEG');
+    if (thumb) {
+      try {
+        await this.#show(run, 'thumbnail', thumb, run.start, 'Miniatur');
+      } catch (error) {
+        // A corrupt optional thumbnail must not suppress the camera JPEG.
+        if (run.abort.signal.aborted) throw error;
+      }
+    }
+    const jpeg = await reader.preview();
+    if (jpeg) {
+      await this.#show(run, 'preview', jpeg, run.start, 'Kamera-JPEG');
+      run.jpeg = jpeg;
+    }
     else if (!thumb) this.#out.textContent = 'Kein eingebettetes Vorschaubild';
     this.#button.disabled = false;
   }
