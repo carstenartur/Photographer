@@ -1,5 +1,52 @@
 # CR3 benchmark methodology
 
+## Fresh sRGB16 performance criterion
+
+Use [the paired workflow](../.github/workflows/cr3-srgb16.yml) to assess the 20% target.
+A green workflow confirms the measurements and checks ran. Read the separate
+verdict in the job summary and `fresh-srgb16/summary.json` before making a speed claim.
+
+On Linux with JDK 25, Maven, GCC and libraw-dev, run from the repository root
+
+```sh
+python3 scripts/benchmarks/test_compare_srgb16.py
+mvn -B -ntp -Pbenchmarks -pl canon-cr3-benchmark -am -DskipTests package
+mvn -B -ntp -f cr3-browser/pom.xml package
+mkdir -p target
+gcc -O2 -std=c11 scripts/benchmarks/libraw_bench.c -lraw_r -lstdc++ -fopenmp -o target/libraw-bench
+PATH="$PWD/cr3-browser/target/node:$PATH" python3 scripts/benchmarks/compare_srgb16.py \
+  canon-cr3-benchmark/target/benchmarks.jar target/libraw-bench
+```
+
+Each of three fixed captures runs through five rotations on the same host.
+Each engine occupies each position once. Every round starts a new process per
+engine, warms it with five imports and measures seven more. Each Java entry
+point gets five independent JMH forks per file, one per rotation, in single-shot
+mode with a single import per iteration. JMH measures `ImageIO.read(File)` and
+`decodeCameraSrgb16(null, 0)`. The JVM uses four visible processors and
+`-Xms64m -Xmx1g`. Node uses four workers with either an ArrayBuffer or a file.
+The reference is LibRaw with camera white balance, quality 0 and sRGB16.
+The pipelines can differ in crop, optics, tone and demosaicing. The trial
+checks the direct Java and npm output against each other. ImageIO has its own
+rendering. Java fingerprints are collected in separate preflight processes.
+No destination is supplied, no GC is requested and each call reopens the file.
+
+Divide each process median time and peak RSS by the corresponding LibRaw
+measurement in its round. Every time ratio must be at most 0.80 and every
+RSS ratio strictly below 1.00. Report misses even if the median passes.
+Repeat on independent hosts before generalising. Raw results and versions
+are in `target/srgb16`. Keep the older probe, strip and reuse comparisons
+separate for diagnosis.
+
+- `pixel_bytes` is the payload of the returned image (width × height × 6).
+- `allocated_b` is JMH GC profiler allocation per operation.
+- `heap_used_b` is maximum sampled Java heap occupancy after iterations.
+  It can include unreachable arrays awaiting collection.
+- `rss_kib` is peak resident process memory including warmup, runtime and workers.
+  Java reads Linux VmHWM inside the measured fork. The live object graph cannot
+  be inferred from these counters.
+
+
 CR3 pull-request performance checks compare the base and head revisions on the same host. Longitudinal `main` history remains useful for trends and component localisation, but it is not used as the causal pull-request baseline.
 
 ## Optical scheduling and CRX detail rows on 2026-12-15

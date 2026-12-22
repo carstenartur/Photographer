@@ -1,0 +1,55 @@
+name: CR3 fresh sRGB16 JMH and LibRaw
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/cr3-srgb16.yml'
+      - 'canon-cr3-benchmark/**'
+      - 'canon-cr3-core/**'
+      - 'canon-cr3-codec/**'
+      - 'canon-cr3-processing/**'
+      - 'canon-cr3-imageio/**'
+      - 'scripts/benchmarks/*srgb16.py'
+      - 'scripts/benchmarks/libraw_bench.c'
+      - 'cr3-browser/*.js'
+      - 'cr3-browser/bench/import.mjs'
+      - 'cr3-browser/kernel/**'
+permissions:
+  contents: read
+concurrency:
+  group: fresh-srgb16-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: ./.github/actions/maven-cache
+        with:
+          scope: cr3-benchmark
+      - name: Validate comparison rules and build all engines
+        run: |
+          python3 scripts/benchmarks/test_compare_srgb16.py
+          sudo apt-get update -qq
+          sudo apt-get install -y libraw-dev
+          gcc -O2 -std=c11 scripts/benchmarks/libraw_bench.c -lraw_r -lstdc++ -fopenmp -o "$RUNNER_TEMP/libraw-bench"
+          mvn -B -ntp -Pbenchmarks -pl canon-cr3-benchmark -am -DskipTests package
+          mvn -B -ntp -f cr3-browser/pom.xml package
+      - name: Compare fresh full imports on one runner
+        run: |
+          export PATH="$PWD/cr3-browser/target/node:$PATH"
+          python3 scripts/benchmarks/compare_srgb16.py canon-cr3-benchmark/target/benchmarks.jar "$RUNNER_TEMP/libraw-bench"
+          cat target/srgb16/report.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: fresh-srgb16
+          path: target/srgb16
