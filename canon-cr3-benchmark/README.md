@@ -199,8 +199,24 @@ java -jar canon-cr3-benchmark/target/benchmarks.jar \
 Each invocation opens the file and allocates its own image. The direct
 camera path keeps sensor orientation. ImageIO applies its default processing.
 The GC profiler reports bytes allocated per operation. Use
-`scripts/benchmarks/compare_imports.py` for full-frame checksums and
-process peak RSS alongside npm and LibRaw.
+`scripts/benchmarks/compare_srgb16.py` for full-frame checksums and
+process peak RSS alongside npm and LibRaw. Its optional `--compact` profile
+limits the heap to 224 MiB for these fixtures and sets glibc's mmap threshold
+to 128 KiB for all engines so freed large allocations can return to the OS.
+Run it in a separate output directory. This is a runtime configuration
+experiment. It does not reduce the bytes required by an RGB16 image.
+Do not assume the same heap fits larger files or concurrent imports.
+
+On Linux with access to hardware events, run a separate diagnostic pass.
+
+```bash
+python3 scripts/benchmarks/profile_srgb16.py canon-cr3-benchmark/target/benchmarks.jar
+```
+
+JMH `perfnorm` reports cycles, instructions and cache misses per full import.
+The script saves logs and JMH JSON in `target/srgb16/perfnorm` and only writes
+`counters.json` if every requested event is available. Software counters alone
+cannot establish CPU cycles. Use the paired comparison for latency and RSS.
 
 ## Pull-request comparison
 

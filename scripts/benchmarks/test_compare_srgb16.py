@@ -1,11 +1,25 @@
 import unittest
 
+from profile_srgb16 import counts, EVENTS
+
 from compare_srgb16 import ROUNDS, measure, paired, parse_jmh, signature
 
 
 class FreshImports(unittest.TestCase):
     def setUp(self):
         self.rows = [dict(libraw=measure([100], 100), java=measure([80], 99)) for _ in range(ROUNDS)]
+
+    def test_perf_requires_real_hardware_events(self):
+        metrics = {e + ':u': dict(scoreUnit='#/op', score=25) for e in EVENTS}
+        result = dict(secondaryMetrics=metrics)
+        self.assertEqual(counts(result)['cycles'], 25)
+        for value in (0, -1, 'NaN', float('nan')):
+            metrics['cycles:u']['score'] = value
+            with self.assertRaises(ValueError):
+                counts(result)
+        metrics['task-clock:u'] = metrics.pop('cycles:u')
+        with self.assertRaises(ValueError):
+            counts(result)
 
     def test_exact_time_target_and_strict_memory(self):
         self.assertTrue(paired(self.rows, 'java')['passed'])
