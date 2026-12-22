@@ -165,6 +165,15 @@ function cachePixel(p: i32, offset: i32, factor: f64, red: i32, green: i32, blue
   store<f32>(blue+offset,<f32>(load<u16>(p+4)*factor));
 }
 
+// Only lens coordinates use relaxed truncation. For the calibrated profiles
+// they are finite, nonnegative and bounded by the image dimensions, so both
+// instructions return identical integer taps. RGB values still need saturation.
+@inline
+function tap(v: v128): v128 {
+  return ASC_FEATURE_RELAXED_SIMD ? i32x4.relaxed_trunc_f64x2_s_zero(v)
+                                  : i32x4.trunc_sat_f64x2_s_zero(v);
+}
+
 @inline
 function remap(cache: i32, rows: i32, w: i32, h: i32, x: i32, y: i32,
     cx: f64, cy: f64, s: f64, top: i32, bottom: i32): void {
@@ -173,8 +182,8 @@ function remap(cache: i32, rows: i32, w: i32, h: i32, x: i32, y: i32,
   let center = pair(cx, cy), delta = pair(dx, dy);
   let near = f64x2.pmax(f64x2.splat(0),f64x2.add(center,delta));
   let far = f64x2.pmin(pair(w-1,h-1),f64x2.sub(center,delta));
-  let n = i32x4.trunc_sat_f64x2_s_zero(near);
-  let f = i32x4.min_s(i32x4.trunc_sat_f64x2_s_zero(far),
+  let n = tap(near);
+  let f = i32x4.min_s(tap(far),
     i32x4.replace_lane(i32x4.splat(w-2),1,h-2));
   let l = i32x4.extract_lane(n,0), t = i32x4.extract_lane(n,1);
   let r = i32x4.extract_lane(f,0), b = i32x4.extract_lane(f,1);

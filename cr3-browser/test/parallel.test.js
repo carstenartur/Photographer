@@ -148,9 +148,16 @@ test('SIMD lens coordinates agree with scalar taps at edges, integers and both s
 });
 
 async function checkLens(w,h,span,profile,lookahead) {
+  for (const file of ['dist/render.wasm','dist/render-relaxed.wasm']) {
+    const bytes = readFileSync(file);
+    if (file.endsWith('-relaxed.wasm') && !WebAssembly.validate(bytes)) continue;
+    await checkLensKernel(w,h,span,profile,lookahead,new WebAssembly.Module(bytes));
+  }
+}
+
+async function checkLensKernel(w,h,span,profile,lookahead,module) {
   const {correct:reference} = await import('../optics.js');
   const memory = new WebAssembly.Memory({initial:16,maximum:16384,shared:true});
-  const module = new WebAssembly.Module(readFileSync('dist/render.wasm'));
   const {correct,cacheRow} = new WebAssembly.Instance(module,{env:{memory}}).exports;
   const half=Math.ceil(h/2);
   const optics=geometry(w,h,profile,1,false,span);
