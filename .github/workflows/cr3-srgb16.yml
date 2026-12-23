@@ -9,6 +9,7 @@ on:
       - 'canon-cr3-codec/**'
       - 'canon-cr3-processing/**'
       - 'canon-cr3-imageio/**'
+      - 'cr3-imagej/**'
       - 'scripts/benchmarks/*srgb16.py'
       - 'scripts/benchmarks/libraw_bench.c'
       - 'cr3-browser/*.js'
@@ -22,7 +23,7 @@ concurrency:
 jobs:
   compare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

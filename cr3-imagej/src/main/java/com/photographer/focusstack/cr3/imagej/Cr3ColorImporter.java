@@ -62,6 +62,10 @@ public final class Cr3ColorImporter implements PlugIn {
         var reader = new CanonCr3ImageReaderSpi().createReaderInstance();
         try (var input = new FileImageInputStream(path.toFile())) {
             reader.setInput(input);
+            if (source == LensSource.BUILT_IN) {
+                // Use the reader's camera pipeline and its orientation-aware fallback.
+                return toComposite(path.getFileName().toString(), reader.read(0).getRaster());
+            }
             var param = new CanonCr3ImageReadParam();
             param.setDecodeOptions(Cr3DecodeOptions.rawProcessed().lensSource(source).bitDepth(Cr3DecodeOptions.BitDepth.SIXTEEN));
             return toComposite(path.getFileName().toString(), reader.read(0, param).getRaster());
