@@ -14,8 +14,13 @@ Choose Camera Look, Natural or Linear RGB16 for CR3. For DNG try the
 [Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496).
 The viewer selects DNG by the URL path extension. Use openDNG for other URLs.
 
-For reproducible builds, pin `@carstenhammer/cr3-decoder@0.1.12`. This is the first
-npm release with Canon CR2 support. Stable packages use the `latest` tag.
+CR2 support starts with 0.1.12. To reproduce the 0.1.13 Node lens optimization,
+pin `@carstenhammer/cr3-decoder@0.1.13`. Stable packages use the `latest` tag.
+The optional relaxed SIMD kernel accelerates lens sampling for parallel
+CR3 imports in Node. Browser deployments still use the portable kernel.
+[Full import measurements](https://github.com/carstenartur/Photographer/blob/main/docs/cr3/srgb16-results.md)
+cover fresh arrays and local file imports, including peak process memory.
+The results depend on runtime settings and hardware.
 
 For a static site, serve the contents of the installed package together,
 preserving the worker and dist paths. Use HTTP or HTTPS and JavaScript MIME
@@ -487,7 +492,7 @@ can share a y coordinate. Discard partial output if decoding rejects.
 The existing async `decodeCR2Strips` interface still produces complete
 horizontal strips and retains the mosaic.
 
-### Local files in Node.js (next release)
+### Local files in Node.js
 
 For repeated full RGB16 imports with shared Wasm memory and SIMD, the
 Node entry point opens each file inside the worker queue and reads it

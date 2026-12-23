@@ -1,0 +1,44 @@
+# Fresh CR3 to sRGB16 imports
+
+[Run 51165233386](https://github.com/carstenartur/Photographer/actions/runs/51165233386)
+measured commit [ae282c7](https://github.com/carstenartur/Photographer/commit/ae282c7387bfa6912339980b6b69e78aab9d030c)
+on 22 December 2026. The GitHub-hosted Ubuntu 24.04 x86-64 runner used
+four workers, Temurin 25, JMH 1.37, Node 24.18.0 and Ubuntu LibRaw 0.21.2.
+The log does not identify a CPU model. Download the run's fresh-srgb16
+artifact for per-round times, RSS, JVM flags, input hashes and JMH JSON.
+
+Each entry shows the largest ratio to LibRaw across five rounds on each
+of sample.cr3, sample-iso-high.cr3 (PowerShot G5 X Mark II) and
+eosr-iso-low.cr3 (EOS R). Time and memory maxima may come from different rounds.
+A pass requires time ≤ 0.80 and peak process RSS < 1.00 in all 15 comparisons.
+
+| Profile | Full import | Time ratio | RSS ratio | Pass |
+|---|---|---:|---:|---|
+| Standard | ImageIO | 0.7818 | 2.8685 | No |
+| Standard | Node ArrayBuffer | 0.7612 | 1.0285 | No |
+| Standard | Java direct | 0.7826 | 2.8672 | No |
+| Standard | Node file | 0.7448 | 0.8857 | Yes |
+| Compact | ImageIO | 0.7532 | 0.9172 | Yes |
+| Compact | Node ArrayBuffer | 0.7686 | 0.9441 | Yes |
+| Compact | Java direct | 0.7804 | 0.9158 | Yes |
+| Compact | Node file | 0.7465 | 0.8800 | Yes |
+| G1 | ImageIO | 0.7594 | 0.8988 | Yes |
+| G1 | Node ArrayBuffer | 0.7643 | 0.9386 | Yes |
+| G1 | Java direct | 0.7684 | 0.9013 | Yes |
+| G1 | Node file | 0.7469 | 0.8817 | Yes |
+
+JMH measured the two Java calls. The Node and native clients timed their own
+imports. Each process reopened the file and allocated its own output on
+every invocation. Five warmups preceded seven timed imports. We compared
+process medians and peak resident memory including warmup. The camera images
+agreed across the four Photographer paths. LibRaw quality 0 is an independent
+reference with different crop, demosaicing, tone and optical corrections.
+
+The standard 1 GiB run missed the memory target on three paths. The compact
+and tuned G1 runs also changed glibc allocation settings for every process.
+On a separate shared Linux VM with four pinned CPUs the G1 configuration
+passed 60/60 memory comparisons and 36/60 time comparisons. Do not extrapolate
+these timings to other machines, CR2, C-RAW, a browser or an interactive Fiji
+session. This historical run predates the Fiji benchmark.
+
+[Reproduce the measurements](../cr3-benchmarking.md) · [Runtime settings](../../scripts/benchmarks/README.md#fresh-srgb16-runtime-profiles)

@@ -19,7 +19,23 @@ Choose **File › Import › CR3 Sensor Data...** and select a CR3. To reproduce
 
 The screenshot uses **Image › Adjust › Brightness/Contrast... › Set** with a display minimum of **2048** and maximum of **6473**. Use **Reset** to restore the display range. Adjusting these limits preserves the pixel values for measurement. Leave **Apply** unused to preserve those values. Other exposures can need different display limits.
 
+## CR2 imports in 0.1.13
+
+Use **File › Import › CR2 Sensor Data...** for the original mosaic and
+**File › Import › CR2 Color Image...** for the linear RGB16 composite.
+Both keep sensor orientation. Linear values can appear darker than sRGB.
+Use matching plugin and decoder versions from the update site.
+See [supported CR2 layouts](cr2.md).
+
 ## Open a color image
+
+Starting with 0.1.13, **CR3 Color Image...** uses the camera pipeline for
+upright primary frames with supported picture style and capture color data.
+This can change colors and tone. Rotated or mirrored files retain EXIF-aware
+development. A custom Lensfun catalog selects configurable processing.
+For quantitative comparisons of unprocessed sensor codes use **CR3 Sensor Data...**.
+The [full-import benchmark](../cr3-benchmarking.md) times creation of the composite without a window.
+Its JVM settings are optional experiments and are never applied by the plugin.
 
 With **0.1.8 or later**, choose **File › Import › CR3 Color Image...** to develop a [supported RAW or C-RAW file](decoder.md). Fiji opens an RGB composite with three unsigned 16-bit channels. The importer crops to the active area, applies EXIF orientation and develops to sRGB. Each channel starts with the same 0–65535 display range. The rendering is experimental. For the camera's own rendering, choose the embedded JPEG in the script below.
 

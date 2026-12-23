@@ -44,6 +44,8 @@ The standalone libraries work independently of the camera application. Compare t
 
 [Embed a photograph or process RGB16 strips](cr3-browser/README.md) with [@carstenhammer/cr3-decoder](https://www.npmjs.com/package/@carstenhammer/cr3-decoder). The viewer runs on a static website with the worker and WebAssembly assets served alongside it. It supports selected Canon CR3, CR2 and DNG files.
 
+[Full sRGB16 import results](docs/cr3/srgb16-results.md) compare Java, ImageIO and Node with LibRaw. They include both memory targets and missed timings on a second machine. The [JMH procedure](docs/cr3-benchmarking.md) also measures the headless Fiji composite.
+
 ### Java, Fiji and the command line
 
 For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read [selected CR2 files](docs/cr3/cr2.md) and supported Canon CR3 RAW and C-RAW files as RGB16, import Bayer and LinearRaw DNG, and write lossless CR3 and uncompressed Bayer DNG.

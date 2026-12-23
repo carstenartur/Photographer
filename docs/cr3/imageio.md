@@ -2,7 +2,7 @@
 
 Since 0.1.9, `ImageIO.read(file)` develops the full-resolution CR3 RAW or C-RAW into three unsigned 16-bit sRGB channels. Open an explicit reader to select the embedded JPEG, get the original Bayer values, or configure RAW development.
 
-In the development version, a full default read of the primary frame uses
+Starting with 0.1.13, a full default read of the primary frame uses
 the same camera processing as `decodeCameraSrgb16(null, 0)` and the npm
 sRGB16 path when the capture has EXIF orientation 1, supported camera and
 picture style, and capture color data. The camera pipeline applies the sRGB
@@ -266,7 +266,7 @@ Get a fresh `CanonCr3ImageReadParam` from `reader.getDefaultReadParam()` and pas
 | `Cr3DecodeOptions.defaults().outputMode(Cr3DecodeOptions.OutputMode.THUMBNAIL)` | Selects the embedded thumbnail through `read(0, param)`. This also allows standard region and subsampling parameters on the thumbnail. |
 | `cropToActiveArea(boolean)`, `applyBlackLevel(boolean)` | Both default to `true` in `rawProcessed()` and `rawLinear()`. Disable both in linear mode to scale the full sensor mosaic to 16 bits. Native sensor mode always preserves full-sensor coordinates and unadjusted codes. |
 | `applyWhiteBalance(boolean)`, `applyColorMatrix(boolean)`, `applySrgbConversion(boolean)` | These three RGB processing stages are enabled by default in `rawProcessed()`. They can be disabled independently. JPEG and Bayer reads bypass these stages. |
-| `applyLensCorrection(boolean)`, `applyCameraTone(boolean)` | Optical correction and photographic tone are both enabled by default for processed RAW. Disable either with `false`; disable both for the earlier neutral rendering. `cameraRendered()` is equivalent to the ImageIO RGB16 default. Tone applies to display-encoded output. Lens geometry and shading also apply to linear RGB when enabled. [Profile selection and sampling](camera-rendering.md) |
+| `applyLensCorrection(boolean)`, `applyCameraTone(boolean)` | Optical correction and photographic tone are both enabled by default for processed RAW. Disable either with `false`; disable both for the earlier neutral rendering. `cameraRendered()` explicitly selects the configurable renderer used by earlier ImageIO versions. Tone applies to display-encoded output. Lens geometry and shading also apply to linear RGB when enabled. [Profile selection and sampling](camera-rendering.md) |
 | `lensShadingStrength(double)` | Controls the applied share of the profile’s gain from 0 to 1 when lens correction is enabled. The default is 1. The same framing, distortion and color-fringe correction apply at every strength. |
 | `bitDepth(...)` | The ImageIO default is 16 bits per channel since 0.1.9. Select `BitDepth.EIGHT` for RGB8. Starting with 0.1.8, `BitDepth.SIXTEEN` retains precision through demosaicing and color processing, then quantizes to 0–65535 per channel. The default is sRGB. Add `applySrgbConversion(false)` for linear RGB. For either encoding, use `image.getRaster().getSample(x, y, band)` to read a full channel value. `getRGB` produces an 8-bit-per-channel display value. |
 | `maxWorkers(int)` | Per-import upper limit for RAW stages. The default `0` uses the processors available to the JVM, `1` requests sequential processing, and a positive value caps parallelism within the shared worker pool. Negative values throw `IllegalArgumentException`. |

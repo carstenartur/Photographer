@@ -13,6 +13,10 @@ on:
         description: 'Publish only the verified browser package to npm latest'
         type: boolean
         default: false
+      skip_central:
+        description: 'Skip Maven Central while retaining GitHub, Fiji, Docker and npm publication'
+        type: boolean
+        default: false
       dry_run:
         description: 'Test the complete local Maven release without publishing'
         type: boolean
@@ -224,7 +228,7 @@ jobs:
 
   central:
     needs: release
-    if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}
+    if: ${{ !inputs.dry_run && !inputs.skip_central && needs.release.outputs.npm_only == 'false' }}
     permissions:
       contents: read
     uses: ./.github/workflows/cr3-central-release.yml
