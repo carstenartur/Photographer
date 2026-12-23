@@ -42,3 +42,29 @@ these timings to other machines, CR2, C-RAW, a browser or an interactive Fiji
 session. This historical run predates the Fiji benchmark.
 
 [Reproduce the measurements](../cr3-benchmarking.md) · [Runtime settings](../../scripts/benchmarks/README.md#fresh-srgb16-runtime-profiles)
+
+## Headless Fiji comparison
+
+A separate Linux x86-64 VM run on 23 December 2026 measured the plugin
+change in [#592](https://github.com/carstenartur/Photographer/pull/592).
+JMH 1.37 called `Cr3ColorImporter.open(path)` on sample.cr3 under OpenJDK
+21.0.13.1 with ImageJ 1.54j, `-Xms64m -Xmx224m -XX:ActiveProcessorCount=4`
+and headless AWT. The baseline uses the importer from da416ef and the same
+decoder classes. Each process used five warmups and seven single shots.
+The table reports time medians and process high-water marks.
+
+| Order | Importer | ms/import | Peak RSS (KiB) |
+|---|---|---:|---:|
+| A | Explicit development | 781.4 | 309932 |
+| B | Camera default | 580.4 | 300844 |
+| B | Camera default | 505.9 | 293956 |
+| A | Explicit development | 740.7 | 305796 |
+
+Between the two pairs, extra runs with two, three and one visible processors
+gave 1061.9, 685.6 and 2612.4 ms. Fitting the per-count medians with
+[BandFit](../../cr3-browser/bench/crx/BandFit.java) and Regelsuche 0.5.5
+selected four among the tested counts. This experiment does not set a
+global thread limit. The earlier and new renderers differ in color and tone.
+The new 5496 × 3668 composite matched the camera path's full RGB16 FNV-1a
+fingerprint `7e8fb1e38520d162`. These timings compare two Fiji paths on one
+image. They cannot establish a speedup over LibRaw.
