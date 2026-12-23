@@ -1,4 +1,16 @@
-# Canon CR3 and CR2 import for ImageJ and Fiji
+# RAW Importer (CR2/CR3)
+
+This ImageJ and Fiji plugin opens supported Canon CR2 and CR3 files. Under
+**File › Import**, choose the command matching your file and intended use.
+
+| File | Original Bayer samples | Three 16-bit color channels |
+|---|---|---|
+| [CR2](#canon-cr2) | CR2 Sensor Data... | CR2 Color Image... (linear RGB) |
+| [CR3](#open-a-color-image) | CR3 Sensor Data... | CR3 Color Image... (sRGB) |
+
+Existing macros keep their command names. If you already use the **Canon CR3 Sensor Importer** update site, keep it enabled.
+
+## Open a CR3 sensor image
 
 Install the plugin and its decoder using the [Fiji installation and update-site instructions](../docs/cr3/fiji-update-site.md). Start Fiji with Java 21 or later. Choose **File › Import › CR3 Sensor Data...** and select a Canon CR3 file.
 
@@ -115,7 +127,7 @@ Its JVM settings are optional experiments and are never applied by the plugin.
 
 ## Canon CR2
 
-With a build containing the [CR2 reader](../docs/cr3/cr2.md), choose
+For [supported CR2 files](../docs/cr3/cr2.md), choose
 **File › Import › CR2 Sensor Data...** for the full single-plane mosaic
 or **CR2 Color Image...** for an active-area linear RGB16 composite.
 Both preserve sensor orientation. Sensor properties include CR2.CameraModel,

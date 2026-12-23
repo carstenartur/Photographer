@@ -19,8 +19,8 @@ The [0.1.8 release notes](../releases/0.1.8.md) cover RGB16 import in Java and F
 | Review import speed and heap requirements | [Further optimization results and tone memory](optical-tone-performance-2026-11-25/README.md) · [Exact RGB16 quantization](srgb-quantization-performance-2026-11-25/README.md) · [C-RAW wavelet SIMD](wavelet-simd-performance.md) · [LibRaw 0.22.3 comparison](full-import-performance-2026-11-22/README.md) · [Java 21/25 and heap comparisons](optimization-2026-11-19/README.md) | Fresh file reads, complete output equality checks and constrained-heap examples |
 | Write a lossless CR3 from native sensor data | [CR3 camera-profile writer](imageio.md#write-a-lossless-cr3-using-a-camera-profile) | Four built-in profiles and their full Bayer mosaics |
 | Export a native sensor image and reopen it as a DNG | [Bayer DNG round trip](imageio.md#write-and-read-a-bayer-dng) | Uncompressed 16-bit Bayer mosaic with calibration |
-| Inspect sensor values in Fiji or ImageJ | [Fiji update site](fiji-update-site.md) · [Import and macro examples](../../cr3-imagej/README.md) | One unsigned 16-bit plane, full sensor coordinates |
-| Develop a 16-bit color image in Fiji or Java | [Fiji color import](fiji-update-site.md) · [ImageIO options](imageio.md) | Three 16-bit RGB channels from 0.1.8, with experimental color rendering |
+| Inspect sensor values in Fiji or ImageJ | [RAW Importer (CR2/CR3)](fiji-update-site.md) · [Import and macro examples](../../cr3-imagej/README.md) | One unsigned 16-bit plane, full sensor coordinates |
+| Develop a 16-bit color image in Fiji or Java | [Fiji color import](fiji-update-site.md) · [ImageIO options](imageio.md) | CR2 linear RGB16 or CR3 sRGB16 in Fiji |
 | Use the command-line tool | [CLI](cli.md) | Supported command surface with experimental decode commands identified |
 | Follow the decoder from CRX sample to Bayer rows and RGB | [Native codec](decoder.md#native-codec-layer) · [Output modes](decoder.md#output-modes) | Stable container and metadata APIs, experimental RAW controls, internal processing |
 | Implement or verify a CR3 reader or writer | [CR3 and CRX format reference](format.md) | Measured byte and bit layouts, fixtures and implementation links |
@@ -44,7 +44,7 @@ The [0.1.8 release notes](../releases/0.1.8.md) cover RGB16 import in Java and F
 | `io.github.carstenartur:cr3-processing` | Pedestal, crop, demosaic, white balance and color processing | Internal pipeline, not a general processing API |
 | `io.github.carstenartur:cr3-core` | Decoder facade and camera-profile writer | Stable preview and thumbnail paths. Native decoding and lossless writing cover the measured profiles. |
 | `io.github.carstenartur:cr3-imageio` | Java ImageIO CR3 and Bayer DNG readers and writers | Stable preview and metadata access, profile-specific RAW import |
-| `io.github.carstenartur:cr3-imagej` | Full-sensor Bayer import and RGB16 composite import | Distributed as a Fiji plugin |
+| `io.github.carstenartur:cr3-imagej` | RAW Importer (CR2/CR3) for Bayer data and RGB16 composites | Distributed as a Fiji plugin |
 | `com.photographer.focusstack:canon-cr3-cli` | Inspection, preview export and experimental decode commands | Executable built from a source checkout |
 
 ### Internal evidence and development modules

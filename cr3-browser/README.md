@@ -1,4 +1,4 @@
-# Photographer CR3, CR2 and DNG for the browser
+# Photographer RAW decoder for the browser and Node.js (CR2, CR3 and DNG)
 
 Display Canon CR3, CR2 and DNG files from a URL or develop local RAW files in browser workers. The package includes a
 WebAssembly GC build of Photographer's CR3 container, metadata and CRX
@@ -9,6 +9,8 @@ decoder. No camera software, server or Java installation is needed at runtime.
 ```sh
 npm install @carstenhammer/cr3-decoder
 ```
+
+For Fiji and ImageJ, use the separate [RAW Importer (CR2/CR3)](https://imagej.net/plugins/canon-cr3-sensor-importer) plugin. It imports supported Canon CR2 and CR3 files as Bayer mosaics or RGB16 composites. DNG support here applies to the npm package. Existing JavaScript imports use the same `@carstenhammer/cr3-decoder` package name.
 
 Choose Camera Look, Natural or Linear RGB16 for CR3. For DNG try the
 [Pixel 3a DNG](https://carstenartur.github.io/Photographer/cr3/gallery.html#3496).

@@ -13,8 +13,8 @@
     <groupId>io.github.carstenartur</groupId>
     <artifactId>cr3-imagej</artifactId>
     <version>${revision}</version>
-    <name>Canon CR3 importer for ImageJ</name>
-    <description>Imports native Canon CR3 Bayer samples and developed 16-bit RGB composites into ImageJ.</description>
+    <name>RAW Importer (CR2/CR3)</name>
+    <description>RAW Importer (CR2/CR3) opens supported Canon CR2 and CR3 files as Bayer sensor data or 16-bit RGB composites in ImageJ and Fiji.</description>
 
     <properties>
         <java.version>${cr3.java.version}</java.version>

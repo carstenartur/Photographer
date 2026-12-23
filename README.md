@@ -50,7 +50,7 @@ The standalone libraries work independently of the camera application. Compare t
 
 For Java applications, the standalone [ImageIO libraries](docs/cr3/imageio.md) read [selected CR2 files](docs/cr3/cr2.md) and supported Canon CR3 RAW and C-RAW files as RGB16, import Bayer and LinearRaw DNG, and write lossless CR3 and uncompressed Bayer DNG.
 
-With the [ImageIO dependency](docs/cr3/imageio.md#run-the-minimal-example) on the classpath, `ImageIO.read(file)` develops supported Canon RAW files into three unsigned 16-bit channels. The standalone CR3 libraries and Fiji importer require Java 21 or newer.
+With the [ImageIO dependency](docs/cr3/imageio.md#run-the-minimal-example) on the classpath, `ImageIO.read(file)` develops supported Canon RAW files into three unsigned 16-bit channels. The standalone CR3 libraries and the [RAW Importer (CR2/CR3)](cr3-imagej/README.md) plugin for Fiji and ImageJ require Java 21 or newer. The plugin opens supported Canon CR2 and CR3 files as sensor mosaics or three-channel 16-bit images.
 
 [Supported formats and APIs](docs/cr3/index.md) · [Install in Fiji](docs/cr3/fiji-update-site.md) · [CLI examples](docs/cr3/cli.md) · [Camera rendering and benchmarks](docs/cr3/camera-rendering.md#import-cost) · [JPEG comparisons](docs/cr3/camera-jpeg-comparison.md)
 
