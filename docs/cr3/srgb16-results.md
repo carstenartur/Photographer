@@ -68,3 +68,38 @@ global thread limit. The earlier and new renderers differ in color and tone.
 The new 5496 × 3668 composite matched the camera path's full RGB16 FNV-1a
 fingerprint `7e8fb1e38520d162`. These timings compare two Fiji paths on one
 image. They cannot establish a speedup over LibRaw.
+
+## Full import including the Fiji composite
+
+[Run 51360919201](https://github.com/carstenartur/Photographer/actions/runs/51360919201)
+on 23 December 2026 tested [#592](https://github.com/carstenartur/Photographer/pull/592)
+with the same three files and five rounds per file. Ratios below are the
+maximum time and peak RSS relative to LibRaw, computed independently.
+The JMH Fiji operation includes the three channel planes and composite
+construction, excluding window display. The Node paths use the Node harness.
+Each import allocates its output. The [TIFF handoff example](../../examples/cr3-interop/)
+runs separately.
+
+| Profile | Full import | Time ratio | RSS ratio | Pass |
+|---|---|---:|---:|---|
+| Standard | ImageIO | 0.6169 | 2.8638 | No |
+| Standard | Node ArrayBuffer | 0.6605 | 1.0274 | No |
+| Standard | Java direct | 0.6174 | 2.5046 | No |
+| Standard | Node file | 0.6356 | 0.8873 | Yes |
+| Standard | Fiji composite | 0.6314 | 2.5375 | No |
+| Compact | ImageIO | 0.6161 | 0.9170 | Yes |
+| Compact | Node ArrayBuffer | 0.6587 | 0.9416 | Yes |
+| Compact | Java direct | 0.6089 | 0.9128 | Yes |
+| Compact | Node file | 0.6442 | 0.8793 | Yes |
+| Compact | Fiji composite | 0.6185 | 0.9245 | Yes |
+| G1 | ImageIO | 0.6042 | 0.9004 | Yes |
+| G1 | Node ArrayBuffer | 0.6580 | 0.9457 | Yes |
+| G1 | Java direct | 0.6139 | 0.9006 | Yes |
+| G1 | Node file | 0.6350 | 0.8780 | Yes |
+| G1 | Fiji composite | 0.6212 | 0.9161 | Yes |
+
+All five paths met both thresholds in the Compact and G1 runs. With
+standard settings only Node file met both. These runtime profiles are
+benchmark configurations. Installing the plugin does not change Fiji's
+heap settings. Compare implementations within a run because GitHub may
+allocate different hosts between runs.
