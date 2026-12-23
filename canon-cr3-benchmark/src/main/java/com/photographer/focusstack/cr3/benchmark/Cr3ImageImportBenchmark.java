@@ -4,6 +4,8 @@ import com.photographer.focusstack.cr3.decode.Cr3DecodeOptions;
 import com.photographer.focusstack.cr3.decode.Cr3Decoder;
 import com.photographer.focusstack.cr3.imageio.CanonCr3ImageReadParam;
 
+import com.photographer.focusstack.cr3.imagej.Cr3ColorImporter;
+import ij.CompositeImage;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -113,6 +115,12 @@ public class Cr3ImageImportBenchmark {
             throw new IOException("No ImageIO reader found for " + file);
         }
         return image;
+    }
+
+    /** Actual headless Fiji import, including the three ImageJ planes and LUTs. */
+    @Benchmark
+    public CompositeImage importFijiColor() throws IOException {
+        return Cr3ColorImporter.open(file);
     }
 
     /** Full camera sRGB16 import with a new decoder and new destination on every invocation. */

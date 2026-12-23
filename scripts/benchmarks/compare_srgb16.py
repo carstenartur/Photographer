@@ -10,8 +10,9 @@ from statistics import median
 import subprocess
 
 PACKAGE = 'com.photographer.focusstack.cr3.benchmark.'
-METHODS = {'imageio': 'importDefaultRgb16ViaImageIo', 'java': 'importCameraSrgb16Direct'}
-ARMS = ['libraw', 'imageio', 'npm-array', 'java', 'npm-file']
+METHODS = {'imageio': 'importDefaultRgb16ViaImageIo', 'java': 'importCameraSrgb16Direct',
+           'fiji': 'importFijiColor'}
+ARMS = ['libraw', 'imageio', 'npm-array', 'java', 'npm-file', 'fiji']
 SAMPLES = ['sample.cr3', 'sample-iso-high.cr3', 'eosr-iso-low.cr3']
 JVM = ['-Xms64m', '-Xmx1g', '-XX:ActiveProcessorCount=4']
 COMPACT_JVM = ['-Xms64m', '-Xmx224m', '-XX:ActiveProcessorCount=4']
@@ -64,12 +65,19 @@ def compare(args, sample, env):
     opts = ['--input', str(file), '--checksum']
     checks = {}
     for arm in METHODS:
+        if arm == 'fiji':
+            row, = run(['java', *args.jvm, '-cp', args.jar, PACKAGE+'FijiImportCheck', str(file)],
+                       env, folder / 'fiji.check')
+            checks[arm] = signature(row)
+            continue
         flags = ['--mode', 'default'] if arm == 'imageio' else [
             '--mode', 'rgb16camera-srgb', '--memory-mode', 'FAST', '--workers', '4']
         row, = run(['java', *args.jvm, '-cp', args.jar, PACKAGE+'Cr3ImportProbe', *flags, *opts,
                     '--warmup', '0', '--iterations', '1'], env, folder / (arm+'.check'))
         checks[arm] = signature(row)
     # All three fixtures are upright captures with calibrated camera styles.
+    if checks['fiji'] != checks['java']:
+        raise ValueError(f'Fiji composite and camera RGB16 output differ for {sample}')
     if checks['imageio'] != checks['java']:
         raise ValueError(f'ImageIO and camera RGB16 output differ for {sample}')
     rows = []

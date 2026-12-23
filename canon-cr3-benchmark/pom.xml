@@ -29,6 +29,15 @@
     <dependencies>
         <dependency>
             <groupId>io.github.carstenartur</groupId>
+            <artifactId>cr3-imagej</artifactId>
+            <version>${revision}</version>
+        </dependency>
+        <dependency>
+            <groupId>net.imagej</groupId>
+            <artifactId>ij</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.carstenartur</groupId>
             <artifactId>cr3-core</artifactId>
             <version>${revision}</version>
         </dependency>
