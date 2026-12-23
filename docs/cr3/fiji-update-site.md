@@ -1,13 +1,15 @@
-# Install the Canon CR3 importer in Fiji
+# Install RAW Importer (CR2/CR3) in Fiji
 
 Use Fiji with Java 21 or newer. Add the hosted update site to receive the importer and subsequent updates. For offline installation, obtain the two ZIPs from the project's GitHub release assets or the **cr3-fiji-distribution** Actions artifact. Access follows the repository's sharing settings. The workflow can also be run manually.
 
 ## Install from the hosted Fiji update site
 
+If **Canon CR3 Sensor Importer** is already configured at the URL below, keep that entry and run **Help › Update...**. The plugin name changed. The update URL, JAR filenames and macro commands remain the same. Add the site only once.
+
 1. Open **Help › Update... › Manage update sites › Add Unlisted Site**.
-2. Enter **Canon CR3 Sensor Importer** and the URL `https://carstenartur.github.io/Photographer/fiji/cr3/`.
+2. Enter **RAW Importer (CR2/CR3)** and the URL `https://carstenartur.github.io/Photographer/fiji/cr3/`.
 3. Enable the site, close the site manager, apply the changes and restart Fiji.
-4. Open **File › Import › CR3 Sensor Data...**. For later versions, run **Help › Update...** again.
+4. Under **File › Import**, choose **CR2 Sensor Data...** or **CR3 Sensor Data...** for a mosaic, or the matching **Color Image...** command for RGB16. For later versions, run **Help › Update...** again.
 
 The [published version](https://carstenartur.github.io/Photographer/fiji/cr3/version.txt) identifies the installed channel's current build. A version ending in `-SNAPSHOT` is a preview. Stable releases use the same URL and retain the timestamped updater history.
 
@@ -82,7 +84,7 @@ Extract `cr3-fiji-update-site.zip` into a directory outside the Fiji installatio
 python3 -m http.server 8765 --bind 127.0.0.1
 ```
 
-Open **Help › Update... › Manage update sites › Add Unlisted Site**. Enter **Canon CR3 Sensor Importer** and `http://127.0.0.1:8765/`, enable the site, close the site manager, apply changes and restart Fiji. The URL must point to the directory containing the database. For an existing hosted copy, use its HTTPS base URL. A GitHub release ZIP download is an archive, so extract and serve its contents before adding the site.
+Open **Help › Update... › Manage update sites › Add Unlisted Site**. Enter **RAW Importer (CR2/CR3)** and `http://127.0.0.1:8765/`, enable the site, close the site manager, apply changes and restart Fiji. The URL must point to the directory containing the database. For an existing hosted copy, use its HTTPS base URL. A GitHub release ZIP download is an archive, so extract and serve its contents before adding the site.
 
 To receive later updates, keep the same base URL and run **Help › Update...** again after a new version is staged. For local testing, keep the server running whenever Fiji checks the site, or disable the site after installation.
 
