@@ -105,6 +105,14 @@ After installing this plugin, open **Plugins › Measurement Design**. The three
 
 The public headless entry points are `ParticleRechecks.analyze`, `ProjectionDesign.solve` and `OpticalMarkerTrace.extract` in `com.photographer.focusstack.cr3.imagej.design`. Both design results export a UTF-8 TSV through the menu, or through `writeTable(Writer,…)` / `writeTable(Writer)` in Java. Its columns are `id`, `class`, `baseline`, then the integer-valued probes. A particle class is a component count. A projection class identifies the complete grid. The blank baseline means the supplied observations have already been used to restrict the hypotheses.
 
+Starting with 0.1.13, **CR3 Color Image...** uses the camera pipeline for
+upright primary frames with supported picture style and capture color data.
+This can change colors and tone. Rotated or mirrored files retain EXIF-aware
+development. A custom Lensfun catalog selects configurable processing.
+For quantitative comparisons of unprocessed sensor codes use **CR3 Sensor Data...**.
+The [full-import benchmark](../docs/cr3-benchmarking.md) times creation of the composite without a window.
+Its JVM settings are optional experiments and are never applied by the plugin.
+
 ## Canon CR2
 
 With a build containing the [CR2 reader](../docs/cr3/cr2.md), choose

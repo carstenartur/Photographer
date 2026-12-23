@@ -71,7 +71,7 @@ JAR on the runtime classpath. The production CR3 modules themselves target Java
 | `default` | Actual `ImageIO.read(File)` with automatic options: RGB16 since 0.1.9; current development includes supported lens and tone profiles |
 | `rgb8` | Explicit ImageIO processing options; RGB8 |
 | `rgb16` | Explicit ImageIO processing options; three unsigned-short sRGB bands |
-| `rgb16camera` | Explicit `cameraRendered()` RGB16 factory; same rendering as the current default |
+| `rgb16camera` | Explicit `cameraRendered()` RGB16 factory; selects the configurable renderer explicitly |
 | `rgb16neutral` | RGB16 with optical profiles and photographic tone explicitly disabled; useful for reproducing the earlier neutral rendering |
 | `rgb16linear` | Neutral RGB16 with linear transfer; optical profiles and photographic tone explicitly disabled |
 | `sensor` | ImageIO, uncropped native unsigned-short Bayer image |

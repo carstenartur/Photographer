@@ -29,6 +29,10 @@ def validate(workflow: str) -> list[str]:
         publisher = job.get(name, '')
         guard = ('if: ${{ !inputs.dry_run }}' if name == 'npm' else
                  "if: ${{ !inputs.dry_run && needs.release.outputs.npm_only == 'false' }}")
+        if name == 'central':
+            guard = "if: ${{ !inputs.dry_run && !inputs.skip_central && needs.release.outputs.npm_only == 'false' }}"
+            if '      skip_central:' not in events:
+                failures.append('Central needs an explicit opt-out on manual releases.')
         if 'needs: release' not in publisher or guard not in publisher:
             failures.append(f'{name} must depend on successful preparation and skip previews.')
         if name != 'snapshot' and 'needs.release.outputs.stable_sha' not in publisher:

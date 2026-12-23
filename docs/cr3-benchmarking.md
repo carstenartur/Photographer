@@ -19,16 +19,16 @@ PATH="$PWD/cr3-browser/target/node:$PATH" python3 scripts/benchmarks/compare_srg
 ```
 
 Each of three fixed captures runs through five rotations on the same host.
-Each engine occupies each position once. Every round starts a new process per
+The start position moves by one engine per rotation. Every round starts a new process per
 engine, warms it with five imports and measures seven more. Each Java entry
 point gets five independent JMH forks per file, one per rotation, in single-shot
 mode with a single import per iteration. JMH measures `ImageIO.read(File)` and
-`decodeCameraSrgb16(null, 0)`. The JVM uses four visible processors and
+`decodeCameraSrgb16(null, 0)` as well as `Cr3ColorImporter.open(path)` through the completed ImageJ composite, excluding window display. The JVM uses four visible processors and
 `-Xms64m -Xmx1g`. Node uses four workers with either an ArrayBuffer or a file.
 The reference is LibRaw with camera white balance, quality 0 and sRGB16.
 The pipelines can differ in crop, optics, tone and demosaicing. The trial
 requires identical dimensions and full-frame fingerprints for ImageIO, direct
-Java and both npm entry points on these upright, profiled fixtures. LibRaw
+Java, the three ImageJ planes and both npm entry points on these upright, profiled fixtures. LibRaw
 has its own fingerprint. Java fingerprints are collected in separate preflight processes.
 No destination is supplied, no GC is requested and each call reopens the file.
 
@@ -36,7 +36,10 @@ The workflow repeats the comparison with `--compact --output target/srgb16/compa
 This second profile uses `-Xms64m -Xmx224m` and sets `MALLOC_MMAP_THRESHOLD_=131072`
 for all processes on glibc. The heap budget covers one fresh result for these
 fixtures. Larger photos or applications retaining images need extra headroom.
-Report the two profiles separately. See the [JMH module](../canon-cr3-benchmark/README.md#fresh-srgb16-imports)
+A third run uses `--g1 --output target/srgb16/g1` with a 256 MiB initial heap,
+a 1 GiB limit and fixed 80% initiating heap occupancy. It retains the glibc
+threshold from the compact run. Report all three profiles separately.
+See [results and limitations](cr3/srgb16-results.md). See the [JMH module](../canon-cr3-benchmark/README.md#fresh-srgb16-imports)
 for a separate Linux hardware counter run.
 
 Divide each process median time and peak RSS by the corresponding LibRaw
