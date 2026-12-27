@@ -44,56 +44,59 @@ public final class SeriesController {
     @Operation(summary = &quot;Process 2–48 uploaded frames or one stored job&quot;,
             description = &quot;Choose BURST for RGB16 noise reduction, DEPTH or CONFIDENCE for relative focus maps, &quot;
                     + &quot;or REFOCUS with a one-based plane for an aligned sweep. Provide frames or jobId.&quot;)
-    @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Processed PNG&quot;,
+    @ApiResponse(responseCode = &quot;200&quot;, description = &quot;Processed PNG or gzipped metric CSV with a metric request&quot;,
             content = @Content(mediaType = &quot;image/png&quot;, schema = @Schema(type = &quot;string&quot;, format = &quot;binary&quot;)))
     @ApiResponse(responseCode = &quot;400&quot;, description = &quot;Invalid source, frame count, plane or processing budget&quot;)
     @ApiResponse(responseCode = &quot;422&quot;, description = &quot;Unable to process the supplied images&quot;)
     public void process(@RequestPart(value = &quot;frames&quot;, required = false) List&lt;MultipartFile&gt; upload,
                         @RequestParam(required = false) String jobId,
                         @RequestParam(defaultValue = &quot;BURST&quot;) SeriesProcessor.Mode mode,
-                        @RequestParam(defaultValue = &quot;1&quot;) int plane, HttpServletResponse response) throws IOException {
-<span class="pc bpc" id="L55" title="3 of 4 branches missed.">        boolean stored = jobId != null &amp;&amp; !jobId.isBlank();</span>
-<span class="pc bpc" id="L56" title="3 of 6 branches missed.">        if (stored == (upload != null &amp;&amp; !upload.isEmpty())) {</span>
-<span class="nc" id="L57">            response.sendError(400, &quot;Provide one stored job or uploaded frames&quot;);</span>
-<span class="nc" id="L58">            return;</span>
+                        @RequestParam(defaultValue = &quot;1&quot;) int plane,
+                        @RequestPart(value = &quot;metric&quot;, required = false) SeriesProcessor.MetricRequest metric,
+                        HttpServletResponse response) throws IOException {
+<span class="pc bpc" id="L57" title="3 of 4 branches missed.">        boolean stored = jobId != null &amp;&amp; !jobId.isBlank();</span>
+<span class="pc bpc" id="L58" title="3 of 6 branches missed.">        if (stored == (upload != null &amp;&amp; !upload.isEmpty())) {</span>
+<span class="nc" id="L59">            response.sendError(400, &quot;Provide one stored job or uploaded frames&quot;);</span>
+<span class="nc" id="L60">            return;</span>
         }
-<span class="pc bpc" id="L60" title="1 of 2 branches missed.">        var ids = stored ? jobs.getJob(jobId).frames() : List.&lt;String&gt;of();</span>
-<span class="pc bpc" id="L61" title="1 of 2 branches missed.">        int count = stored ? ids.size() : upload.size();</span>
-<span class="pc bpc" id="L62" title="2 of 4 branches missed.">        if (count &lt; 2 || count &gt; 48) {</span>
-<span class="nc" id="L63">            response.sendError(400, &quot;Provide 2 to 48 frames&quot;);</span>
-<span class="nc" id="L64">            return;</span>
+<span class="pc bpc" id="L62" title="1 of 2 branches missed.">        var ids = stored ? jobs.getJob(jobId).frames() : List.&lt;String&gt;of();</span>
+<span class="pc bpc" id="L63" title="1 of 2 branches missed.">        int count = stored ? ids.size() : upload.size();</span>
+<span class="pc bpc" id="L64" title="2 of 4 branches missed.">        if (count &lt; 2 || count &gt; 48) {</span>
+<span class="nc" id="L65">            response.sendError(400, &quot;Provide 2 to 48 frames&quot;);</span>
+<span class="nc" id="L66">            return;</span>
         }
-<span class="fc" id="L66">        var directory = Files.createTempDirectory(&quot;series-&quot;);</span>
+<span class="fc" id="L68">        var directory = Files.createTempDirectory(&quot;series-&quot;);</span>
         try {
-<span class="fc" id="L68">            var originals = new ArrayList&lt;OriginalFrame&gt;();</span>
-<span class="fc bfc" id="L69" title="All 2 branches covered.">            for (int i = 0; i &lt; count; i++) {</span>
-<span class="pc bpc" id="L70" title="1 of 2 branches missed.">                if (stored) {</span>
-<span class="nc" id="L71">                    var original = frames.getOriginalFrame(ids.get(i));</span>
-<span class="nc bnc" id="L72" title="All 2 branches missed.">                    if (original == null) throw new IllegalArgumentException(&quot;Missing original&quot;);</span>
-<span class="nc" id="L73">                    originals.add(original);</span>
-<span class="nc" id="L74">                } else {</span>
-<span class="fc" id="L75">                    String name = &quot;frame-&quot; + i;</span>
-<span class="fc" id="L76">                    var path = directory.resolve(name);</span>
-<span class="fc" id="L77">                    upload.get(i).transferTo(path);</span>
-<span class="fc" id="L78">                    originals.add(new OriginalFrame(name, path));</span>
+<span class="fc" id="L70">            var originals = new ArrayList&lt;OriginalFrame&gt;();</span>
+<span class="fc bfc" id="L71" title="All 2 branches covered.">            for (int i = 0; i &lt; count; i++) {</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">                if (stored) {</span>
+<span class="nc" id="L73">                    var original = frames.getOriginalFrame(ids.get(i));</span>
+<span class="nc bnc" id="L74" title="All 2 branches missed.">                    if (original == null) throw new IllegalArgumentException(&quot;Missing original&quot;);</span>
+<span class="nc" id="L75">                    originals.add(original);</span>
+<span class="nc" id="L76">                } else {</span>
+<span class="fc" id="L77">                    String name = &quot;frame-&quot; + i;</span>
+<span class="fc" id="L78">                    var path = directory.resolve(name);</span>
+<span class="fc" id="L79">                    upload.get(i).transferTo(path);</span>
+<span class="fc" id="L80">                    originals.add(new OriginalFrame(name, path));</span>
                 }
             }
-<span class="fc" id="L81">            var output = directory.resolve(&quot;result.png&quot;);</span>
+<span class="fc" id="L83">            var output = directory.resolve(&quot;result.png&quot;);</span>
             try {
-<span class="fc" id="L83">                processor.process(originals, output, mode, plane);</span>
-<span class="nc" id="L84">            } catch (IOException badImage) {</span>
-<span class="nc" id="L85">                response.sendError(422, &quot;Unable to process series&quot;);</span>
-<span class="nc" id="L86">                return;</span>
-<span class="fc" id="L87">            }</span>
-<span class="fc" id="L88">            response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;no-store&quot;);</span>
-<span class="fc" id="L89">            response.setContentType(MediaType.IMAGE_PNG_VALUE);</span>
-<span class="fc" id="L90">            response.setContentLengthLong(Files.size(output));</span>
-<span class="fc" id="L91">            Files.copy(output, response.getOutputStream());</span>
-<span class="fc" id="L92">        } catch (IllegalArgumentException invalid) {</span>
-<span class="fc" id="L93">            response.sendError(400, invalid.getMessage());</span>
+<span class="fc" id="L85">                processor.process(originals, output, mode, plane, metric);</span>
+<span class="nc" id="L86">            } catch (IOException badImage) {</span>
+<span class="nc" id="L87">                response.sendError(422, &quot;Unable to process series&quot;);</span>
+<span class="nc" id="L88">                return;</span>
+<span class="fc" id="L89">            }</span>
+<span class="fc" id="L90">            response.setHeader(HttpHeaders.CACHE_CONTROL, &quot;no-store&quot;);</span>
+<span class="fc bfc" id="L91" title="All 2 branches covered.">            response.setContentType(metric == null ? MediaType.IMAGE_PNG_VALUE : &quot;application/gzip&quot;);</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">            if (metric != null) response.setHeader(HttpHeaders.CONTENT_DISPOSITION, &quot;attachment; filename=depth.csv.gz&quot;);</span>
+<span class="fc" id="L93">            response.setContentLengthLong(Files.size(output));</span>
+<span class="fc" id="L94">            Files.copy(output, response.getOutputStream());</span>
+<span class="fc" id="L95">        } catch (IllegalArgumentException invalid) {</span>
+<span class="fc" id="L96">            response.sendError(400, invalid.getMessage());</span>
         } finally {
-<span class="fc" id="L95">            FileSystemUtils.deleteRecursively(directory);</span>
+<span class="fc" id="L98">            FileSystemUtils.deleteRecursively(directory);</span>
         }
-<span class="fc" id="L97">    }</span>
+<span class="fc" id="L100">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,432 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CalibrationController.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.controller</a> &gt; <span class="el_source">CalibrationController.java</span></div><h1>CalibrationController.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.controller;
+
+import com.photographer.focusstack.app.api.ApiPaths;
+import com.photographer.focusstack.camera.backend.CalibrationExposure;
+import com.photographer.focusstack.camera.backend.CalibrationExposure.Settings;
+import com.photographer.focusstack.camera.service.DirectCameraControlExecutor;
+import com.photographer.focusstack.common.camera.CameraBackend;
+import com.photographer.focusstack.common.camera.CaptureResult;
+import com.photographer.focusstack.common.camera.ProcessingCaptureProvider;
+import com.photographer.focusstack.cr3.cli.CalibrationSeries;
+import com.photographer.focusstack.cr3.cli.AdaptiveExposure;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.bind.annotation.*;
+
+import com.photographer.focusstack.camera.preview.CameraPreviewService;
+import com.photographer.focusstack.camera.service.CalibrationProfiles;
+import com.photographer.focusstack.camera.service.CalibrationProfiles.Key;
+import com.photographer.focusstack.camera.session.CameraSessionConflictException;
+import com.photographer.focusstack.common.camera.CameraInfo;
+import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.Principal;
+import java.time.Instant;
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+
+@Tag(name = &quot;Camera calibration&quot;)
+@RestController
+@RequestMapping({ApiPaths.V1 + &quot;/cameras/{id}/calibration&quot;, ApiPaths.LEGACY + &quot;/cameras/{id}/calibration&quot;})
+public class CalibrationController {
+    private final DirectCameraControlExecutor control;
+<span class="fc" id="L35">    private final Map&lt;UUID, Run&gt; runs = new ConcurrentHashMap&lt;&gt;();</span>
+
+    private final CalibrationProfiles store;
+    private final CameraPreviewService preview;
+
+<span class="fc" id="L40">    public CalibrationController(DirectCameraControlExecutor control, CalibrationProfiles store, CameraPreviewService preview) {</span>
+<span class="fc" id="L41">        this.control = control;</span>
+<span class="fc" id="L42">        this.store = store;</span>
+<span class="fc" id="L43">        this.preview = preview;</span>
+<span class="fc" id="L44">    }</span>
+
+<span class="fc" id="L46">    public record Selection(boolean all, boolean adaptive, List&lt;Double&gt; apertures, List&lt;Integer&gt; positions) {}</span>
+<span class="nc" id="L47">    public record Options(double aperture, Set&lt;Double&gt; apertures, CalibrationExposure.Zoom zoom, Map&lt;Integer,Double&gt; focalLengths) {}</span>
+<span class="fc" id="L48">    public record Step(int iso, String speed, boolean dark, boolean last, int control, double aperture, Integer zoom) {</span>
+        boolean sameSetup(Step other) {
+<span class="pc bpc" id="L50" title="2 of 6 branches missed.">            return iso == other.iso &amp;&amp; aperture == other.aperture &amp;&amp; Objects.equals(zoom,other.zoom);</span>
+        }
+    }
+<span class="fc" id="L53">    public record Plan(UUID token, int iso, double aperture, String original, List&lt;String&gt; levels,</span>
+                       List&lt;Integer&gt; isos, List&lt;Step&gt; steps) {}
+<span class="nc" id="L55">    public record Match(int iso, double aperture, CalibrationSeries.Profiles profiles) {}</span>
+
+    @Operation(summary = &quot;Find the calibration profile for the current camera settings&quot;)
+    @PostMapping(&quot;/current&quot;)
+    public Match current(@PathVariable String id) throws IOException {
+<span class="nc" id="L60">        var key = preview.calibrationKey(id);</span>
+<span class="nc bnc" id="L61" title="All 2 branches missed.">        return key == null ? new Match(0, 0, null) : new Match(key.iso(), key.aperture(), store.find(key));</span>
+    }
+
+    @Operation(summary = &quot;List saved calibration revisions for this camera&quot;)
+    @PostMapping(&quot;/library&quot;)
+    public List&lt;CalibrationProfiles.Summary&gt; library(@PathVariable String id) throws IOException {
+<span class="nc" id="L67">        return store.library(id);</span>
+    }
+
+<span class="nc" id="L70">    public record Revision(String version) {}</span>
+
+    @Operation(summary = &quot;Retrieve the profiles of a calibration revision&quot;)
+    @PostMapping(&quot;/download&quot;)
+    public CalibrationSeries.Profiles download(@PathVariable String id, @RequestBody Revision revision) throws IOException {
+<span class="nc" id="L75">        return store.download(id, revision.version());</span>
+    }
+
+    @Operation(summary = &quot;Restore a saved calibration revision&quot;)
+    @PostMapping(&quot;/restore&quot;)
+    public List&lt;CalibrationProfiles.Summary&gt; restore(@PathVariable String id, @RequestBody Revision revision) throws IOException {
+<span class="nc" id="L81">        store.restore(id, revision.version());</span>
+<span class="nc" id="L82">        return store.library(id);</span>
+    }
+
+<span class="fc" id="L85">    public record Command(UUID token, int step) {}</span>
+<span class="fc" id="L86">    public record Result(String shutter, String first, String second, byte[] preview, CalibrationSeries.Profiles profiles, String rejection, int next) {}</span>
+
+    private final class Run {
+        final String id;
+        final String owner;
+        final CameraBackend camera;
+        final Settings original;
+        final Plan plan;
+<span class="fc" id="L94">        final Set&lt;String&gt; hashes = new HashSet&lt;&gt;();</span>
+        final CameraInfo device;
+        final Integer originalZoom;
+<span class="fc" id="L97">        final Map&lt;Key, CalibrationSeries&gt; series = new HashMap&lt;&gt;();</span>
+<span class="fc" id="L98">        volatile Instant expires = Instant.now().plusSeconds(900);</span>
+        int next;
+
+<span class="fc" id="L101">        Run(String id, Principal owner, CameraBackend camera, Selection selection) {</span>
+<span class="fc" id="L102">            this.id = id;</span>
+<span class="fc bfc" id="L103" title="All 2 branches covered.">            this.owner = owner == null ? null : owner.getName();</span>
+<span class="fc" id="L104">            this.camera = camera;</span>
+<span class="fc" id="L105">            var exposure = CalibrationExposure.forCamera(camera);</span>
+<span class="fc" id="L106">            original = exposure.settings();</span>
+<span class="fc" id="L107">            device = camera.getInfo();</span>
+<span class="fc" id="L108">            Key.of(id, device, original.iso(), original.aperture());</span>
+<span class="fc" id="L109">            var zoom = exposure.zoom();</span>
+<span class="fc bfc" id="L110" title="All 2 branches covered.">            originalZoom = zoom == null ? null : zoom.value();</span>
+<span class="pc bpc" id="L111" title="1 of 4 branches missed.">            var apertures = selection.apertures() == null || selection.apertures().isEmpty()</span>
+<span class="fc" id="L112">                    ? List.of(original.aperture()) : selection.apertures().stream().distinct().toList();</span>
+<span class="pc bpc" id="L113" title="1 of 4 branches missed.">            var positions = selection.positions() == null || selection.positions().isEmpty()</span>
+<span class="fc" id="L114">                    ? Collections.singletonList(originalZoom) : selection.positions().stream().distinct().toList();</span>
+<span class="pc bpc" id="L115" title="1 of 6 branches missed.">            var candidates = apertures.stream().allMatch(a -&gt; a != null &amp;&amp; a == original.aperture())</span>
+<span class="fc" id="L116">                    ? Set.of(original.aperture()) : exposure.apertures();</span>
+<span class="pc bpc" id="L117" title="3 of 8 branches missed.">            if (apertures.stream().anyMatch(a -&gt; a == null || a != original.aperture() &amp;&amp; !candidates.contains(a))</span>
+<span class="pc bpc" id="L118" title="2 of 10 branches missed.">                    || positions.stream().anyMatch(z -&gt; !Objects.equals(z,originalZoom) &amp;&amp; (z == null || zoom == null || !zoom.supports(z)))) {</span>
+<span class="fc" id="L119">                throw new IllegalArgumentException(&quot;Invalid lens selection&quot;);</span>
+            }
+<span class="fc" id="L121">            boolean all = selection.all();</span>
+<span class="fc bfc" id="L122" title="All 4 branches covered.">            var isos = all ? exposure.isoChoices().stream().filter(i -&gt; i &gt; 0).sorted().toList() : List.of(original.iso());</span>
+<span class="pc bpc" id="L123" title="3 of 8 branches missed.">            if (!isos.contains(original.iso()) || isos.size() &gt; 64 || (all &amp;&amp; isos.size() &lt; 2)) {</span>
+<span class="nc" id="L124">                throw new IllegalArgumentException(&quot;No usable manual ISO list. Try single ISO or CCAPI&quot;);</span>
+            }
+<span class="fc" id="L126">            var steps = new ArrayList&lt;Step&gt;();</span>
+<span class="fc" id="L127">            var flats = new ArrayList&lt;Step&gt;();</span>
+<span class="pc bpc" id="L128" title="1 of 2 branches missed.">            if ((long) isos.size() * apertures.size() * positions.size() &gt; 128) {</span>
+<span class="nc" id="L129">                throw new IllegalArgumentException(&quot;Select at most 128 combinations per run&quot;);</span>
+            }
+<span class="fc bfc" id="L131" title="All 6 branches covered.">            for (var position : positions) for (double aperture : apertures) for (int iso : isos) {</span>
+<span class="fc" id="L132">                var key = Key.of(id, device, iso, aperture, position);</span>
+<span class="fc" id="L133">                double ratio = (isos.getLast() / (double) iso) * Math.pow(aperture / original.aperture(), 2);</span>
+<span class="fc bfc" id="L134" title="All 4 branches covered.">                var speeds = all || aperture != original.aperture() ? shiftedLevels(original, ratio) : levels(original);</span>
+<span class="pc bpc" id="L135" title="1 of 2 branches missed.">                if (selection.adaptive()) {</span>
+<span class="nc" id="L136">                    var grid = speeds;</span>
+                    try {
+<span class="nc" id="L138">                        var previous = store.find(key);</span>
+<span class="nc" id="L139">                        speeds = AdaptiveExposure.select(grid.stream().map(CalibrationController::seconds).toList(), previous)</span>
+<span class="nc" id="L140">                                .stream().map(grid::get).toList();</span>
+<span class="nc" id="L141">                    } catch (IOException failure) {</span>
+<span class="nc" id="L142">                        throw new IllegalStateException(&quot;Cannot load prior sweep&quot;, failure);</span>
+<span class="nc" id="L143">                    }</span>
+                }
+<span class="fc" id="L145">                steps.add(new Step(iso, speeds.getFirst(), true, false, -1, aperture, position));</span>
+<span class="fc bfc" id="L146" title="All 2 branches covered.">                for (String speed : speeds) {</span>
+<span class="fc" id="L147">                    flats.add(new Step(iso, speed, false, speed.equals(speeds.getLast()), -1, aperture, position));</span>
+<span class="fc" id="L148">                }</span>
+<span class="fc bfc" id="L149" title="All 2 branches covered.">                for (int i = 0; i &lt; 3; i++) flats.add(new Step(iso, &quot;&quot;, false, false, i, aperture, position));</span>
+<span class="fc" id="L150">                series.put(key, new CalibrationSeries());</span>
+<span class="fc" id="L151">            }</span>
+<span class="fc" id="L152">            steps.addAll(flats);</span>
+<span class="fc" id="L153">            plan = new Plan(UUID.randomUUID(), original.iso(), original.aperture(), original.shutter(),</span>
+<span class="fc" id="L154">                    levels(original), isos, List.copyOf(steps));</span>
+<span class="fc" id="L155">        }</span>
+    }
+
+    static double seconds(String label) {
+<span class="fc bfc" id="L159" title="All 2 branches covered.">        if (label.matches(&quot;1/[1-9][0-9]{0,4}&quot;)) return 1.0 / Integer.parseInt(label.substring(2));</span>
+<span class="fc" id="L160">        String value = label.replace('&quot;', '.');</span>
+<span class="fc bfc" id="L161" title="All 2 branches covered.">        if (label.endsWith(&quot;\&quot;&quot;)) value = label.substring(0, label.length()-1);</span>
+<span class="pc bpc" id="L162" title="1 of 2 branches missed.">        return value.matches(&quot;[0-9]{1,2}([.][0-9]{1,2})?&quot;) ? Double.parseDouble(value) : 0;</span>
+    }
+
+    static List&lt;String&gt; levels(Settings settings) {
+<span class="fc" id="L166">        var values = range(settings, 1.0 / 2000, .25);</span>
+<span class="pc bpc" id="L167" title="1 of 2 branches missed.">        if (values.size() &lt; 9) throw new IllegalArgumentException(&quot;Need at least nine distinct shutter levels&quot;);</span>
+<span class="fc" id="L168">        return values;</span>
+    }
+
+    static List&lt;String&gt; shiftedLevels(Settings settings, double ratio) {
+        // Shift the shutter window toward longer exposures at low ISO. Keep at least nine pairs.
+<span class="fc" id="L173">        double start = Math.min(ratio / 2000, .05);</span>
+<span class="fc" id="L174">        var values = range(settings, start, Math.min(8, .10 * ratio));</span>
+<span class="fc bfc" id="L175" title="All 2 branches covered.">        return values.size() &gt;= 9 ? values : levels(settings);</span>
+    }
+
+    private static List&lt;String&gt; range(Settings settings, double start, double end) {
+<span class="fc" id="L179">        var result = new ArrayList&lt;String&gt;();</span>
+<span class="fc bfc" id="L180" title="All 2 branches covered.">        for (String speed : settings.choices().stream().sorted(Comparator.comparingDouble(CalibrationController::seconds)).toList()) {</span>
+<span class="fc" id="L181">            double t = seconds(speed);</span>
+<span class="pc bpc" id="L182" title="1 of 8 branches missed.">            if (t &gt;= start * .95 &amp;&amp; t &lt;= end &amp;&amp; (result.isEmpty() || t &gt;= seconds(result.getLast()) * 1.45)) result.add(speed);</span>
+<span class="fc" id="L183">        }</span>
+<span class="fc" id="L184">        return List.copyOf(result);</span>
+    }
+
+    @Operation(summary = &quot;Prepare calibration at the current ISO&quot;)
+    @PostMapping(&quot;/plan&quot;)
+<span class="fc" id="L189">    public Plan plan(@PathVariable String id, Principal owner) { return prepare(id, owner, new Selection(false,false,null,null)); }</span>
+
+    @Operation(summary = &quot;Prepare calibration across supported ISO values&quot;)
+    @PostMapping(&quot;/plan-all&quot;)
+<span class="fc" id="L193">    public Plan planAll(@PathVariable String id, Principal owner) { return prepare(id, owner, new Selection(true,false,null,null)); }</span>
+
+    @Operation(summary = &quot;List available calibration settings&quot;)
+    @PostMapping(&quot;/options&quot;)
+    public Options options(@PathVariable String id) {
+<span class="nc" id="L198">        return withCamera(id, camera -&gt; {</span>
+<span class="nc" id="L199">            var exposure = CalibrationExposure.forCamera(camera);</span>
+<span class="nc" id="L200">            var settings = exposure.settings();</span>
+<span class="nc" id="L201">            var zoom = exposure.zoom();</span>
+<span class="nc" id="L202">            var positions = new TreeMap&lt;Integer,Double&gt;();</span>
+<span class="nc bnc" id="L203" title="All 2 branches missed.">            if (zoom != null) {</span>
+<span class="nc" id="L204">                var body = Key.of(id,camera.getInfo(),settings.iso(),settings.aperture()).body();</span>
+                try {
+<span class="nc bnc" id="L206" title="All 2 branches missed.">                    for (var entry : store.library(id)) {</span>
+<span class="nc bnc" id="L207" title="All 6 branches missed.">                        if (entry.active() &amp;&amp; entry.body().equals(body) &amp;&amp; entry.zoom() != null</span>
+<span class="nc bnc" id="L208" title="All 4 branches missed.">                                &amp;&amp; zoom.supports(entry.zoom()) &amp;&amp; entry.focalMm() &gt; 0) {</span>
+<span class="nc" id="L209">                            positions.putIfAbsent(entry.zoom(),entry.focalMm());</span>
+                        }
+<span class="nc" id="L211">                    }</span>
+<span class="nc" id="L212">                } catch (IOException failure) {</span>
+<span class="nc" id="L213">                    throw new IllegalStateException(&quot;Cannot read focal length measurements&quot;, failure);</span>
+<span class="nc" id="L214">                }</span>
+            }
+<span class="nc" id="L216">            return new Options(settings.aperture(),exposure.apertures(),zoom,positions);</span>
+        });
+    }
+
+    @Operation(summary = &quot;Prepare calibration for the selected settings&quot;)
+    @PostMapping(&quot;/plan-selected&quot;)
+    public Plan prepare(@PathVariable String id, Principal owner, @RequestBody Selection selection) {
+<span class="fc" id="L223">        return register(withCamera(id, camera -&gt; new Run(id, owner, camera, selection)));</span>
+    }
+
+    private &lt;T&gt; T withCamera(String id, java.util.function.Function&lt;CameraBackend,T&gt; read) {
+        // The retiring preview reader releases its lease after stopping the live stream.
+<span class="pc" id="L228">        for (int attempt = 0; ; attempt++) {</span>
+            try {
+<span class="fc" id="L230">                return control.withBackend(id,read);</span>
+<span class="nc" id="L231">            } catch (CameraSessionConflictException busy) {</span>
+<span class="nc bnc" id="L232" title="All 2 branches missed.">                if (attempt &gt;= 10) throw busy;</span>
+<span class="nc" id="L233">                pause(150);</span>
+            }
+        }
+    }
+
+    private Plan register(Run run) {
+<span class="fc" id="L239">        synchronized (runs) {</span>
+<span class="pc" id="L240">            runs.values().removeIf(r -&gt; r.expires.isBefore(Instant.now()));</span>
+<span class="pc bpc" id="L241" title="1 of 2 branches missed.">            if (runs.size() &gt;= 32) throw new IllegalArgumentException(&quot;Too many active calibration plans&quot;);</span>
+<span class="fc" id="L242">            runs.put(run.plan.token(), run);</span>
+<span class="fc" id="L243">        }</span>
+<span class="fc" id="L244">        return run.plan;</span>
+    }
+
+    private Run lookup(String id, Principal owner, Command command) {
+<span class="pc bpc" id="L248" title="1 of 2 branches missed.">        var run = command.token() == null ? null : runs.get(command.token());</span>
+<span class="pc bpc" id="L249" title="1 of 6 branches missed.">        if (run == null || !run.id.equals(id) || !Objects.equals(run.owner,</span>
+<span class="pc bpc" id="L250" title="1 of 4 branches missed.">                owner == null ? null : owner.getName()) || run.expires.isBefore(Instant.now())) {</span>
+<span class="fc" id="L251">            throw new IllegalArgumentException(&quot;Calibration expired or unavailable. Start a new series&quot;);</span>
+        }
+<span class="fc" id="L253">        return run;</span>
+    }
+
+    @Operation(summary = &quot;Cancel a calibration run&quot;)
+    @PostMapping(&quot;/cancel&quot;)
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void cancel(@PathVariable String id, Principal owner, @RequestBody Command command) {
+<span class="fc" id="L260">        var run = lookup(id, owner, command);</span>
+<span class="fc" id="L261">        runs.remove(command.token(), run);</span>
+<span class="fc" id="L262">    }</span>
+
+    @Operation(summary = &quot;Capture the next live view and CR3 pair&quot;)
+    @PostMapping(&quot;/pair&quot;)
+    public Result pair(@PathVariable String id, Principal owner, @RequestBody Command command) {
+<span class="fc" id="L267">        var run = lookup(id, owner, command);</span>
+<span class="fc" id="L268">        synchronized (run) {</span>
+<span class="pc bpc" id="L269" title="1 of 4 branches missed.">            if (run.next != command.step() || runs.get(command.token()) != run) {</span>
+<span class="fc" id="L270">                throw new IllegalArgumentException(&quot;This pair is no longer pending&quot;);</span>
+            }
+            try {
+<span class="fc" id="L273">                var pending = run.plan.steps().get(run.next);</span>
+<span class="fc" id="L274">                var key = Key.of(id, run.device, pending.iso(), pending.aperture(), pending.zoom());</span>
+<span class="fc" id="L275">                var series = run.series.get(key);</span>
+<span class="fc bfc" id="L276" title="All 2 branches covered.">                var step = pending.control() &lt; 0 ? pending : run.plan.steps().stream()</span>
+<span class="pc bpc" id="L277" title="1 of 6 branches missed.">                        .filter(t -&gt; t.sameSetup(pending) &amp;&amp; !t.dark() &amp;&amp; t.control() &lt; 0)</span>
+<span class="fc" id="L278">                        .skip(series.controlIndex(pending.control())).findFirst().orElseThrow();</span>
+<span class="fc" id="L279">                var pair = control.withBackend(id, camera -&gt; {</span>
+<span class="pc bpc" id="L280" title="2 of 4 branches missed.">                    if (camera != run.camera || !run.device.id().equals(camera.getInfo().id())) throw new IllegalArgumentException(&quot;Camera connection changed&quot;);</span>
+<span class="fc" id="L281">                    return acquire(run, step);</span>
+                });
+
+<span class="fc" id="L284">                CalibrationSeries.Profiles profiles = null;</span>
+<span class="fc" id="L285">                String rejection = null;</span>
+<span class="fc" id="L286">                run.next++;</span>
+                try {
+<span class="fc" id="L288">                    series.add(pair.preview(), pair.a().imageData(), pair.b().imageData(),</span>
+<span class="fc" id="L289">                            step.iso(), step.aperture(), seconds(step.speed()));</span>
+<span class="fc bfc" id="L290" title="All 2 branches covered.">                    if (pending.last()) series.fit(id);</span>
+<span class="fc bfc" id="L291" title="All 2 branches covered.">                    if (pending.control() == 2) profiles = series.finish(id);</span>
+<span class="fc" id="L292">                } catch (IllegalArgumentException invalid) {</span>
+<span class="pc bpc" id="L293" title="2 of 4 branches missed.">                    if (step.dark() || run.series.size() == 1) throw invalid;</span>
+<span class="fc" id="L294">                    rejection = Objects.requireNonNullElse(invalid.getMessage(), &quot;Invalid measurement&quot;);</span>
+<span class="pc bpc" id="L295" title="3 of 4 branches missed.">                    while (run.next &lt; run.plan.steps().size() &amp;&amp; run.plan.steps().get(run.next).sameSetup(step)) {</span>
+<span class="nc" id="L296">                        run.next++;</span>
+                    }
+<span class="fc" id="L298">                }</span>
+<span class="fc bfc" id="L299" title="All 2 branches covered.">                if (profiles != null) {</span>
+                    try {
+<span class="fc" id="L301">                        store.save(key, profiles);</span>
+<span class="nc" id="L302">                    } catch (IOException failure) {</span>
+<span class="nc" id="L303">                        throw new IllegalStateException(&quot;Could not save calibration on the server&quot;, failure);</span>
+<span class="fc" id="L304">                    }</span>
+                }
+<span class="fc" id="L306">                run.expires = Instant.now().plusSeconds(900);</span>
+<span class="fc bfc" id="L307" title="All 2 branches covered.">                if (run.next == run.plan.steps().size()) runs.remove(command.token());</span>
+<span class="fc" id="L308">                return new Result(step.speed(), pair.a().fileName(), pair.b().fileName(), pair.preview(),</span>
+                        profiles, rejection, run.next);
+<span class="fc" id="L310">            } catch (Exception failure) {</span>
+<span class="fc" id="L311">                runs.remove(command.token());</span>
+<span class="pc bpc" id="L312" title="1 of 2 branches missed.">                if (failure instanceof RuntimeException runtime) throw runtime;</span>
+<span class="nc" id="L313">                throw new IllegalArgumentException(&quot;Unable to decode the CR3 pair or live image&quot;, failure);</span>
+            }
+        }
+    }
+
+<span class="fc" id="L318">    private record Pair(byte[] preview, CaptureResult a, CaptureResult b) {}</span>
+
+    private static Pair acquire(Run run, Step step) {
+<span class="fc" id="L321">        boolean dark = step.dark();</span>
+<span class="fc" id="L322">        String speed = step.speed();</span>
+<span class="fc bfc" id="L323" title="All 2 branches covered.">        boolean changeIso = step.iso() != run.original.iso();</span>
+<span class="pc bpc" id="L324" title="1 of 2 branches missed.">        boolean changeZoom = !Objects.equals(step.zoom(), run.originalZoom);</span>
+<span class="pc bpc" id="L325" title="2 of 4 branches missed.">        boolean changeAv = changeZoom || step.aperture() != run.original.aperture();</span>
+<span class="fc" id="L326">        var target = new Settings(speed, step.iso(), step.aperture(), run.original.choices());</span>
+<span class="fc" id="L327">        var camera = run.camera;</span>
+<span class="fc" id="L328">        var exposure = CalibrationExposure.forCamera(camera);</span>
+<span class="pc bpc" id="L329" title="2 of 4 branches missed.">        if (!run.original.equals(exposure.settings()) || !Objects.equals(run.originalZoom, position(exposure))) throw new IllegalArgumentException(&quot;Camera settings changed&quot;);</span>
+        try {
+<span class="fc bfc" id="L331" title="All 2 branches covered.">            if (dark) camera.stopLiveView();</span>
+<span class="pc bpc" id="L332" title="1 of 2 branches missed.">            if (changeZoom) move(exposure, step.zoom());</span>
+<span class="pc bpc" id="L333" title="3 of 4 branches missed.">            if (changeAv &amp;&amp; exposure.settings().aperture() != step.aperture()) exposure.aperture(step.aperture());</span>
+<span class="fc bfc" id="L334" title="All 2 branches covered.">            if (changeIso) {</span>
+<span class="pc bpc" id="L335" title="1 of 2 branches missed.">                if (!exposure.isoChoices().contains(step.iso())) throw new IllegalArgumentException(&quot;ISO no longer available&quot;);</span>
+<span class="fc" id="L336">                exposure.iso(step.iso());</span>
+            }
+<span class="fc" id="L338">            exposure.shutter(speed);</span>
+<span class="fc" id="L339">            verify(exposure, target, speed);</span>
+<span class="fc" id="L340">            byte[] preview = null;</span>
+<span class="fc bfc" id="L341" title="All 2 branches covered.">            if (!dark) {</span>
+                try {
+<span class="fc" id="L343">                    camera.getLiveView();</span>
+<span class="fc" id="L344">                    pause(700);</span>
+<span class="fc" id="L345">                    preview = camera.getLiveView().data();</span>
+<span class="pc bpc" id="L346" title="2 of 4 branches missed.">                    if (preview == null || preview.length == 0) throw new IllegalArgumentException(&quot;Empty live image&quot;);</span>
+                } finally {
+<span class="fc" id="L348">                    camera.stopLiveView();</span>
+                }
+            }
+<span class="fc" id="L351">            verify(exposure, target, speed);</span>
+<span class="fc" id="L352">            var first = capture(run);</span>
+<span class="fc" id="L353">            verify(exposure, target, speed);</span>
+<span class="fc" id="L354">            return new Pair(preview, first, capture(run));</span>
+        } finally {
+            try {
+                try {
+<span class="fc" id="L358">                    exposure.shutter(run.original.shutter());</span>
+                } finally {
+                    try {
+<span class="fc bfc" id="L361" title="All 2 branches covered.">                        if (changeIso) exposure.iso(run.original.iso());</span>
+                    } finally {
+                        try {
+<span class="pc bpc" id="L364" title="1 of 2 branches missed.">                            if (changeZoom) move(exposure,run.originalZoom);</span>
+                        } finally {
+<span class="pc bpc" id="L366" title="3 of 4 branches missed.">                            if (changeAv &amp;&amp; exposure.settings().aperture() != run.original.aperture()) {</span>
+<span class="nc" id="L367">                                exposure.aperture(run.original.aperture());</span>
+                            }
+                        }
+                    }
+                }
+<span class="fc" id="L372">                verify(exposure, run.original, run.original.shutter());</span>
+<span class="nc" id="L373">            } catch (RuntimeException failure) {</span>
+<span class="nc" id="L374">                throw new IllegalArgumentException(&quot;Restore failed. Check aperture, zoom, ISO &quot; + run.original.iso() + &quot; and shutter &quot; + run.original.shutter(), failure);</span>
+<span class="fc" id="L375">            }</span>
+        }
+    }
+
+    private static Integer position(CalibrationExposure exposure) {
+<span class="fc" id="L380">        var zoom = exposure.zoom();</span>
+<span class="pc bpc" id="L381" title="1 of 2 branches missed.">        return zoom == null ? null : zoom.value();</span>
+    }
+
+    private static void move(CalibrationExposure exposure, int value) {
+<span class="nc" id="L385">        exposure.zoom(value);</span>
+<span class="nc bnc" id="L386" title="All 2 branches missed.">        for (int i = 0; i &lt; 25; i++) {</span>
+<span class="nc" id="L387">            pause(200);</span>
+<span class="nc bnc" id="L388" title="All 2 branches missed.">            if (Objects.equals(value, position(exposure))) return;</span>
+        }
+<span class="nc" id="L390">        throw new IllegalArgumentException(&quot;Zoom position not confirmed&quot;);</span>
+    }
+
+    private static void verify(CalibrationExposure exposure, Settings original, String speed) {
+<span class="pc bpc" id="L394" title="1 of 2 branches missed.">        for (int i = 0; i &lt; 10; i++) {</span>
+<span class="fc" id="L395">            var current = exposure.settings();</span>
+<span class="pc bpc" id="L396" title="2 of 4 branches missed.">            if (current.iso() == original.iso() &amp;&amp; current.aperture() == original.aperture()</span>
+<span class="pc bpc" id="L397" title="1 of 2 branches missed.">                    &amp;&amp; speed.equals(current.shutter())) return;</span>
+<span class="nc" id="L398">            pause(120);</span>
+        }
+<span class="nc" id="L400">        throw new IllegalArgumentException(&quot;Camera did not confirm ISO, aperture and shutter &quot; + speed);</span>
+    }
+
+    private static void pause(long millis) {
+        try {
+<span class="fc" id="L405">            Thread.sleep(millis);</span>
+<span class="nc" id="L406">        } catch (InterruptedException stopped) {</span>
+<span class="nc" id="L407">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L408">            throw new IllegalStateException(&quot;Calibration interrupted&quot;, stopped);</span>
+<span class="fc" id="L409">        }</span>
+<span class="fc" id="L410">    }</span>
+
+    private static CaptureResult capture(Run run) {
+<span class="fc" id="L413">        var shot = ProcessingCaptureProvider.capture(run.camera);</span>
+<span class="pc bpc" id="L414" title="3 of 6 branches missed.">        if (shot == null || shot.fileName() == null || !shot.fileName().toLowerCase(Locale.ROOT).endsWith(&quot;.cr3&quot;)</span>
+<span class="pc bpc" id="L415" title="2 of 4 branches missed.">                || shot.imageData() == null || shot.imageData().length == 0) {</span>
+<span class="nc" id="L416">            throw new IllegalArgumentException(&quot;No CR3 returned. Enable RAW capture and original downloads&quot;);</span>
+        }
+        try {
+<span class="fc" id="L419">            var hash = MessageDigest.getInstance(&quot;SHA-256&quot;).digest(shot.imageData());</span>
+<span class="fc bfc" id="L420" title="All 2 branches covered.">            if (!run.hashes.add(HexFormat.of().formatHex(hash))) throw new IllegalArgumentException(&quot;Repeated CR3&quot;);</span>
+<span class="nc" id="L421">        } catch (java.security.NoSuchAlgorithmException impossible) {</span>
+<span class="nc" id="L422">            throw new IllegalStateException(impossible);</span>
+<span class="fc" id="L423">        }</span>
+<span class="fc" id="L424">        return shot;</span>
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    ProblemDetail rejected(IllegalArgumentException failure) {
+<span class="nc" id="L429">        return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, failure.getMessage());</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,141 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CalibrationProfiles.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.service</a> &gt; <span class="el_source">CalibrationProfiles.java</span></div><h1>CalibrationProfiles.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.service;
+
+import com.google.gson.Gson;
+import com.photographer.focusstack.common.camera.CameraInfo;
+import com.photographer.focusstack.cr3.cli.CalibrationSeries.Profiles;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
+import java.util.List;
+import java.util.UUID;
+import com.photographer.focusstack.cr3.cli.CalibrationSeries;
+
+@Service
+public final class CalibrationProfiles {
+<span class="fc" id="L21">    private static final Gson JSON = new Gson();</span>
+    private final Path directory;
+
+<span class="fc" id="L24">    public CalibrationProfiles(@Value(&quot;${camera.calibration.directory:./data/calibration}&quot;) Path directory) {</span>
+<span class="fc" id="L25">        this.directory = directory;</span>
+<span class="fc" id="L26">    }</span>
+
+    /** Only the digest of the device identity goes to disk. */
+<span class="fc" id="L29">    public record Key(String profile, String body, int iso, double aperture, Integer zoom) {</span>
+        public static Key of(String id, CameraInfo camera, int iso, double aperture) {
+<span class="fc" id="L31">            return of(id,camera,iso,aperture,null);</span>
+        }
+
+        public static Key of(String id, CameraInfo camera, int iso, double aperture, Integer zoom) {
+<span class="pc bpc" id="L35" title="4 of 8 branches missed.">            if (camera == null || camera.model() == null || camera.id() == null || camera.id().isBlank()</span>
+<span class="pc bpc" id="L36" title="2 of 4 branches missed.">                    || camera.id().equals(&quot;ccapi-camera&quot;) || iso &lt;= 0</span>
+<span class="pc bpc" id="L37" title="2 of 4 branches missed.">                    || !Double.isFinite(aperture) || aperture &lt;= 0) {</span>
+<span class="nc" id="L38">                throw new IllegalArgumentException(&quot;Camera identity or exposure unavailable&quot;);</span>
+            }
+<span class="fc" id="L40">            return new Key(id, digest(JSON.toJson(new String[]{camera.id(), camera.model()})), iso, aperture, zoom);</span>
+        }
+    }
+
+<span class="fc" id="L44">    private record Entry(Key key, Profiles profiles, long measured) {}</span>
+<span class="fc" id="L45">    public record Summary(String version, boolean active, long measured, String body, int iso,</span>
+                          double aperture, Integer zoom, double focalMm, CalibrationSeries.Metrics metrics,
+                          Double error, Double maximum, int checks) {}
+
+    private static String digest(String value) {
+        try {
+<span class="fc" id="L51">            return HexFormat.of().formatHex(MessageDigest.getInstance(&quot;SHA-256&quot;)</span>
+<span class="fc" id="L52">                    .digest(value.getBytes(StandardCharsets.UTF_8)));</span>
+<span class="nc" id="L53">        } catch (NoSuchAlgorithmException impossible) {</span>
+<span class="nc" id="L54">            throw new IllegalStateException(impossible);</span>
+        }
+    }
+
+<span class="fc" id="L58">    private Path path(Key key) { return directory.resolve(digest(JSON.toJson(key)) + &quot;.json&quot;); }</span>
+
+    public synchronized void save(Key key, Profiles profiles) throws IOException {
+<span class="fc" id="L61">        replace(new Entry(key,profiles,System.currentTimeMillis()));</span>
+<span class="fc" id="L62">    }</span>
+
+    private Entry read(Path file) throws IOException {
+<span class="fc bfc" id="L65" title="All 2 branches covered.">        if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) return null;</span>
+<span class="pc bpc" id="L66" title="1 of 2 branches missed.">        if (Files.size(file) &gt; 262144) throw new IOException(&quot;Oversized calibration&quot;);</span>
+<span class="fc" id="L67">        var entry = JSON.fromJson(Files.readString(file, StandardCharsets.UTF_8), Entry.class);</span>
+<span class="pc bpc" id="L68" title="3 of 6 branches missed.">        if (entry == null || entry.key() == null || entry.profiles() == null</span>
+<span class="pc bpc" id="L69" title="1 of 2 branches missed.">                || !file.getFileName().toString().startsWith(digest(JSON.toJson(entry.key())))) {</span>
+<span class="nc" id="L70">            throw new IOException(&quot;Calibration identity mismatch&quot;);</span>
+        }
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">        return entry.measured() &gt; 0 ? entry : new Entry(entry.key(),entry.profiles(),</span>
+<span class="nc" id="L73">                Files.getLastModifiedTime(file).toMillis());</span>
+    }
+
+    private void replace(Entry next) throws IOException {
+<span class="fc" id="L77">        Files.createDirectories(directory);</span>
+<span class="fc" id="L78">        var target = path(next.key());</span>
+<span class="fc" id="L79">        var previous = read(target);</span>
+<span class="fc bfc" id="L80" title="All 2 branches covered.">        if (previous != null) {</span>
+<span class="fc" id="L81">            var name = digest(JSON.toJson(next.key())) + &quot;-&quot; + UUID.randomUUID() + &quot;.json&quot;;</span>
+<span class="fc" id="L82">            publish(directory.resolve(name), previous);</span>
+        }
+<span class="fc" id="L84">        publish(target, next);</span>
+<span class="fc" id="L85">    }</span>
+
+    private void publish(Path target, Entry entry) throws IOException {
+<span class="fc" id="L88">        Path temp = Files.createTempFile(directory, &quot;pair-&quot;, &quot;.tmp&quot;);</span>
+        try {
+<span class="fc" id="L90">            Files.writeString(temp, JSON.toJson(entry), StandardCharsets.UTF_8);</span>
+<span class="fc" id="L91">            Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);</span>
+        } finally {
+<span class="fc" id="L93">            Files.deleteIfExists(temp);</span>
+        }
+<span class="fc" id="L95">    }</span>
+
+    public Profiles find(Key key) throws IOException {
+<span class="fc" id="L98">        var entry = read(path(key));</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">        return entry == null ? null : entry.profiles();</span>
+    }
+
+    public synchronized List&lt;Summary&gt; library(String id) throws IOException {
+<span class="pc bpc" id="L103" title="1 of 2 branches missed.">        if (!Files.isDirectory(directory)) return List.of();</span>
+<span class="fc" id="L104">        var rows = new java.util.ArrayList&lt;Summary&gt;();</span>
+<span class="fc" id="L105">        try (var files = Files.newDirectoryStream(directory, &quot;*.json&quot;)) {</span>
+<span class="fc bfc" id="L106" title="All 2 branches covered.">            for (var file : files) {</span>
+<span class="fc" id="L107">                String name = file.getFileName().toString();</span>
+<span class="pc bpc" id="L108" title="1 of 2 branches missed.">                if (!name.matches(&quot;[a-f0-9]{64}(-[a-f0-9-]{36})?[.]json&quot;)) continue;</span>
+<span class="fc" id="L109">                var entry = read(file);</span>
+<span class="pc bpc" id="L110" title="2 of 4 branches missed.">                if (entry == null || !entry.key().profile().equals(id)) continue;</span>
+<span class="fc" id="L111">                var key = entry.key();</span>
+<span class="fc" id="L112">                var q = entry.profiles().quality();</span>
+<span class="fc" id="L113">                rows.add(new Summary(name, path(key).equals(file), entry.measured(), key.body(),</span>
+<span class="pc bpc" id="L114" title="1 of 2 branches missed.">                        key.iso(), key.aperture(), key.zoom(), q == null ? 0 : q.focalMm(),</span>
+<span class="pc bpc" id="L115" title="1 of 2 branches missed.">                        CalibrationSeries.metrics(entry.profiles()), q == null ? null : q.rmse(),</span>
+<span class="pc bpc" id="L116" title="2 of 4 branches missed.">                        q == null ? null : q.maximum(), q == null ? 0 : q.checks()));</span>
+<span class="fc" id="L117">            }</span>
+        }
+<span class="fc" id="L119">        rows.sort(java.util.Comparator.comparingLong(Summary::measured).reversed());</span>
+<span class="fc" id="L120">        return rows;</span>
+    }
+
+    private Entry version(String id, String name) throws IOException {
+<span class="pc bpc" id="L124" title="1 of 4 branches missed.">        if (name != null &amp;&amp; name.matches(&quot;[a-f0-9]{64}(-[a-f0-9-]{36})?[.]json&quot;)) {</span>
+<span class="fc" id="L125">            var entry = read(directory.resolve(name));</span>
+<span class="pc bpc" id="L126" title="1 of 4 branches missed.">            if (entry != null &amp;&amp; entry.key().profile().equals(id)) return entry;</span>
+        }
+<span class="fc" id="L128">        throw new IllegalArgumentException(&quot;Unknown calibration revision&quot;);</span>
+    }
+
+    public synchronized Profiles download(String id, String name) throws IOException {
+<span class="nc" id="L132">        return version(id,name).profiles();</span>
+    }
+
+    public synchronized void restore(String id, String name) throws IOException {
+<span class="fc" id="L136">        var entry = version(id,name);</span>
+<span class="pc bpc" id="L137" title="1 of 2 branches missed.">        if (name.equals(path(entry.key()).getFileName().toString())) return;</span>
+<span class="fc" id="L138">        replace(entry);</span>
+<span class="fc" id="L139">    }</span>
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

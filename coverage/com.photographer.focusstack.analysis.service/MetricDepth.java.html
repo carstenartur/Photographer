@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>MetricDepth.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.analysis.service</a> &gt; <span class="el_source">MetricDepth.java</span></div><h1>MetricDepth.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.analysis.service;
+
+import java.util.List;
+
+/** Axial distance in metres, calibrated for the exact ordered capture sequence. */
+public final class MetricDepth {
+    private MetricDepth() {}
+
+    public record Calibration(String profile, List&lt;Double&gt; metres, double errorMetres) {
+<span class="fc" id="L10">        public Calibration {</span>
+<span class="fc" id="L11">            metres = List.copyOf(metres);</span>
+<span class="pc bpc" id="L12" title="4 of 8 branches missed.">            if (profile.isBlank() || metres.size() &lt; 2 || !Double.isFinite(errorMetres) || errorMetres &lt; 0) {</span>
+<span class="nc" id="L13">                throw new IllegalArgumentException(&quot;Invalid calibration&quot;);</span>
+            }
+<span class="fc bfc" id="L15" title="All 2 branches covered.">            boolean ascending = metres.get(1) &gt; metres.getFirst();</span>
+<span class="fc bfc" id="L16" title="All 2 branches covered.">            double previous = ascending ? 0 : Double.POSITIVE_INFINITY;</span>
+<span class="fc bfc" id="L17" title="All 2 branches covered.">            for (double z : metres) {</span>
+<span class="pc bpc" id="L18" title="3 of 10 branches missed.">                if (!Double.isFinite(z) || z &lt;= errorMetres || (ascending ? z &lt;= previous : z &gt;= previous)) {</span>
+<span class="fc" id="L19">                    throw new IllegalArgumentException(&quot;Expected strictly monotonic positive distances&quot;);</span>
+                }
+<span class="fc" id="L21">                previous = z;</span>
+<span class="fc" id="L22">            }</span>
+<span class="fc" id="L23">        }</span>
+
+        private double distance(double plane) {
+<span class="fc" id="L26">            int left = Math.min((int) plane - 1, metres.size() - 2);</span>
+<span class="fc" id="L27">            double t = plane - 1 - left;</span>
+<span class="fc" id="L28">            return (1 - t) * metres.get(left) + t * metres.get(left + 1);</span>
+        }
+    }
+
+<span class="fc" id="L32">    public record Point(double x, double y, double z) {}</span>
+
+    /** Row-major maps. NaN marks unmeasured pixels in every channel. */
+<span class="fc" id="L35">    public record Map(int width, int height, double[] z, double[] lower, double[] upper) {</span>
+        public Point project(int x, int y, double fx, double fy, double cx, double cy) {
+<span class="pc bpc" id="L37" title="6 of 12 branches missed.">            if (x &lt; 0 || y &lt; 0 || x &gt;= width || y &gt;= height || !(fx &gt; 0 &amp;&amp; fy &gt; 0)</span>
+<span class="pc bpc" id="L38" title="3 of 6 branches missed.">                    || !Double.isFinite(fx + fy) || !Double.isFinite(cx) || !Double.isFinite(cy)) {</span>
+<span class="nc" id="L39">                throw new IllegalArgumentException(&quot;Invalid projection&quot;);</span>
+            }
+<span class="fc" id="L41">            double depth = z[y * width + x];</span>
+<span class="fc bfc" id="L42" title="All 2 branches covered.">            if (!Double.isFinite(depth)) throw new IllegalArgumentException(&quot;Unmeasured pixel&quot;);</span>
+<span class="fc" id="L43">            return new Point((x - cx) * depth / fx, (y - cy) * depth / fy, depth);</span>
+        }
+    }
+
+    public static Map convert(Calibration calibration, String profile, int width, int height,
+                              float[] planes, float[] confidence, double planeError) {
+<span class="pc bpc" id="L49" title="2 of 6 branches missed.">        if (!calibration.profile().equals(profile) || width &lt;= 0 || height &lt;= 0</span>
+<span class="pc bpc" id="L50" title="2 of 4 branches missed.">                || Math.multiplyExact(width, height) != planes.length || planes.length != confidence.length</span>
+<span class="pc bpc" id="L51" title="2 of 4 branches missed.">                || !Double.isFinite(planeError) || planeError &lt; 0) {</span>
+<span class="fc" id="L52">            throw new IllegalArgumentException(&quot;Check calibration, dimensions and empirical error&quot;);</span>
+        }
+<span class="fc" id="L54">        double[] z = new double[planes.length];</span>
+<span class="fc" id="L55">        double[] lower = new double[z.length];</span>
+<span class="fc" id="L56">        double[] upper = new double[z.length];</span>
+<span class="fc bfc" id="L57" title="All 2 branches covered.">        for (int i = 0; i &lt; z.length; i++) {</span>
+<span class="fc" id="L58">            double p = planes[i];</span>
+<span class="pc bpc" id="L59" title="1 of 6 branches missed.">            if (!(confidence[i] &gt;= DepthRefocus.MIN_CONFIDENCE &amp;&amp; confidence[i] &lt;= 1</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                    &amp;&amp; p - planeError &gt;= 1 &amp;&amp; p + planeError &lt;= calibration.metres().size())) {</span>
+<span class="fc" id="L61">                z[i] = lower[i] = upper[i] = Double.NaN;</span>
+<span class="fc" id="L62">                continue;</span>
+            }
+<span class="fc" id="L64">            z[i] = calibration.distance(p);</span>
+<span class="fc" id="L65">            double a = calibration.distance(p - planeError);</span>
+<span class="fc" id="L66">            double b = calibration.distance(p + planeError);</span>
+<span class="fc" id="L67">            lower[i] = Math.min(a, b) - calibration.errorMetres();</span>
+<span class="fc" id="L68">            upper[i] = Math.max(a, b) + calibration.errorMetres();</span>
+        }
+<span class="fc" id="L70">        return new Map(width, height, z, lower, upper);</span>
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Strict//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd"><html xmlns="http://www.w3.org/1999/xhtml" lang="en"><head><meta http-equiv="Content-Type" content="text/html;charset=UTF-8"/><link rel="stylesheet" href="../jacoco-resources/report.css" type="text/css"/><link rel="shortcut icon" href="../jacoco-resources/report.gif" type="image/gif"/><title>CalibrationExposure.java</title><link rel="stylesheet" href="../jacoco-resources/prettify.css" type="text/css"/><script type="text/javascript" src="../jacoco-resources/prettify.js"></script></head><body onload="window['PR_TAB_WIDTH']=4;prettyPrint()"><div class="breadcrumb" id="breadcrumb"><span class="info"><a href="../jacoco-sessions.html" class="el_session">Sessions</a></span><a href="../index.html" class="el_report">Focus Stack - App</a> &gt; <a href="index.source.html" class="el_package">com.photographer.focusstack.camera.backend</a> &gt; <span class="el_source">CalibrationExposure.java</span></div><h1>CalibrationExposure.java</h1><pre class="source lang-java linenums">package com.photographer.focusstack.camera.backend;
+
+import com.photographer.focusstack.common.camera.CameraBackend;
+import com.photographer.ptp.backend.PtpCameraBackend;
+import com.photographer.ptp.canon.CanonPropertyDecoder;
+import java.util.LinkedHashMap;
+import java.util.Set;
+
+public interface CalibrationExposure {
+<span class="fc" id="L10">    record Settings(String shutter, int iso, double aperture, Set&lt;String&gt; choices) {</span>
+        static Settings parse(String shutter, String iso, String aperture, Set&lt;String&gt; choices) {
+<span class="nc bnc" id="L12" title="All 6 branches missed.">            if (iso == null || !iso.matches(&quot;[1-9][0-9]{0,5}&quot;) || aperture == null</span>
+<span class="nc bnc" id="L13" title="All 4 branches missed.">                    || !aperture.matches(&quot;f/?[0-9]{1,2}(\\.[0-9]+)?&quot;) || !choices.contains(shutter)) {</span>
+<span class="nc" id="L14">                throw new IllegalArgumentException(&quot;Use manual exposure, fixed ISO and a supported shutter speed&quot;);</span>
+            }
+<span class="nc" id="L16">            return new Settings(shutter, Integer.parseInt(iso),</span>
+<span class="nc" id="L17">                    Double.parseDouble(aperture.replaceFirst(&quot;^f/?&quot;, &quot;&quot;)), Set.copyOf(choices));</span>
+        }
+    }
+
+<span class="fc" id="L21">    record Exposure(int iso, double aperture, Integer zoom) {</span>
+<span class="fc" id="L22">        public Exposure(int iso, double aperture) { this(iso,aperture,null); }</span>
+    }
+<span class="fc" id="L24">    record Zoom(int value, int min, int max, int step) {</span>
+        public boolean supports(int position) {
+<span class="pc bpc" id="L26" title="3 of 8 branches missed.">            return position &gt;= min &amp;&amp; position &lt;= max &amp;&amp; step &gt; 0 &amp;&amp; (position-min) % step == 0;</span>
+        }
+    }
+<span class="nc" id="L29">    default Zoom zoom() { return null; }</span>
+<span class="nc" id="L30">    default void zoom(int value) { throw new UnsupportedOperationException(&quot;No optical zoom control&quot;); }</span>
+<span class="nc" id="L31">    default Set&lt;Double&gt; apertures() { return Set.of(settings().aperture()); }</span>
+<span class="nc" id="L32">    default void aperture(double value) { throw new UnsupportedOperationException(&quot;No aperture control&quot;); }</span>
+    default Exposure current() {
+<span class="nc" id="L34">        var settings = settings();</span>
+<span class="nc" id="L35">        return new Exposure(settings.iso(), settings.aperture());</span>
+    }
+    Set&lt;Integer&gt; isoChoices();
+    void iso(int value);
+    Settings settings();
+    void shutter(String value);
+
+    static CalibrationExposure forCamera(CameraBackend camera) {
+<span class="pc bpc" id="L43" title="1 of 2 branches missed.">        if (camera instanceof CalibrationExposure exposure) return exposure;</span>
+<span class="nc bnc" id="L44" title="All 2 branches missed.">        if (!(camera instanceof PtpCameraBackend ptp)) {</span>
+<span class="nc" id="L45">            throw new IllegalArgumentException(&quot;Calibration needs Canon CCAPI or Canon USB exposure control&quot;);</span>
+        }
+<span class="nc" id="L47">        var codes = new LinkedHashMap&lt;String,Integer&gt;();</span>
+<span class="nc bnc" id="L48" title="All 2 branches missed.">        for (int code = 0x20; code &lt;= 0x98; code++) {</span>
+<span class="nc" id="L49">            var label = CanonPropertyDecoder.decodeShutterSpeed(code);</span>
+<span class="nc bnc" id="L50" title="All 4 branches missed.">            if (label.startsWith(&quot;1/&quot;) || label.endsWith(&quot;\&quot;&quot;)) codes.put(label, code);</span>
+        }
+<span class="nc" id="L52">        var apertures = new LinkedHashMap&lt;Double,Integer&gt;();</span>
+<span class="nc bnc" id="L53" title="All 2 branches missed.">        for (int code = 0x0d; code &lt;= 0x5d; code++) {</span>
+<span class="nc" id="L54">            var label = CanonPropertyDecoder.decodeAperture(code);</span>
+<span class="nc bnc" id="L55" title="All 2 branches missed.">            if (label.startsWith(&quot;f/&quot;)) apertures.put(Double.parseDouble(label.substring(2)), code);</span>
+        }
+<span class="nc" id="L57">        return new CalibrationExposure() {</span>
+<span class="nc" id="L58">            public Set&lt;Double&gt; apertures() { return apertures.keySet(); }</span>
+            public void aperture(double value) {
+<span class="nc bnc" id="L60" title="All 2 branches missed.">                if (!apertures.containsKey(value)) throw new IllegalArgumentException(&quot;Unrecognized aperture&quot;);</span>
+<span class="nc" id="L61">                camera.setAperture(apertures.get(value));</span>
+<span class="nc" id="L62">            }</span>
+            private java.util.Map&lt;Integer,Integer&gt; isoMap() {
+<span class="nc" id="L64">                var values = new LinkedHashMap&lt;Integer,Integer&gt;();</span>
+<span class="nc bnc" id="L65" title="All 2 branches missed.">                for (int code : ptp.isoCodes()) {</span>
+<span class="nc" id="L66">                    String value = CanonPropertyDecoder.decodeIso(code);</span>
+<span class="nc bnc" id="L67" title="All 2 branches missed.">                    if (value.matches(&quot;[1-9][0-9]{0,5}&quot;)) values.put(Integer.valueOf(value), code);</span>
+<span class="nc" id="L68">                }</span>
+<span class="nc" id="L69">                return values;</span>
+            }
+<span class="nc" id="L71">            public Set&lt;Integer&gt; isoChoices() { return isoMap().keySet(); }</span>
+            public void iso(int value) {
+<span class="nc" id="L73">                var code = isoMap().get(value);</span>
+<span class="nc bnc" id="L74" title="All 2 branches missed.">                if (code == null) throw new IllegalArgumentException(&quot;USB camera did not advertise ISO &quot; + value);</span>
+<span class="nc" id="L75">                camera.setIso(code);</span>
+<span class="nc" id="L76">            }</span>
+            public Exposure current() {
+<span class="nc" id="L78">                var info = camera.getExposureInfo();</span>
+<span class="nc" id="L79">                return new Exposure(Integer.parseInt(info.iso()), Double.parseDouble(info.aperture().replaceFirst(&quot;^f/?&quot;, &quot;&quot;)));</span>
+            }
+            public Settings settings() {
+<span class="nc" id="L82">                var info = camera.getExposureInfo();</span>
+<span class="nc" id="L83">                return Settings.parse(info.shutterSpeed(), info.iso(), info.aperture(), codes.keySet());</span>
+            }
+<span class="nc" id="L85">            public void shutter(String value) { camera.setShutterSpeed(codes.get(value)); }</span>
+        };
+    }
+}
+</pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
