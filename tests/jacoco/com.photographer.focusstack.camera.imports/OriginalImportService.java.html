@@ -314,158 +314,161 @@ public final class OriginalImportService implements AutoCloseable,
 <span class="fc" id="L314">            job.runner = Thread.currentThread();</span>
 <span class="fc" id="L315">        }</span>
 <span class="fc" id="L316">        Path stage = store.stage(job.id);</span>
+<span class="fc" id="L317">        Exception failure = null;</span>
         try {
-<span class="fc" id="L318">            String hash = camera(job.camera, device -&gt; download(job, device, stage));</span>
-<span class="fc" id="L319">            synchronized (this) {</span>
-<span class="fc" id="L320">                checkRunning(job);</span>
-<span class="fc" id="L321">                job.sha256 = hash;</span>
-<span class="fc" id="L322">                job.state = &quot;PUBLISHING&quot;;</span>
-<span class="fc" id="L323">                save(job);</span>
-<span class="fc" id="L324">            }</span>
-<span class="fc" id="L325">            boolean duplicate = OriginalStore.publish(stage, store.object(hash), job.bytes, hash);</span>
-<span class="fc" id="L326">            synchronized (this) {</span>
-<span class="fc" id="L327">                job.duplicate = duplicate;</span>
-<span class="fc" id="L328">                job.state = &quot;VERIFIED&quot;;</span>
-<span class="pc bpc" id="L329" title="1 of 2 branches missed.">                job.backup = backupRoot == null ? &quot;DISABLED&quot; : &quot;PENDING&quot;;</span>
-<span class="fc" id="L330">                save(job);</span>
-<span class="fc" id="L331">            }</span>
-<span class="pc bpc" id="L332" title="1 of 2 branches missed.">            if (backupRoot != null) backup(job);</span>
-<span class="fc" id="L333">        } catch (IOException | RuntimeException e) {</span>
-<span class="fc" id="L334">            synchronized (this) {</span>
-<span class="pc bpc" id="L335" title="1 of 4 branches missed.">                if (!job.cancel &amp;&amp; !&quot;VERIFIED&quot;.equals(job.state)) {</span>
-<span class="fc" id="L336">                    job.state = &quot;FAILED&quot;;</span>
-<span class="pc bpc" id="L337" title="2 of 4 branches missed.">                    job.error = stopping ? &quot;INTERRUPTED&quot; : e instanceof ImportProblem p ? p.getMessage() : &quot;STORAGE&quot;;</span>
-<span class="fc" id="L338">                    save(job);</span>
-                }
-<span class="fc" id="L340">            }</span>
+<span class="fc" id="L319">            String hash = camera(job.camera, device -&gt; download(job, device, stage));</span>
+<span class="fc" id="L320">            synchronized (this) {</span>
+<span class="fc" id="L321">                checkRunning(job);</span>
+<span class="fc" id="L322">                job.sha256 = hash;</span>
+<span class="fc" id="L323">                job.state = &quot;PUBLISHING&quot;;</span>
+<span class="fc" id="L324">                save(job);</span>
+<span class="fc" id="L325">            }</span>
+<span class="fc" id="L326">            boolean duplicate = OriginalStore.publish(stage, store.object(hash), job.bytes, hash);</span>
+<span class="fc" id="L327">            synchronized (this) {</span>
+<span class="fc" id="L328">                job.duplicate = duplicate;</span>
+<span class="fc" id="L329">                job.state = &quot;VERIFIED&quot;;</span>
+<span class="pc bpc" id="L330" title="1 of 2 branches missed.">                job.backup = backupRoot == null ? &quot;DISABLED&quot; : &quot;PENDING&quot;;</span>
+<span class="fc" id="L331">                save(job);</span>
+<span class="fc" id="L332">            }</span>
+<span class="pc bpc" id="L333" title="1 of 2 branches missed.">            if (backupRoot != null) backup(job);</span>
+<span class="fc" id="L334">        } catch (IOException | RuntimeException e) {</span>
+<span class="fc" id="L335">            failure = e;</span>
         } finally {
-<span class="fc" id="L342">            Thread.interrupted();</span>
-<span class="pc" id="L343">            try { Files.deleteIfExists(stage); } catch (IOException ignored) { }</span>
-<span class="fc" id="L344">            synchronized (this) { job.runner = null; }</span>
+<span class="fc" id="L337">            Thread.interrupted();</span>
+<span class="pc" id="L338">            try { Files.deleteIfExists(stage); } catch (IOException ignored) { }</span>
+<span class="fc" id="L339">            synchronized (this) {</span>
+                // A caller observing FAILED may retry immediately using the same stage path.
+<span class="fc" id="L341">                job.runner = null;</span>
+<span class="pc bpc" id="L342" title="1 of 6 branches missed.">                if (failure != null &amp;&amp; !job.cancel &amp;&amp; !&quot;VERIFIED&quot;.equals(job.state)) {</span>
+<span class="fc" id="L343">                    job.state = &quot;FAILED&quot;;</span>
+<span class="pc bpc" id="L344" title="2 of 4 branches missed.">                    job.error = stopping ? &quot;INTERRUPTED&quot; : failure instanceof ImportProblem p ? p.getMessage() : &quot;STORAGE&quot;;</span>
+<span class="fc" id="L345">                    save(job);</span>
+                }
+<span class="fc" id="L347">            }</span>
         }
-<span class="fc" id="L346">    }</span>
+<span class="fc" id="L349">    }</span>
 
     private String download(Job job, OriginalMediaProvider device, Path stage) {
-<span class="fc" id="L349">        checkRunning(job);</span>
-<span class="fc bfc" id="L350" title="All 2 branches covered.">        if (!Objects.equals(job.source, device.originalSourceIdentity())) throw problem(CONFLICT, &quot;SOURCE_CHANGED&quot;);</span>
-<span class="fc" id="L351">        Item inspected = device.inspectOriginal(job.item);</span>
-<span class="pc bpc" id="L352" title="3 of 6 branches missed.">        if (!valid(inspected) || !sameSource(job.item, inspected) || inspected.size() == null</span>
-<span class="pc bpc" id="L353" title="2 of 4 branches missed.">                || inspected.size() &lt; 1 || inspected.size() &gt; MAX_BYTES) throw integrity();</span>
-<span class="fc" id="L354">        synchronized (this) {</span>
-<span class="fc" id="L355">            checkRunning(job);</span>
-<span class="fc" id="L356">            job.item = inspected;</span>
-<span class="fc" id="L357">            job.total = inspected.size();</span>
-<span class="fc" id="L358">            save(job);</span>
-<span class="fc" id="L359">        }</span>
-<span class="fc" id="L360">        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);</span>
+<span class="fc" id="L352">        checkRunning(job);</span>
+<span class="fc bfc" id="L353" title="All 2 branches covered.">        if (!Objects.equals(job.source, device.originalSourceIdentity())) throw problem(CONFLICT, &quot;SOURCE_CHANGED&quot;);</span>
+<span class="fc" id="L354">        Item inspected = device.inspectOriginal(job.item);</span>
+<span class="pc bpc" id="L355" title="3 of 6 branches missed.">        if (!valid(inspected) || !sameSource(job.item, inspected) || inspected.size() == null</span>
+<span class="pc bpc" id="L356" title="2 of 4 branches missed.">                || inspected.size() &lt; 1 || inspected.size() &gt; MAX_BYTES) throw integrity();</span>
+<span class="fc" id="L357">        synchronized (this) {</span>
+<span class="fc" id="L358">            checkRunning(job);</span>
+<span class="fc" id="L359">            job.item = inspected;</span>
+<span class="fc" id="L360">            job.total = inspected.size();</span>
+<span class="fc" id="L361">            save(job);</span>
+<span class="fc" id="L362">        }</span>
+<span class="fc" id="L363">        long deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(10);</span>
         try {
             String primaryHash;
-<span class="fc" id="L363">            Files.deleteIfExists(stage);</span>
-<span class="fc" id="L364">            try (FileChannel out = FileChannel.open(stage, CREATE_NEW, WRITE, NOFOLLOW_LINKS)) {</span>
-<span class="fc" id="L365">                primaryHash = readCameraObject(job, device, inspected, Channels.newOutputStream(out), deadline, true);</span>
-<span class="fc" id="L366">                out.force(true);</span>
+<span class="fc" id="L366">            Files.deleteIfExists(stage);</span>
+<span class="fc" id="L367">            try (FileChannel out = FileChannel.open(stage, CREATE_NEW, WRITE, NOFOLLOW_LINKS)) {</span>
+<span class="fc" id="L368">                primaryHash = readCameraObject(job, device, inspected, Channels.newOutputStream(out), deadline, true);</span>
+<span class="fc" id="L369">                out.force(true);</span>
             }
             // These transports have no strong object validator. A second read detects replacement
             // under the same key, timestamp and size, including a change between range requests.
-<span class="fc" id="L370">            String sourceHash = readCameraObject(job, device, inspected, OutputStream.nullOutputStream(), deadline, false);</span>
-<span class="fc bfc" id="L371" title="All 2 branches covered.">            if (!primaryHash.equals(sourceHash)) throw integrity();</span>
-<span class="pc bpc" id="L372" title="1 of 2 branches missed.">            if (!inspected.equals(device.inspectOriginal(inspected))) throw integrity();</span>
-<span class="pc bpc" id="L373" title="1 of 2 branches missed.">            if (CapturedImageFormat.isCr3(inspected.name())) {</span>
-<span class="fc" id="L374">                try (var in = Files.newInputStream(stage, READ, NOFOLLOW_LINKS)) {</span>
-<span class="fc bfc" id="L375" title="All 2 branches covered.">                    if (!CapturedImageFormat.hasCr3Header(in.readNBytes(12))) throw integrity();</span>
+<span class="fc" id="L373">            String sourceHash = readCameraObject(job, device, inspected, OutputStream.nullOutputStream(), deadline, false);</span>
+<span class="fc bfc" id="L374" title="All 2 branches covered.">            if (!primaryHash.equals(sourceHash)) throw integrity();</span>
+<span class="pc bpc" id="L375" title="1 of 2 branches missed.">            if (!inspected.equals(device.inspectOriginal(inspected))) throw integrity();</span>
+<span class="pc bpc" id="L376" title="1 of 2 branches missed.">            if (CapturedImageFormat.isCr3(inspected.name())) {</span>
+<span class="fc" id="L377">                try (var in = Files.newInputStream(stage, READ, NOFOLLOW_LINKS)) {</span>
+<span class="fc bfc" id="L378" title="All 2 branches covered.">                    if (!CapturedImageFormat.hasCr3Header(in.readNBytes(12))) throw integrity();</span>
                 }
             }
-<span class="fc" id="L378">            return primaryHash;</span>
-<span class="nc" id="L379">        } catch (IOException e) {</span>
-<span class="nc" id="L380">            throw problem(INSUFFICIENT_STORAGE, &quot;STORAGE&quot;);</span>
+<span class="fc" id="L381">            return primaryHash;</span>
+<span class="nc" id="L382">        } catch (IOException e) {</span>
+<span class="nc" id="L383">            throw problem(INSUFFICIENT_STORAGE, &quot;STORAGE&quot;);</span>
         }
     }
 
     private String readCameraObject(Job job, OriginalMediaProvider device, Item item, OutputStream output,
             long deadline, boolean reportProgress) throws IOException {
-<span class="fc" id="L386">        var digest = OriginalStore.digest();</span>
-<span class="fc" id="L387">        long offset = 0;</span>
-<span class="pc bpc" id="L388" title="1 of 2 branches missed.">        for (int i = 0; i &lt; 8192; i++) {</span>
-<span class="fc" id="L389">            checkRunning(job);</span>
-<span class="pc bpc" id="L390" title="1 of 2 branches missed.">            if (System.nanoTime() &gt;= deadline) throw problem(GATEWAY_TIMEOUT, &quot;TRANSFER_TIMEOUT&quot;);</span>
-<span class="fc" id="L391">            var chunk = device.readOriginal(item, offset, CHUNK);</span>
-<span class="fc" id="L392">            byte[] data = chunk.bytes();</span>
-<span class="pc bpc" id="L393" title="4 of 8 branches missed.">            if (chunk.offset() != offset || data == null || data.length &lt; 1 || data.length &gt; CHUNK</span>
-<span class="pc bpc" id="L394" title="2 of 4 branches missed.">                    || chunk.total() != null &amp;&amp; !item.size().equals(chunk.total())</span>
-<span class="pc bpc" id="L395" title="1 of 2 branches missed.">                    || offset + data.length &gt; item.size()</span>
-<span class="pc bpc" id="L396" title="1 of 4 branches missed.">                    || chunk.complete() != (offset + data.length == item.size())) throw integrity();</span>
-<span class="fc" id="L397">            output.write(data);</span>
-<span class="fc" id="L398">            digest.update(data);</span>
-<span class="fc" id="L399">            offset += data.length;</span>
-<span class="fc bfc" id="L400" title="All 2 branches covered.">            if (reportProgress) {</span>
-<span class="fc" id="L401">                synchronized (this) { job.bytes = offset; }</span>
+<span class="fc" id="L389">        var digest = OriginalStore.digest();</span>
+<span class="fc" id="L390">        long offset = 0;</span>
+<span class="pc bpc" id="L391" title="1 of 2 branches missed.">        for (int i = 0; i &lt; 8192; i++) {</span>
+<span class="fc" id="L392">            checkRunning(job);</span>
+<span class="pc bpc" id="L393" title="1 of 2 branches missed.">            if (System.nanoTime() &gt;= deadline) throw problem(GATEWAY_TIMEOUT, &quot;TRANSFER_TIMEOUT&quot;);</span>
+<span class="fc" id="L394">            var chunk = device.readOriginal(item, offset, CHUNK);</span>
+<span class="fc" id="L395">            byte[] data = chunk.bytes();</span>
+<span class="pc bpc" id="L396" title="4 of 8 branches missed.">            if (chunk.offset() != offset || data == null || data.length &lt; 1 || data.length &gt; CHUNK</span>
+<span class="pc bpc" id="L397" title="2 of 4 branches missed.">                    || chunk.total() != null &amp;&amp; !item.size().equals(chunk.total())</span>
+<span class="pc bpc" id="L398" title="1 of 2 branches missed.">                    || offset + data.length &gt; item.size()</span>
+<span class="pc bpc" id="L399" title="1 of 4 branches missed.">                    || chunk.complete() != (offset + data.length == item.size())) throw integrity();</span>
+<span class="fc" id="L400">            output.write(data);</span>
+<span class="fc" id="L401">            digest.update(data);</span>
+<span class="fc" id="L402">            offset += data.length;</span>
+<span class="fc bfc" id="L403" title="All 2 branches covered.">            if (reportProgress) {</span>
+<span class="fc" id="L404">                synchronized (this) { job.bytes = offset; }</span>
             }
-<span class="fc bfc" id="L403" title="All 2 branches covered.">            if (chunk.complete()) return HexFormat.of().formatHex(digest.digest());</span>
+<span class="fc bfc" id="L406" title="All 2 branches covered.">            if (chunk.complete()) return HexFormat.of().formatHex(digest.digest());</span>
         }
-<span class="nc" id="L405">        throw integrity();</span>
+<span class="nc" id="L408">        throw integrity();</span>
     }
 
     private static boolean sameSource(Item listed, Item inspected) {
-<span class="pc bpc" id="L409" title="2 of 4 branches missed.">        return listed.key().equals(inspected.key()) &amp;&amp; listed.name().equals(inspected.name())</span>
-<span class="pc bpc" id="L410" title="2 of 4 branches missed.">                &amp;&amp; listed.card().equals(inspected.card()) &amp;&amp; listed.folder().equals(inspected.folder())</span>
-<span class="pc bpc" id="L411" title="2 of 4 branches missed.">                &amp;&amp; (listed.size() == null || listed.size().equals(inspected.size()))</span>
-<span class="pc bpc" id="L412" title="3 of 6 branches missed.">                &amp;&amp; (listed.revision() == null || listed.revision().isEmpty() || listed.revision().equals(inspected.revision()));</span>
+<span class="pc bpc" id="L412" title="2 of 4 branches missed.">        return listed.key().equals(inspected.key()) &amp;&amp; listed.name().equals(inspected.name())</span>
+<span class="pc bpc" id="L413" title="2 of 4 branches missed.">                &amp;&amp; listed.card().equals(inspected.card()) &amp;&amp; listed.folder().equals(inspected.folder())</span>
+<span class="pc bpc" id="L414" title="2 of 4 branches missed.">                &amp;&amp; (listed.size() == null || listed.size().equals(inspected.size()))</span>
+<span class="pc bpc" id="L415" title="3 of 6 branches missed.">                &amp;&amp; (listed.revision() == null || listed.revision().isEmpty() || listed.revision().equals(inspected.revision()));</span>
     }
 
     private synchronized void checkRunning(Job job) {
-<span class="pc bpc" id="L416" title="2 of 6 branches missed.">        if (job.cancel || stopping || Thread.currentThread().isInterrupted()) throw problem(CONFLICT, &quot;INTERRUPTED&quot;);</span>
-<span class="fc" id="L417">    }</span>
+<span class="pc bpc" id="L419" title="2 of 6 branches missed.">        if (job.cancel || stopping || Thread.currentThread().isInterrupted()) throw problem(CONFLICT, &quot;INTERRUPTED&quot;);</span>
+<span class="fc" id="L420">    }</span>
 
     private void backup(Job job) {
-<span class="fc" id="L420">        boolean verified = false;</span>
+<span class="fc" id="L423">        boolean verified = false;</span>
         try {
-<span class="fc" id="L422">            store.backup(job.id, job.sha256, job.bytes);</span>
-<span class="fc" id="L423">            verified = true;</span>
-<span class="fc" id="L424">        } catch (IOException | RuntimeException ignored) {</span>
+<span class="fc" id="L425">            store.backup(job.id, job.sha256, job.bytes);</span>
+<span class="fc" id="L426">            verified = true;</span>
+<span class="fc" id="L427">        } catch (IOException | RuntimeException ignored) {</span>
             // Backend paths and exception details stay private. Primary state is independent.
-<span class="fc" id="L426">        }</span>
-<span class="fc" id="L427">        synchronized (this) {</span>
-<span class="fc bfc" id="L428" title="All 2 branches covered.">            job.backup = verified ? &quot;VERIFIED&quot; : &quot;FAILED&quot;;</span>
-<span class="fc" id="L429">            save(job);</span>
-<span class="fc" id="L430">        }</span>
-<span class="fc" id="L431">    }</span>
+<span class="fc" id="L429">        }</span>
+<span class="fc" id="L430">        synchronized (this) {</span>
+<span class="fc bfc" id="L431" title="All 2 branches covered.">            job.backup = verified ? &quot;VERIFIED&quot; : &quot;FAILED&quot;;</span>
+<span class="fc" id="L432">            save(job);</span>
+<span class="fc" id="L433">        }</span>
+<span class="fc" id="L434">    }</span>
 
     private void save(Job job) {
         // Cancellation and shutdown interrupt the worker under this monitor. Once the state
         // transition is chosen, a pending transport interruption must not abort its journal write.
-<span class="fc" id="L436">        boolean interrupted = Thread.interrupted();</span>
+<span class="fc" id="L439">        boolean interrupted = Thread.interrupted();</span>
         try {
-<span class="fc" id="L438">            store.save(job);</span>
-<span class="nc" id="L439">        } catch (IOException e) {</span>
-<span class="nc" id="L440">            journalFailed = true;</span>
-<span class="nc" id="L441">            throw problem(SERVICE_UNAVAILABLE, &quot;STORE_UNAVAILABLE&quot;);</span>
+<span class="fc" id="L441">            store.save(job);</span>
+<span class="nc" id="L442">        } catch (IOException e) {</span>
+<span class="nc" id="L443">            journalFailed = true;</span>
+<span class="nc" id="L444">            throw problem(SERVICE_UNAVAILABLE, &quot;STORE_UNAVAILABLE&quot;);</span>
         } finally {
-<span class="pc bpc" id="L443" title="1 of 2 branches missed.">            if (interrupted) Thread.currentThread().interrupt();</span>
+<span class="pc bpc" id="L446" title="1 of 2 branches missed.">            if (interrupted) Thread.currentThread().interrupt();</span>
         }
-<span class="fc" id="L445">    }</span>
+<span class="fc" id="L448">    }</span>
 
     static ImportProblem problem(org.springframework.http.HttpStatus status, String code) {
-<span class="fc" id="L448">        return new ImportProblem(status, code);</span>
+<span class="fc" id="L451">        return new ImportProblem(status, code);</span>
     }
-<span class="fc" id="L450">    private static ImportProblem missing() { return problem(NOT_FOUND, &quot;NOT_FOUND&quot;); }</span>
-<span class="fc" id="L451">    private static ImportProblem integrity() { return problem(CONFLICT, &quot;INTEGRITY&quot;); }</span>
+<span class="fc" id="L453">    private static ImportProblem missing() { return problem(NOT_FOUND, &quot;NOT_FOUND&quot;); }</span>
+<span class="fc" id="L454">    private static ImportProblem integrity() { return problem(CONFLICT, &quot;INTEGRITY&quot;); }</span>
 
     public synchronized void requestCameraShutdown() {
-<span class="fc" id="L454">        stopping = true;</span>
-<span class="fc" id="L455">        cameraUsers.forEach(Thread::interrupt);</span>
-<span class="fc" id="L456">        executor.shutdownNow();</span>
-<span class="fc" id="L457">    }</span>
-<span class="fc" id="L458">    public synchronized int activeCameraExecutions() { return cameraUsers.size(); }</span>
+<span class="fc" id="L457">        stopping = true;</span>
+<span class="fc" id="L458">        cameraUsers.forEach(Thread::interrupt);</span>
+<span class="fc" id="L459">        executor.shutdownNow();</span>
+<span class="fc" id="L460">    }</span>
+<span class="fc" id="L461">    public synchronized int activeCameraExecutions() { return cameraUsers.size(); }</span>
 
     @PreDestroy @Override public void close() throws IOException {
-<span class="fc" id="L461">        requestCameraShutdown();</span>
+<span class="fc" id="L464">        requestCameraShutdown();</span>
         try {
-<span class="pc bpc" id="L463" title="1 of 2 branches missed.">            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) throw new IOException(&quot;Import worker still active&quot;);</span>
-<span class="nc" id="L464">        } catch (InterruptedException e) {</span>
-<span class="nc" id="L465">            Thread.currentThread().interrupt();</span>
-<span class="nc" id="L466">            throw new IOException(&quot;Interrupted during import shutdown&quot;, e);</span>
-<span class="fc" id="L467">        }</span>
-<span class="fc bfc" id="L468" title="All 2 branches covered.">        synchronized (this) { if (store != null) store.close(); }</span>
-<span class="fc" id="L469">    }</span>
+<span class="pc bpc" id="L466" title="1 of 2 branches missed.">            if (!executor.awaitTermination(15, TimeUnit.SECONDS)) throw new IOException(&quot;Import worker still active&quot;);</span>
+<span class="nc" id="L467">        } catch (InterruptedException e) {</span>
+<span class="nc" id="L468">            Thread.currentThread().interrupt();</span>
+<span class="nc" id="L469">            throw new IOException(&quot;Interrupted during import shutdown&quot;, e);</span>
+<span class="fc" id="L470">        }</span>
+<span class="fc bfc" id="L471" title="All 2 branches covered.">        synchronized (this) { if (store != null) store.close(); }</span>
+<span class="fc" id="L472">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

@@ -210,103 +210,108 @@ final class FocusPlanes {
                 - integral[y1 * stride + x0] + integral[y0 * stride + x0]) / ((x1 - x0) * (y1 - y0)));
     }
 
+    MetricDepth.Map metricDepth(MetricDepth.Calibration calibration, String profile, double planeError) {
+<span class="pc bpc" id="L214" title="1 of 2 branches missed.">        if (count != calibration.metres().size()) throw new IllegalArgumentException(&quot;Plane count mismatch&quot;);</span>
+<span class="fc" id="L215">        return MetricDepth.convert(calibration, profile, width, height, depthValues(), confidenceValues(), planeError);</span>
+    }
+
     /** Relative plane winners on all pixels, including ones whose confidence is zero. */
     float[] depthValues() {
-<span class="fc" id="L215">        finishEstimates();</span>
-<span class="fc" id="L216">        return depth.clone();</span>
+<span class="fc" id="L220">        finishEstimates();</span>
+<span class="fc" id="L221">        return depth.clone();</span>
     }
 
     float[] confidenceValues() {
-<span class="fc" id="L220">        finishEstimates();</span>
-<span class="fc" id="L221">        return confidence.clone();</span>
+<span class="fc" id="L225">        finishEstimates();</span>
+<span class="fc" id="L226">        return confidence.clone();</span>
     }
 
-<span class="fc" id="L224">    int adjustedFrames() { return adjusted; }</span>
+<span class="fc" id="L229">    int adjustedFrames() { return adjusted; }</span>
 
     private void finishEstimates() {
-<span class="fc bfc" id="L227" title="All 2 branches covered.">        if (count &lt; 2) throw new IllegalStateException(&quot;Use at least two focus frames&quot;);</span>
-<span class="fc bfc" id="L228" title="All 2 branches covered.">        if (depth != null) return;</span>
-<span class="fc" id="L229">        depth = new float[size];</span>
-<span class="fc" id="L230">        confidence = new float[size];</span>
-<span class="fc bfc" id="L231" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
-<span class="fc" id="L232">            depth[p] = winners[p];</span>
-<span class="fc bfc" id="L233" title="All 2 branches covered.">            confidence[p] = peak[p] &lt; MIN_RESPONSE ? 0 : Math.clamp((peak[p] - runner[p]) / peak[p], 0, 1);</span>
+<span class="fc bfc" id="L232" title="All 2 branches covered.">        if (count &lt; 2) throw new IllegalStateException(&quot;Use at least two focus frames&quot;);</span>
+<span class="fc bfc" id="L233" title="All 2 branches covered.">        if (depth != null) return;</span>
+<span class="fc" id="L234">        depth = new float[size];</span>
+<span class="fc" id="L235">        confidence = new float[size];</span>
+<span class="fc bfc" id="L236" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc" id="L237">            depth[p] = winners[p];</span>
+<span class="fc bfc" id="L238" title="All 2 branches covered.">            confidence[p] = peak[p] &lt; MIN_RESPONSE ? 0 : Math.clamp((peak[p] - runner[p]) / peak[p], 0, 1);</span>
         }
-<span class="fc bfc" id="L235" title="All 2 branches covered.">        if (smooth) {</span>
-<span class="fc" id="L236">            depth = smooth(depth);</span>
-<span class="fc" id="L237">            depth = smooth(depth);</span>
+<span class="fc bfc" id="L240" title="All 2 branches covered.">        if (smooth) {</span>
+<span class="fc" id="L241">            depth = smooth(depth);</span>
+<span class="fc" id="L242">            depth = smooth(depth);</span>
         }
-<span class="fc" id="L239">    }</span>
+<span class="fc" id="L244">    }</span>
 
     /** Joint colour/confidence bilateral smoothing; it never creates confidence in a flat region. */
     private float[] smooth(float[] input) {
-<span class="fc" id="L243">        var output = new float[size];</span>
-<span class="fc bfc" id="L244" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
-<span class="fc bfc" id="L245" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
-<span class="fc" id="L246">                int p = y * width + x;</span>
-<span class="fc" id="L247">                float centre = input[p];</span>
-<span class="fc" id="L248">                double total = 0, sum = 0;</span>
-<span class="fc bfc" id="L249" title="All 2 branches covered.">                for (int v = Math.max(-SMOOTH_RADIUS, -y); v &lt;= Math.min(SMOOTH_RADIUS, height - 1 - y); v++) {</span>
-<span class="fc bfc" id="L250" title="All 2 branches covered.">                    for (int u = Math.max(-SMOOTH_RADIUS, -x); u &lt;= Math.min(SMOOTH_RADIUS, width - 1 - x); u++) {</span>
-<span class="fc" id="L251">                        int q = (y + v) * width + x + u;</span>
-<span class="fc bfc" id="L252" title="All 4 branches covered.">                        if (q != p &amp;&amp; confidence[q] == 0) continue;</span>
-<span class="pc bpc" id="L253" title="1 of 4 branches missed.">                        if (confidence[p] &gt;= DepthRefocus.MIN_CONFIDENCE &amp;&amp; Math.abs(centre - input[q]) &gt;= 1.5f) continue;</span>
-<span class="fc" id="L254">                        int difference = (Math.abs((sharp[3 * p] &amp; 65535) - (sharp[3 * q] &amp; 65535))</span>
-<span class="fc" id="L255">                                + 2 * Math.abs((sharp[3 * p + 1] &amp; 65535) - (sharp[3 * q + 1] &amp; 65535))</span>
-<span class="fc" id="L256">                                + Math.abs((sharp[3 * p + 2] &amp; 65535) - (sharp[3 * q + 2] &amp; 65535))) / 4;</span>
-<span class="fc" id="L257">                        float weight = SPATIAL_WEIGHTS[(v + SMOOTH_RADIUS) * (2 * SMOOTH_RADIUS + 1) + u + SMOOTH_RADIUS]</span>
-<span class="fc bfc" id="L258" title="All 2 branches covered.">                                * RANGE_WEIGHTS[difference &gt;&gt;&gt; 6] * (q == p ? Math.max(0.001f, confidence[q]) : confidence[q]);</span>
-<span class="fc" id="L259">                        sum += (double) weight * input[q];</span>
-<span class="fc" id="L260">                        total += weight;</span>
+<span class="fc" id="L248">        var output = new float[size];</span>
+<span class="fc bfc" id="L249" title="All 2 branches covered.">        for (int y = 0; y &lt; height; y++) {</span>
+<span class="fc bfc" id="L250" title="All 2 branches covered.">            for (int x = 0; x &lt; width; x++) {</span>
+<span class="fc" id="L251">                int p = y * width + x;</span>
+<span class="fc" id="L252">                float centre = input[p];</span>
+<span class="fc" id="L253">                double total = 0, sum = 0;</span>
+<span class="fc bfc" id="L254" title="All 2 branches covered.">                for (int v = Math.max(-SMOOTH_RADIUS, -y); v &lt;= Math.min(SMOOTH_RADIUS, height - 1 - y); v++) {</span>
+<span class="fc bfc" id="L255" title="All 2 branches covered.">                    for (int u = Math.max(-SMOOTH_RADIUS, -x); u &lt;= Math.min(SMOOTH_RADIUS, width - 1 - x); u++) {</span>
+<span class="fc" id="L256">                        int q = (y + v) * width + x + u;</span>
+<span class="fc bfc" id="L257" title="All 4 branches covered.">                        if (q != p &amp;&amp; confidence[q] == 0) continue;</span>
+<span class="pc bpc" id="L258" title="1 of 4 branches missed.">                        if (confidence[p] &gt;= DepthRefocus.MIN_CONFIDENCE &amp;&amp; Math.abs(centre - input[q]) &gt;= 1.5f) continue;</span>
+<span class="fc" id="L259">                        int difference = (Math.abs((sharp[3 * p] &amp; 65535) - (sharp[3 * q] &amp; 65535))</span>
+<span class="fc" id="L260">                                + 2 * Math.abs((sharp[3 * p + 1] &amp; 65535) - (sharp[3 * q + 1] &amp; 65535))</span>
+<span class="fc" id="L261">                                + Math.abs((sharp[3 * p + 2] &amp; 65535) - (sharp[3 * q + 2] &amp; 65535))) / 4;</span>
+<span class="fc" id="L262">                        float weight = SPATIAL_WEIGHTS[(v + SMOOTH_RADIUS) * (2 * SMOOTH_RADIUS + 1) + u + SMOOTH_RADIUS]</span>
+<span class="fc bfc" id="L263" title="All 2 branches covered.">                                * RANGE_WEIGHTS[difference &gt;&gt;&gt; 6] * (q == p ? Math.max(0.001f, confidence[q]) : confidence[q]);</span>
+<span class="fc" id="L264">                        sum += (double) weight * input[q];</span>
+<span class="fc" id="L265">                        total += weight;</span>
                     }
                 }
-<span class="fc" id="L263">                output[p] = Math.clamp((float) (sum / total), 1, count);</span>
+<span class="fc" id="L268">                output[p] = Math.clamp((float) (sum / total), 1, count);</span>
             }
         }
-<span class="fc" id="L266">        return output;</span>
+<span class="fc" id="L271">        return output;</span>
     }
 
     BufferedImage sharpImage() {
-<span class="fc bfc" id="L270" title="All 2 branches covered.">        if (count == 0) throw new IllegalStateException(&quot;No focus frames&quot;);</span>
-<span class="fc" id="L271">        var model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB),</span>
+<span class="fc bfc" id="L275" title="All 2 branches covered.">        if (count == 0) throw new IllegalStateException(&quot;No focus frames&quot;);</span>
+<span class="fc" id="L276">        var model = new ComponentColorModel(ColorSpace.getInstance(ColorSpace.CS_sRGB),</span>
                 false, false, Transparency.OPAQUE, DataBuffer.TYPE_USHORT);
-<span class="fc" id="L273">        short[] copy = sharp.clone();</span>
-<span class="fc" id="L274">        var raster = Raster.createInterleavedRaster(new DataBufferUShort(copy, copy.length),</span>
+<span class="fc" id="L278">        short[] copy = sharp.clone();</span>
+<span class="fc" id="L279">        var raster = Raster.createInterleavedRaster(new DataBufferUShort(copy, copy.length),</span>
                 width, height, 3 * width, 3, new int[] {0, 1, 2}, null);
-<span class="fc" id="L276">        return new BufferedImage(model, raster, false, null);</span>
+<span class="fc" id="L281">        return new BufferedImage(model, raster, false, null);</span>
     }
 
     BufferedImage render(SeriesProcessor.Mode mode, int plane) {
-<span class="fc" id="L280">        Objects.requireNonNull(mode, &quot;mode&quot;);</span>
-<span class="fc bfc" id="L281" title="All 4 branches covered.">        if (plane &lt; 1 || plane &gt; count) throw new IllegalArgumentException(&quot;Choose a plane in the series&quot;);</span>
-<span class="fc bfc" id="L282" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.BURST) throw new IllegalArgumentException(&quot;Burst requires fixed focus&quot;);</span>
-<span class="fc" id="L283">        finishEstimates();</span>
-<span class="fc bfc" id="L284" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.REFOCUS) return DepthRefocus.render(width, height, sharp, depth, confidence, plane, count);</span>
-<span class="fc" id="L285">        var result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);</span>
-<span class="fc" id="L286">        int[] pixels = ((DataBufferInt) result.getRaster().getDataBuffer()).getData();</span>
-<span class="fc bfc" id="L287" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
-<span class="fc bfc" id="L288" title="All 2 branches covered.">            int value = mode == SeriesProcessor.Mode.CONFIDENCE ? Math.round(255 * confidence[p])</span>
-<span class="fc bfc" id="L289" title="All 2 branches covered.">                    : confidence[p] &lt; DepthRefocus.MIN_CONFIDENCE ? 0 : Math.round(1 + 254 * (depth[p] - 1) / (count - 1));</span>
-<span class="fc" id="L290">            pixels[p] = Math.clamp(value, 0, 255) * 0x10101;</span>
+<span class="fc" id="L285">        Objects.requireNonNull(mode, &quot;mode&quot;);</span>
+<span class="fc bfc" id="L286" title="All 4 branches covered.">        if (plane &lt; 1 || plane &gt; count) throw new IllegalArgumentException(&quot;Choose a plane in the series&quot;);</span>
+<span class="fc bfc" id="L287" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.BURST) throw new IllegalArgumentException(&quot;Burst requires fixed focus&quot;);</span>
+<span class="fc" id="L288">        finishEstimates();</span>
+<span class="fc bfc" id="L289" title="All 2 branches covered.">        if (mode == SeriesProcessor.Mode.REFOCUS) return DepthRefocus.render(width, height, sharp, depth, confidence, plane, count);</span>
+<span class="fc" id="L290">        var result = new BufferedImage(width, height, BufferedImage.TYPE_INT_RGB);</span>
+<span class="fc" id="L291">        int[] pixels = ((DataBufferInt) result.getRaster().getDataBuffer()).getData();</span>
+<span class="fc bfc" id="L292" title="All 2 branches covered.">        for (int p = 0; p &lt; size; p++) {</span>
+<span class="fc bfc" id="L293" title="All 2 branches covered.">            int value = mode == SeriesProcessor.Mode.CONFIDENCE ? Math.round(255 * confidence[p])</span>
+<span class="fc bfc" id="L294" title="All 2 branches covered.">                    : confidence[p] &lt; DepthRefocus.MIN_CONFIDENCE ? 0 : Math.round(1 + 254 * (depth[p] - 1) / (count - 1));</span>
+<span class="fc" id="L295">            pixels[p] = Math.clamp(value, 0, 255) * 0x10101;</span>
         }
-<span class="fc" id="L292">        return result;</span>
+<span class="fc" id="L297">        return result;</span>
     }
 
     private static float[] rangeWeights() {
-<span class="fc" id="L296">        var result = new float[1024];</span>
-<span class="fc bfc" id="L297" title="All 2 branches covered.">        for (int i = 0; i &lt; result.length; i++) result[i] = (float) Math.exp(-Math.pow(i * 64.0 / 4096, 2) / 2);</span>
-<span class="fc" id="L298">        return result;</span>
+<span class="fc" id="L301">        var result = new float[1024];</span>
+<span class="fc bfc" id="L302" title="All 2 branches covered.">        for (int i = 0; i &lt; result.length; i++) result[i] = (float) Math.exp(-Math.pow(i * 64.0 / 4096, 2) / 2);</span>
+<span class="fc" id="L303">        return result;</span>
     }
 
     private static float[] spatialWeights() {
-<span class="fc" id="L302">        int side = 2 * SMOOTH_RADIUS + 1;</span>
-<span class="fc" id="L303">        var result = new float[side * side];</span>
-<span class="fc bfc" id="L304" title="All 2 branches covered.">        for (int y = -SMOOTH_RADIUS; y &lt;= SMOOTH_RADIUS; y++) {</span>
-<span class="fc bfc" id="L305" title="All 2 branches covered.">            for (int x = -SMOOTH_RADIUS; x &lt;= SMOOTH_RADIUS; x++) {</span>
-<span class="fc" id="L306">                result[(y + SMOOTH_RADIUS) * side + x + SMOOTH_RADIUS] = (float) Math.exp(-(x * x + y * y) / 8.0);</span>
+<span class="fc" id="L307">        int side = 2 * SMOOTH_RADIUS + 1;</span>
+<span class="fc" id="L308">        var result = new float[side * side];</span>
+<span class="fc bfc" id="L309" title="All 2 branches covered.">        for (int y = -SMOOTH_RADIUS; y &lt;= SMOOTH_RADIUS; y++) {</span>
+<span class="fc bfc" id="L310" title="All 2 branches covered.">            for (int x = -SMOOTH_RADIUS; x &lt;= SMOOTH_RADIUS; x++) {</span>
+<span class="fc" id="L311">                result[(y + SMOOTH_RADIUS) * side + x + SMOOTH_RADIUS] = (float) Math.exp(-(x * x + y * y) / 8.0);</span>
             }
         }
-<span class="fc" id="L309">        return result;</span>
+<span class="fc" id="L314">        return result;</span>
     }
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>

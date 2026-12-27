@@ -39,49 +39,85 @@ public final class SeriesProcessor {
 <span class="fc" id="L39">    public enum Mode { BURST, DEPTH, CONFIDENCE, REFOCUS }</span>
 
     public void process(List&lt;OriginalFrame&gt; originals, Path output, Mode mode, int plane) throws IOException {
-<span class="pc bpc" id="L42" title="3 of 8 branches missed.">        if (originals.size() &lt; 2 || originals.size() &gt; 48 || plane &lt; 1 || plane &gt; originals.size()) {</span>
-<span class="fc" id="L43">            throw new IllegalArgumentException(&quot;Check series length and selected frame&quot;);</span>
-        }
-<span class="fc" id="L45">        var inputs = new ArrayList&lt;StackFileProcessor.Input&gt;();</span>
-<span class="fc" id="L46">        long largest = 0;</span>
-<span class="fc bfc" id="L47" title="All 2 branches covered.">        for (var frame : originals) {</span>
-<span class="fc" id="L48">            var input = files.inspect(frame, true);</span>
-<span class="pc bpc" id="L49" title="1 of 4 branches missed.">            if (!inputs.isEmpty() &amp;&amp; (!input.size().equals(inputs.getFirst().size())</span>
-<span class="pc bpc" id="L50" title="1 of 2 branches missed.">                    || input.source() != inputs.getFirst().source())) {</span>
-<span class="nc" id="L51">                throw new IllegalArgumentException(&quot;Use matching dimensions and source types&quot;);</span>
+<span class="fc" id="L42">        process(originals, output, mode, plane, null);</span>
+<span class="fc" id="L43">    }</span>
+
+<span class="fc" id="L45">    public record CalibrationInput(String profile, List&lt;Double&gt; metres, Double errorMetres) {</span>
+        MetricDepth.Calibration checked() {
+<span class="pc bpc" id="L47" title="3 of 8 branches missed.">            if (profile == null || metres == null || metres.stream().anyMatch(java.util.Objects::isNull) || errorMetres == null) {</span>
+<span class="fc" id="L48">                throw new IllegalArgumentException(&quot;Provide profile, distances and calibration error&quot;);</span>
             }
-<span class="fc" id="L53">            inputs.add(input);</span>
-<span class="fc" id="L54">            largest = Math.max(largest, input.estimatedBytes());</span>
-<span class="fc" id="L55">        }</span>
-<span class="fc" id="L56">        var size = inputs.getFirst().size();</span>
-<span class="fc" id="L57">        long pixels = (long) size.width * size.height;</span>
-<span class="pc bpc" id="L58" title="3 of 6 branches missed.">        if (size.width &lt; 1 || size.height &lt; 1 || pixels &gt; 32_000_000) {</span>
-<span class="nc" id="L59">            throw new IllegalArgumentException(&quot;Series exceeds the processing budget&quot;);</span>
+<span class="fc" id="L50">            return new MetricDepth.Calibration(profile, metres, errorMetres);</span>
         }
-<span class="fc bfc" id="L61" title="All 4 branches covered.">        if (mode != Mode.BURST &amp;&amp; inputs.getFirst().source() == StackFileProcessor.Source.RAW) {</span>
+    }
+
+<span class="fc" id="L54">    public record MetricRequest(CalibrationInput calibration, String captureProfile, Double planeError) {}</span>
+
+    public void process(List&lt;OriginalFrame&gt; originals, Path output, Mode mode, int plane, MetricRequest metric)
+            throws IOException {
+<span class="pc bpc" id="L58" title="1 of 6 branches missed.">        if (metric != null &amp;&amp; (mode != Mode.DEPTH || metric.calibration() == null</span>
+<span class="pc bpc" id="L59" title="1 of 4 branches missed.">                || metric.planeError() == null || metric.calibration().checked().metres().size() != originals.size()</span>
+<span class="pc bpc" id="L60" title="1 of 2 branches missed.">                || !metric.calibration().profile().equals(metric.captureProfile())</span>
+<span class="pc bpc" id="L61" title="2 of 4 branches missed.">                || !Double.isFinite(metric.planeError()) || metric.planeError() &lt; 0)) {</span>
+<span class="fc" id="L62">            throw new IllegalArgumentException(&quot;Match profile and frame count to calibration&quot;);</span>
+        }
+<span class="pc bpc" id="L64" title="3 of 8 branches missed.">        if (originals.size() &lt; 2 || originals.size() &gt; 48 || plane &lt; 1 || plane &gt; originals.size()) {</span>
+<span class="fc" id="L65">            throw new IllegalArgumentException(&quot;Check series length and selected frame&quot;);</span>
+        }
+<span class="fc" id="L67">        var inputs = new ArrayList&lt;StackFileProcessor.Input&gt;();</span>
+<span class="fc" id="L68">        long largest = 0;</span>
+<span class="fc bfc" id="L69" title="All 2 branches covered.">        for (var frame : originals) {</span>
+<span class="fc" id="L70">            var input = files.inspect(frame, true);</span>
+<span class="pc bpc" id="L71" title="1 of 4 branches missed.">            if (!inputs.isEmpty() &amp;&amp; (!input.size().equals(inputs.getFirst().size())</span>
+<span class="pc bpc" id="L72" title="1 of 2 branches missed.">                    || input.source() != inputs.getFirst().source())) {</span>
+<span class="nc" id="L73">                throw new IllegalArgumentException(&quot;Use matching dimensions and source types&quot;);</span>
+            }
+<span class="fc" id="L75">            inputs.add(input);</span>
+<span class="fc" id="L76">            largest = Math.max(largest, input.estimatedBytes());</span>
+<span class="fc" id="L77">        }</span>
+<span class="fc" id="L78">        var size = inputs.getFirst().size();</span>
+<span class="fc" id="L79">        long pixels = (long) size.width * size.height;</span>
+<span class="pc bpc" id="L80" title="3 of 6 branches missed.">        if (size.width &lt; 1 || size.height &lt; 1 || pixels &gt; 32_000_000) {</span>
+<span class="nc" id="L81">            throw new IllegalArgumentException(&quot;Series exceeds the processing budget&quot;);</span>
+        }
+<span class="fc bfc" id="L83" title="All 4 branches covered.">        if (mode != Mode.BURST &amp;&amp; inputs.getFirst().source() == StackFileProcessor.Source.RAW) {</span>
             // inspect() estimates packed RGB8. RGB16 also needs native Bayer samples,
             // wider development rows and the existing optical remap's shared tables/scratch.
-<span class="fc" id="L64">            largest += 4 * pixels + 40L * (Math.max(size.width, size.height) + 2L) * budget.capacityWorkers()</span>
-<span class="fc" id="L65">                    + OpticalCorrection.estimatedWorkspaceBytes(size.width, size.height, 16, budget.capacityWorkers());</span>
+<span class="fc" id="L86">            largest += 4 * pixels + 40L * (Math.max(size.width, size.height) + 2L) * budget.capacityWorkers()</span>
+<span class="fc" id="L87">                    + OpticalCorrection.estimatedWorkspaceBytes(size.width, size.height, 16, budget.capacityWorkers());</span>
         }
-<span class="fc bfc" id="L67" title="All 2 branches covered.">        long workspace = mode == Mode.BURST ? 30 * pixels : FocusPlanes.workingBytes(size.width, size.height);</span>
-<span class="fc" id="L68">        long cost = largest + workspace + (24L &lt;&lt; 20);</span>
-<span class="fc bfc" id="L69" title="All 2 branches covered.">        if (cost &gt; budget.capacityBytes()) {</span>
-<span class="fc" id="L70">            throw new IllegalArgumentException(&quot;Series exceeds the processing budget&quot;);</span>
+<span class="fc bfc" id="L89" title="All 2 branches covered.">        long workspace = mode == Mode.BURST ? 30 * pixels : FocusPlanes.workingBytes(size.width, size.height);</span>
+<span class="fc bfc" id="L90" title="All 2 branches covered.">        if (metric != null) workspace += 32L * pixels;</span>
+<span class="fc" id="L91">        long cost = largest + workspace + (24L &lt;&lt; 20);</span>
+<span class="fc bfc" id="L92" title="All 2 branches covered.">        if (cost &gt; budget.capacityBytes()) {</span>
+<span class="fc" id="L93">            throw new IllegalArgumentException(&quot;Series exceeds the processing budget&quot;);</span>
         }
-<span class="fc" id="L72">        try (var lease = budget.acquire(cost, budget.capacityWorkers())) {</span>
-<span class="fc bfc" id="L73" title="All 2 branches covered.">            if (mode != Mode.BURST) {</span>
-<span class="fc" id="L74">                var planes = new FocusPlanes(size.width, size.height, multiscaleDepth, smoothDepth, registerDepth);</span>
-<span class="fc bfc" id="L75" title="All 2 branches covered.">                for (var input : inputs) planes.add(StackFileProcessor.read(input, lease.workers(), null, true));</span>
-<span class="pc bpc" id="L76" title="1 of 2 branches missed.">                if (!ImageIO.write(planes.render(mode, plane), &quot;PNG&quot;, output.toFile())) throw new IOException(&quot;Missing PNG writer&quot;);</span>
-<span class="fc" id="L77">                return;</span>
+<span class="fc" id="L95">        try (var lease = budget.acquire(cost, budget.capacityWorkers())) {</span>
+<span class="fc bfc" id="L96" title="All 2 branches covered.">            if (mode != Mode.BURST) {</span>
+<span class="fc" id="L97">                var planes = new FocusPlanes(size.width, size.height, multiscaleDepth, smoothDepth, registerDepth);</span>
+<span class="fc bfc" id="L98" title="All 2 branches covered.">                for (var input : inputs) planes.add(StackFileProcessor.read(input, lease.workers(), null, true));</span>
+<span class="fc bfc" id="L99" title="All 2 branches covered.">                if (metric != null) {</span>
+<span class="fc" id="L100">                    var map = planes.metricDepth(metric.calibration().checked(), metric.captureProfile(), metric.planeError());</span>
+<span class="fc" id="L101">                    try (var stream = new java.util.zip.GZIPOutputStream(java.nio.file.Files.newOutputStream(output), 65536);</span>
+<span class="fc" id="L102">                         var writer = new java.io.BufferedWriter(new java.io.OutputStreamWriter(stream,</span>
+                                 java.nio.charset.StandardCharsets.UTF_8))) {
+<span class="fc" id="L104">                        writer.write(&quot;x,y,z_m,lower_m,upper_m\n&quot;);</span>
+<span class="fc bfc" id="L105" title="All 2 branches covered.">                        for (int i = 0; i &lt; map.z().length; i++) {</span>
+<span class="fc" id="L106">                            writer.write(i % map.width() + &quot;,&quot; + i / map.width() + &quot;,&quot; + map.z()[i] + &quot;,&quot;</span>
+<span class="fc" id="L107">                                    + map.lower()[i] + &quot;,&quot; + map.upper()[i] + &quot;\n&quot;);</span>
+                        }
+                    }
+<span class="fc" id="L110">                    return;</span>
+                }
+<span class="pc bpc" id="L112" title="1 of 2 branches missed.">                if (!ImageIO.write(planes.render(mode, plane), &quot;PNG&quot;, output.toFile())) throw new IOException(&quot;Missing PNG writer&quot;);</span>
+<span class="fc" id="L113">                return;</span>
             }
-<span class="fc" id="L79">            var burst = new BurstAverage(StackFileProcessor.read(inputs.getFirst(), lease.workers(), null, true));</span>
-<span class="fc bfc" id="L80" title="All 2 branches covered.">            for (int i = 1; i &lt; inputs.size(); i++) {</span>
-<span class="fc" id="L81">                burst.add(StackFileProcessor.read(inputs.get(i), lease.workers(), null, true));</span>
+<span class="fc" id="L115">            var burst = new BurstAverage(StackFileProcessor.read(inputs.getFirst(), lease.workers(), null, true));</span>
+<span class="fc bfc" id="L116" title="All 2 branches covered.">            for (int i = 1; i &lt; inputs.size(); i++) {</span>
+<span class="fc" id="L117">                burst.add(StackFileProcessor.read(inputs.get(i), lease.workers(), null, true));</span>
             }
-<span class="pc bpc" id="L83" title="1 of 2 branches missed.">            if (!ImageIO.write(burst.finish(), &quot;PNG&quot;, output.toFile())) throw new IOException(&quot;Missing PNG writer&quot;);</span>
-<span class="pc bpc" id="L84" title="1 of 2 branches missed.">        }</span>
-<span class="fc" id="L85">    }</span>
+<span class="pc bpc" id="L119" title="1 of 2 branches missed.">            if (!ImageIO.write(burst.finish(), &quot;PNG&quot;, output.toFile())) throw new IOException(&quot;Missing PNG writer&quot;);</span>
+<span class="pc bpc" id="L120" title="2 of 4 branches missed.">        }</span>
+<span class="fc" id="L121">    }</span>
 }
 </pre><div class="footer"><span class="right">Created with <a href="http://www.jacoco.org/jacoco">JaCoCo</a> 0.8.16.202610240946</span></div></body></html>
