@@ -10,8 +10,8 @@ or a tested Git revision while this package is under review.
 Use Swift 5.9 or later and target iOS 17, macOS 14 or a Linux Swift toolchain.
 For a sibling checkout, add `.package(path: "../Photographer")` to your
 manifest and `.product(name: "Photographer", package: "Photographer")` to
-the consuming target. Only the Swift target builds. A remote checkout also
-fetches the repository's camera fixtures and Java sources.
+the consuming target. SwiftPM builds the Swift library and its small C SIMD
+target. A remote checkout also fetches the camera fixtures and Java sources.
 
 ```swift
 import Foundation
@@ -46,6 +46,39 @@ bounds output, with possible aliasing on fine detail. CR3 reads sensor rows
 directly into the development window. CR2 and DNG allocate one sensor
 raster. Keep the input alive during synchronous processing, check errors
 and discard partial rows on failure. Run processing outside the UI thread.
+
+## Select CPU and GPU processing
+
+`CR3Decoder.decode(_:)` uses up to four independent plane readers. Pass
+`maxWorkers: 1` for serial decoding. Row streaming and `Development` default
+to one reader. A larger limit permits up to 64 prefetched sensor rows.
+Callbacks stay ordered and synchronous. The C target uses NEON on ARM64,
+SSE2 on supported x86 targets and scalar code elsewhere.
+
+On a Metal device you can reuse one processor across a series.
+
+```swift
+func acceleratedStack(_ inputs: [Data]) throws -> FocusResult {
+    let gpu = try MetalProcessor()
+    let options = Development(maxDimension: 1024, maxWorkers: 4, metal: gpu)
+    var stack = FocusStack(smooth: true, metal: gpu)
+    for input in inputs {
+        try stack.add(RawDecoder.develop(input, options: options))
+    }
+    return try stack.result()
+}
+```
+
+Metal processes bounded strips for demosaicing, color conversion, multiscale
+detail and focus selection. Decoding the sensor, registration and smoothing
+stay on the CPU. GPU math uses single precision, so colors and near-tied
+focus decisions may differ. The GPU path supports at most 65,536 pixels per
+axis. On failure discard any partial output and restart the series without
+the processor. The default CPU path needs no Metal device.
+
+The [Linux comparison with Java](Reference/cr3-results-linux.md) covers
+native sensor decoding. See the [benchmark protocol](Reference/benchmark-cr3.md)
+to reproduce it. GPU throughput and latency require measurements on a device.
 
 ## Combine a series
 

@@ -20,6 +20,13 @@ Both readers use the original file buffer and row scratch space to fill one
 complete sensor raster. Pass a memory-mapped `Data` when available. Sensor
 decoding completes before RGB development begins.
 
+For large lossless JPEG scans the decoder caches short residuals or the
+magnitude category in a 13-bit Huffman lookup table. A four-byte refill
+falls back to the marker-aware reader whenever a byte is FF. Predictor 1
+can reuse identical prefix tables while longer codes still use the correct
+component's codebook. CR2 copies each JPEG row fragment directly into the
+corresponding Canon slice, including rows crossing a slice boundary.
+
 ## Reproduce the comparison
 
 Use a full checkout. The debug tests share the

@@ -6,6 +6,7 @@ import Foundation
 public struct FocusStack: Sendable {
     private let register, smooth: Bool
     private let maximumPixels: Int
+    private let metal: MetalProcessor?
     private var width = 0, height = 0
     private var count = 0, adjusted = 0
     private var registration: FocusRegistration?
@@ -15,13 +16,17 @@ public struct FocusStack: Sendable {
     private var runner = [Float]()
 
     /// The default per-frame limit matches the Java SeriesProcessor.
-    public init(register: Bool = true, smooth: Bool = false, maximumPixels: Int = 32_000_000) {
+    public init(
+        register: Bool = true, smooth: Bool = false, maximumPixels: Int = 32_000_000, metal: MetalProcessor? = nil
+    ) {
+        self.metal = metal
         self.register = register
         self.smooth = smooth
         self.maximumPixels = maximumPixels
     }
 
     /// The returned mapping describes any global alignment applied to this frame.
+    /// A failed or cancelled GPU pass resets the stack to discard partial strips.
     @discardableResult
     public mutating func add(_ image: RGB16Image) throws -> FocusRegistration.Mapping {
         guard count < 48 else { throw PhotographyError.unsupported("At most 48 focus frames") }
@@ -46,6 +51,19 @@ public struct FocusStack: Sendable {
         }
         count += 1
         var rows = FocusRows(image: image, map: mapping)
+        #if canImport(Metal)
+        if let metal {
+            do {
+                try metal.fuse(
+                    image, rows: &rows, plane: UInt8(count), sharp: &sharp,
+                    winners: &winners, peak: &peak, runner: &runner)
+            } catch {
+                self = FocusStack(register: register, smooth: smooth, maximumPixels: maximumPixels, metal: metal)
+                throw error
+            }
+            return mapping
+        }
+        #endif
         for y in 0..<height {
             rows.update(for: y)
             guard rows.validY.contains(y) else { continue }
@@ -126,7 +144,7 @@ public struct FocusStack: Sendable {
 /// For a score on row y, the largest window ends at y+7 and its Laplacian
 /// needs rows through y+11. Keep 12 aligned sample rows and 16 integral
 /// rows, so even the 15-row average needs no full-frame temporary buffers.
-private struct FocusRows {
+struct FocusRows {
     private let image: RGB16Image
     private let map: FocusRegistration.Mapping
     private let width, height, sampleRows, integralRows: Int
@@ -179,7 +197,26 @@ private struct FocusRows {
         }
     }
 
-    private mutating func readRow(_ y: Int) {
+    #if canImport(Metal)
+    // Keep interpolation identical to the CPU path, including subpixel breathing.
+    mutating func copyAligned(_ range: Range<Int>, to destination: UnsafeMutablePointer<UInt16>) {
+        if rgb.isEmpty {
+            image.samples.withUnsafeBufferPointer { source in
+                destination.update(from: source.baseAddress! + 3 * range.lowerBound * width, count: 3 * width * range.count)
+            }
+        } else {
+            for y in range where validY.contains(y) {
+                readRow(y, calculateLuma: false)
+                rgb.withUnsafeBufferPointer { source in
+                    let line = destination + 3 * (y - range.lowerBound) * width
+                    line.update(from: source.baseAddress! + 3 * (y % sampleRows) * width, count: 3 * width)
+                }
+            }
+        }
+    }
+    #endif
+
+    private mutating func readRow(_ y: Int, calculateLuma: Bool = true) {
         let offset = (y % sampleRows) * width
         if !rgb.isEmpty {
             let sy = map.sourceY(y, height)
@@ -201,6 +238,7 @@ private struct FocusRows {
                 }
             }
         }
+        guard calculateLuma else { return }
         let input = rgb.isEmpty ? image.samples : rgb
         let start = rgb.isEmpty ? y * width : offset
         for x in validX {

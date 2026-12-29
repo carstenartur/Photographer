@@ -24,6 +24,7 @@ if [[ -z "${SWIFT_BIN:-}" ]]; then
     SWIFT_BIN=$(swift build --package-path "$root" -c release --show-bin-path)
 fi
 swiftc -O -I "$SWIFT_BIN/Modules" "$ref/BenchmarkCR2.swift" \
+    -I "$SWIFT_BIN/CPhotographerSIMD.build" "$SWIFT_BIN"/CPhotographerSIMD.build/*.o \
     "$SWIFT_BIN"/Photographer.build/*.swift.o -o "$work/swift-cr2"
 java -version
 swiftc --version

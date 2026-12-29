@@ -31,6 +31,39 @@ final class CR3Tests: XCTestCase {
         XCTAssertEqual(rows, [[8192, 8193], [8191, 8194]])
     }
 
+    func testWorkersOrderAndFailure() throws {
+        var data = try tiny()
+        let offset = try XCTUnwrap(data.range(of: Data("mdat".utf8))).upperBound
+        // Pair by descriptor ID rather than raw file order.
+        data.swapAt(offset + 20, offset + 92)
+        for limit in [1, 2, 3, 4, 9] {
+            let raw = try CR3Decoder.decode(data, maxWorkers: limit)
+            XCTAssertEqual(raw.samples, [8194, 8193, 8191, 8192])
+            var seen = [Int]()
+            try CR3Decoder.decodeRows(data, maxWorkers: limit) { _, y, row in
+                seen.append(y)
+                XCTAssertEqual(row, Array(raw.samples[2*y..<(2*y+2)]))
+            }
+            XCTAssertEqual(seen, [0, 1])
+        }
+        XCTAssertThrowsError(try CR3Decoder.decode(data, maxWorkers: 0))
+        data[offset + 108 + 8] = 1
+        XCTAssertThrowsError(try CR3Decoder.decodeRows(data, maxWorkers: 4) { _, _, _ in
+            XCTFail("No rows from a failed batch may escape")
+        })
+    }
+
+    func testParallelRowConsumerStopsAndReleasesWorkers() throws {
+        let data = try tiny()
+        var delivered = 0
+        XCTAssertThrowsError(try CR3Decoder.decodeRows(data, maxWorkers: 3) { _, _, _ in
+            delivered += 1
+            throw CancellationError()
+        }) { XCTAssertTrue($0 is CancellationError) }
+        XCTAssertEqual(delivered, 1)
+        XCTAssertEqual(try RawDecoder.develop(data, options: Development(maxWorkers: 4)), try RawDecoder.develop(data))
+    }
+
     func testRejectsTruncationAndCorruptTables() throws {
         let original = try tiny()
         for length in 0..<original.count {
@@ -82,14 +115,29 @@ final class CR3Tests: XCTestCase {
         // One cell across, five rows. First QP = 150, then four zero residuals.
         try Data([0, 0, 1, 44, 0x96]).withUnsafeBytes { bytes in
             let map = try CR3Quantization(CR3Bytes(raw: bytes), 16, 18)
-            var middle = [2, -2]
+            var middle: [Int32] = [2, -2]
             try map.apply(4, 2, to: &middle)
             XCTAssertEqual(middle, [12, -12])
             XCTAssertThrowsError(try map.apply(4, 3, to: &middle))
-            var fine = [2, -2]
+            var fine: [Int32] = [2, -2]
             try map.apply(9, 4, to: &fine)
             XCTAssertEqual(fine, [48, -48])
             XCTAssertThrowsError(try map.apply(9, 5, to: &fine))
+        }
+    }
+
+    func testAdaptiveColumnsAndShortTail() throws {
+        // QPs 150, 151, 150 have quantizer steps 12, 14, 12. The last two deltas are Rice codes 110 and 101.
+        try Data([0, 0, 1, 44, 0b11010100]).withUnsafeBytes { bytes in
+            let map = try CR3Quantization(CR3Bytes(raw: bytes), 48, 4)
+            for n in 1...12 {
+                var fine = [Int32](repeating: -2, count: n)
+                try map.apply(9, 0, to: &fine)
+                XCTAssertEqual(fine, (0..<n).map { (4..<8).contains($0) ? -56 : -48 })
+                var middle = [Int32](repeating: 2, count: (n + 1) / 2)
+                try map.apply(4, 0, to: &middle)
+                XCTAssertEqual(middle, middle.indices.map { (2..<4).contains($0) ? 14 : 12 })
+            }
         }
     }
 
@@ -110,6 +158,22 @@ final class CR3Tests: XCTestCase {
             for sample in row { hash = (hash ^ UInt64(sample)) &* 0x100000001b3 }
         }
         XCTAssertEqual(hash, expected, name)
+        let full = try CR3Decoder.decode(input, maxWorkers: 4)
+        let digest = full.samples.reduce(UInt64(0xcbf29ce484222325)) { ($0 ^ UInt64($1)) &* 0x100000001b3 }
+        XCTAssertEqual(digest, expected, "Parallel " + name)
+    }
+
+    func testParallelTailAndSerialRaster() throws {
+        let data = try fixture(samples + "sample.cr3")
+        let raw = try CR3Decoder.decode(data, maxWorkers: 1)
+        var delivered = 0
+        try CR3Decoder.decodeRows(data, maxWorkers: 3) { info, y, row in
+            XCTAssertEqual(y, delivered)
+            let start = y * info.width
+            XCTAssertTrue(row.elementsEqual(raw.samples[start..<(start + info.width)]))
+            delivered += 1
+        }
+        XCTAssertEqual(delivered, raw.height)
     }
 
     func testFullSensors() throws {

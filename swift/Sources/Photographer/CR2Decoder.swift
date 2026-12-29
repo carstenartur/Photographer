@@ -58,19 +58,26 @@ public enum CR2Decoder {
             // JPEG rows may cross a slice boundary. Consume arbitrary row
             // fragments directly into the final sensor buffer.
             var x = 0, y = 0, slice = 0
-            try jpeg.decode(width: width, height: height, precision: 14, canon: true) { _, row in
-                var source = 0
-                while source < width {
-                    let span = slice == slices[0] ? slices[2] : slices[1]
-                    let length = min(width - source, span - x)
-                    let dest = y * width + slice * slices[1] + x
-                    samples[dest..<(dest + length)] = row[source..<(source + length)]
-                    source += length
-                    x += length
-                    if x == span {
-                        x = 0
-                        y += 1
-                        if y == height { y = 0; slice += 1 }
+            // The slice widths sum to width. Every span consists of exactly
+            // height rows, so each fragment fits inside both borrowed buffers.
+            try samples.withUnsafeMutableBufferPointer { samples in
+                try jpeg.decode(width: width, height: height, precision: 14, canon: true) { _, row in
+                    row.withUnsafeBufferPointer { row in
+                        var source = 0
+                        while source < width {
+                            let span = slice == slices[0] ? slices[2] : slices[1]
+                            let length = min(width - source, span - x)
+                            let dest = y * width + slice * slices[1] + x
+                            samples.baseAddress!.advanced(by: dest).update(
+                                from: row.baseAddress!.advanced(by: source), count: length)
+                            source += length
+                            x += length
+                            if x == span {
+                                x = 0
+                                y += 1
+                                if y == height { y = 0; slice += 1 }
+                            }
+                        }
                     }
                 }
             }

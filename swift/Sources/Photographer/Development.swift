@@ -3,7 +3,7 @@ import Foundation
 /// Camera RGB to linear display RGB, after sensor correction and white balance.
 /// The built-in D65 approximations come from Photographer's CameraColorMatrixRegistry.
 public struct ColorMatrix: Equatable, Sendable {
-    private let red, green, blue: SIMD3<Double>
+    let red, green, blue: SIMD3<Double>
 
     public init(red: SIMD3<Double>, green: SIMD3<Double>, blue: SIMD3<Double>) {
         self.red = red
@@ -54,16 +54,22 @@ public struct Development: Sendable {
     public let gains: RGBGains?
     public let region: PixelRect?
     public let maxDimension: Int?
+    /// Upper bound for parallel CR3 plane readers. One preserves exact pull semantics.
+    public let maxWorkers: Int
+    /// Optional GPU processing after sensor decoding. Uses single-precision arithmetic.
+    public let metal: MetalProcessor?
 
     public init(
         transfer: TransferFunction = .sRGB, matrix: ColorMatrix? = nil, gains: RGBGains? = nil,
-        region: PixelRect? = nil, maxDimension: Int? = nil
+        region: PixelRect? = nil, maxDimension: Int? = nil, maxWorkers: Int = 1, metal: MetalProcessor? = nil
     ) {
         self.transfer = transfer
         self.matrix = matrix
         self.gains = gains
         self.region = region
         self.maxDimension = maxDimension
+        self.maxWorkers = maxWorkers
+        self.metal = metal
     }
 }
 
@@ -116,6 +122,9 @@ struct DevelopmentRows {
     private let options: Development
     private var ring: [[Double]]
     private var next = 0
+    #if canImport(Metal)
+    private var metalRows: MetalDevelopmentRows?
+    #endif
 
     init(
         width: Int, height: Int, pattern: BayerPattern, black: UInt16, white: UInt16,
@@ -139,6 +148,15 @@ struct DevelopmentRows {
         self.region = crop
         self.options = options
         self.step = 1 + (max(crop.width, crop.height) - 1) / limit
+        #if canImport(Metal)
+        if let metal = options.metal {
+            self.metalRows = try MetalDevelopmentRows(
+                metal: metal, width: width, height: height, pattern: pattern, black: black, white: white,
+                gains: self.gains, region: crop, step: self.step, options: options)
+            self.ring = []
+            return
+        }
+        #endif
         self.ring = Array(repeating: Array(repeating: 0, count: width + 2), count: 3)
     }
 
@@ -167,6 +185,9 @@ struct DevelopmentRows {
             throw PhotographyError.invalidSamples
         }
         next += 1
+        #if canImport(Metal)
+        if let metalRows { return try metalRows.push(y, codes, consume) }
+        #endif
         if pattern == .linearRGB {
             guard selected(y) else { return }
             try emit(y, consume) { x in

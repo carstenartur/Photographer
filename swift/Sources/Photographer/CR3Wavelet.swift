@@ -1,35 +1,50 @@
+import CPhotographerSIMD
+
 // Port of CrxWaveletDetail and CrxWaveletTile. Synthesis pulls only the rows
 // needed for the next sensor row, including coded overlap at a horizontal seam.
 extension CR3Rows {
     private static func detail(
         _ band: CR3Band, _ index: Int, _ width: Int, _ height: Int, _ map: CR3Quantization?
     ) -> Self {
-        var bits = CR3Bits(band.data)
-        var k = 0, y = 0
+        var stream = CR3Bits(band.data)
+        var widthState = 0, y = 0
         // Low four bits are the width, the next bit marks a nonzero quantized coefficient.
-        var history = [Int](repeating: 0, count: width)
+        var history = [UInt8](repeating: 0, count: width)
         return Self(width: width) { output in
-            var x = 0
-            while x < width {
-                let left = x > 0 ? history[x - 1] : 0
-                let guarded = x + 1 < width && ((left | history[x] | history[x + 1]) & 16) == 0
-                if guarded, try bits.read(1) == 1 {
-                    let end = x + (try bits.run(width - x))
-                    while x < end { history[x] = 0; output[x] = 0; x += 1 }
-                    if x == width { break }
+            try history.withUnsafeMutableBufferPointer { history in
+                try output.withUnsafeMutableBufferPointer { output in
+                    var bits = stream, k = widthState
+                    let table = CR3Bits.detailWidths
+                    var x = 0, left = 0, above = Int(history[0])
+                    while x < width {
+                        var right = x + 1 < width ? Int(history[x + 1]) : 0
+                        let guarded = x + 1 < width && ((left | above | right) & 16) == 0
+                        let symbol: Int
+                        if let value = try bits.detail(&k, guarded: guarded, aboveRight: right, table: table) {
+                            symbol = value
+                        } else {
+                            let end = x + (try bits.run(width - x))
+                            while x < end { history[x] = 0; output[x] = 0; x += 1 }
+                            if x == width { break }
+                            right = x + 1 < width ? Int(history[x + 1]) : 0
+                            let value = try bits.rice(k)
+                            k = CR3Bits.adapt(k, value)
+                            if k + 1 < (right & 15) { k += 1 }
+                            symbol = value + 1
+                        }
+                        output[x] = Int32(CR3Bits.unfold(symbol) * band.factor)
+                        left = k | (symbol == 0 ? 0 : 16)
+                        history[x] = UInt8(left)
+                        above = right
+                        x += 1
+                    }
+                    stream = bits
+                    widthState = k
                 }
-                // A zero-run interruption is still biased, without another flag bit.
-                let value = try bits.rice(k)
-                k = CR3Bits.adapt(k, value)
-                if x + 1 < width && k + 1 < (history[x + 1] & 15) { k += 1 }
-                let symbol = value + (guarded ? 1 : 0)
-                output[x] = CR3Bits.unfold(symbol) * band.factor
-                history[x] = k | (symbol == 0 ? 0 : 16)
-                x += 1
             }
             try map?.apply(index, y, to: &output)
             y += 1
-            if y == height { try bits.finish() }
+            if y == height { try stream.finish() }
         }
     }
 
@@ -62,54 +77,46 @@ extension CR3Rows {
         return result
     }
 
-    // All supported gains and 21-bit coefficients fit in 64-bit Swift Int
-    // through three horizontal and vertical inverse 5/3 lifts.
+    // With C = 2^20, the largest V1 detail is 64C and three lifts
+    // are bounded by (1 + 3 * (96 + 240))C. Even doubled even-site
+    // predictors fit Int32. V2 peaks at 1496C in the predictor sum
+    // (docs/cr3/adaptive-decoding-performance.md).
     private static func horizontal(_ low: Self, _ high: Self, _ used: Int, _ width: Int, _ left: Bool) -> Self {
-        var ll = [Int](repeating: 0, count: low.width)
-        var hh = [Int](repeating: 0, count: high.width)
+        var ll = [Int32](repeating: 0, count: low.width)
+        var hh = [Int32](repeating: 0, count: high.width)
         return Self(width: width) { output in
             try low.read(&ll)
             try high.read(&hh)
-            var index = left ? 1 : 0
-            var right = hh[index]
-            var even = ll[0] - ((hh[0] + right + 2) >> 2)
-            output[0] = even
-            for odd in stride(from: 1, to: width, by: 2) {
-                index = min(index + 1, high.width - 1)
-                let i = (odd + 1) / 2
-                let next = i < used ? ll[i] - ((right + hh[index] + 2) >> 2) : even
-                output[odd] = right + ((even + next) >> 1)
-                if odd + 1 < width { output[odd + 1] = next }
-                even = next
-                right = hh[index]
-            }
+            photo_horizontal(ll, used, hh, high.width, left ? 1 : 0, &output, width)
         }
     }
 
     private static func vertical(_ low: Self, _ high: Self, _ width: Int, _ height: Int) -> Self {
-        var even = [Int](repeating: 0, count: width)
-        var next = [Int](repeating: 0, count: width)
-        var detail = [Int](repeating: 0, count: width)
-        var below = [Int](repeating: 0, count: width)
+        var even = [Int32](repeating: 0, count: width)
+        var next = [Int32](repeating: 0, count: width)
+        var detail = [Int32](repeating: 0, count: width)
+        var below = [Int32](repeating: 0, count: width)
         var y = 0
         return Self(width: width) { output in
             if y == 0 {
                 try low.read(&even)
                 try high.read(&detail)
-                for x in 0..<width { even[x] -= (2 * detail[x] + 2) >> 2 }
+                even.withUnsafeMutableBufferPointer { even in
+                    for x in 0..<width { even[x] -= (2 * detail[x] + 2) >> 2 }
+                }
             }
             if y % 2 == 0 {
-                for x in 0..<width { output[x] = even[x] }
+                output.withUnsafeMutableBufferPointer { dst in
+                    even.withUnsafeBufferPointer { src in
+                        dst.baseAddress!.update(from: src.baseAddress!, count: width)
+                    }
+                }
             } else if y + 1 == height {
                 for x in 0..<width { output[x] = detail[x] + even[x] }
             } else {
                 try low.read(&next)
                 if y + 2 < height { try high.read(&below) }
-                for x in 0..<width {
-                    let right = y + 2 < height ? below[x] : detail[x]
-                    next[x] -= (detail[x] + right + 2) >> 2
-                    output[x] = detail[x] + ((even[x] + next[x]) >> 1)
-                }
+                photo_vertical(even, &next, detail, y + 2 < height ? below : detail, &output, width)
                 swap(&even, &next)
                 swap(&detail, &below)
             }
