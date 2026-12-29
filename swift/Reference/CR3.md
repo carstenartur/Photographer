@@ -20,6 +20,30 @@ the four CTMD black levels where available. Unknown calibration falls back to
 the full 14-bit range and nil gains. These tests compare the native sensor
 raster before cropping, demosaicing, color conversion and tone mapping.
 
+## Decoder implementation
+
+The entropy reader uses a bounded bit reservoir with a short-code lookup,
+a combined Rice quotient and remainder read, and a six-bit detail adaptation
+table. Slow paths handle escapes, short tails and split symbols. Prediction
+and detail readers keep their mutable bit and width state local to a row.
+The history byte packs a nonzero flag and the preceding width. Swapping the
+two prediction rows removes the need to copy back each site.
+
+Wavelet rows use signed 32-bit values. In units of `C = 2^20`, V1 admits
+approximation magnitudes up to 1 and detail magnitudes up to 64. One scale
+adds at most 96 horizontally and 240 vertically. After three scales the
+output bound is 1,009 and even a doubled predictor fits at 2,018. V2's
+[adaptive bounds](../../docs/cr3/adaptive-decoding-performance.md) give
+a maximum predictor sum of 1,496 in the same units. The C SIMD kernels
+handle inverse 5/3 lifts and clamp and interleave paired columns into their
+final unsigned 14-bit sites. Scalar tails handle uneven widths and borders.
+
+`maxWorkers` bounds independent groups of plane readers. Each group owns
+its prediction and wavelet buffers. All groups join before merging a block
+or returning an error. File order does not determine the CFA order.
+The default row API reads serially. Parallel reads can prefetch up to 64
+sensor rows before invoking the consumer on the calling thread.
+
 ## Reproduce the regression checks
 
 Run from the root of a full checkout. Debug covers the Java four-site fixture,

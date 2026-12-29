@@ -81,7 +81,9 @@ extension CR3Still {
         guard position == sample.count, recordOffset == headerSize else {
             throw PhotographyError.malformed("Inconsistent CRX directory")
         }
-        return result
+        // Each validated tile contains exactly one of each plane ID. File
+        // order is arbitrary. Pair adjacent columns of the same row parity.
+        return result.sorted { ($0.parity, $0.x) < ($1.parity, $1.x) }
     }
 }
 
@@ -98,6 +100,13 @@ struct CR3Quantization {
         4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22,
         25, 28, 32, 36, 40, 45, 51, 57, 64,
     ]
+    private static let expansion: [[Int]] = gains.map { gain in
+        (150...168).map { value in
+            let step = value <= 164 ? steps[value - 124] : 2 * steps[value - 130]
+            return step * gain / 8
+        }
+    }
+
     private let width: Int
     private let height: Int
     private let cells: [UInt8]
@@ -133,7 +142,7 @@ struct CR3Quantization {
         cells = values
     }
 
-    func apply(_ band: Int, _ y: Int, to row: inout [Int]) throws {
+    func apply(_ band: Int, _ y: Int, to row: inout [Int32]) throws {
         let gain = Self.gains[band]
         if gain == 0 { return }
         let pair = band <= 6
@@ -144,12 +153,14 @@ struct CR3Quantization {
         }
         let rowIndex = pair ? y * 2 : y
         let next = min(height - 1, rowIndex + 1) * width
-        for x in row.indices {
-            let col = min(width - 1, x / (pair ? 2 : 4))
+        let group = pair ? 2 : 4
+        let factors = Self.expansion[band]
+        for x in stride(from: 0, to: row.count, by: group) {
+            let col = min(width - 1, x / group)
             var value = Int(cells[rowIndex * width + col])
             if pair { value = (value + Int(cells[next + col])) / 2 }
-            let step = value <= 164 ? Self.steps[value - 124] : 2 * Self.steps[value - 130]
-            row[x] *= step * gain / 8
+            let factor = Int32(factors[value - 150])
+            for i in x..<min(row.count, x + group) { row[i] *= factor }
         }
     }
 }

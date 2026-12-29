@@ -1,3 +1,4 @@
+import Dispatch
 import Foundation
 
 /// Native 14-bit Canon CRX still photographs. No preview fallback or pixel normalization.
@@ -15,43 +16,114 @@ public enum CR3Decoder {
     }
 
     public static func decode(_ data: Data) throws -> RawImage {
-        var samples = [UInt16]()
-        let info = try read(data) { metadata, row, values in
-            if row == 0 { samples.reserveCapacity(metadata.width * metadata.height) }
-            samples.append(contentsOf: values)
-        }
-        return try RawImage(
-            width: info.width, height: info.height, bitsPerSample: info.bitsPerSample, samples: samples,
-            pattern: info.pattern, blackLevel: info.blackLevel, whiteLevel: info.whiteLevel,
-            activeArea: info.activeArea, gains: info.gains
-        )
+        try decode(data, maxWorkers: min(4, ProcessInfo.processInfo.activeProcessorCount))
     }
 
-    /// Calls the consumer in increasing sensor y order. A consumer error stops the decoder.
-    /// Memory-map the input Data to avoid copying the compressed photograph. Discard partial
-    /// output on failure, as an entropy error may occur after the first callback.
+    /// The complete native raster is the only full-size allocation. Decode
+    /// into its final storage, including the SIMD plane interleave.
+    public static func decode(_ data: Data, maxWorkers: Int) throws -> RawImage {
+        guard maxWorkers > 0 else { throw PhotographyError.invalidDimensions }
+        try Task.checkCancellation()
+        return try data.withUnsafeBytes { bytes in
+            let file = try CR3Still(bytes)
+            let info = file.metadata
+            let planes = try file.planes()
+            var samples = [UInt16](repeating: 0, count: info.width * info.height)
+            try samples.withUnsafeMutableBufferPointer { out in
+                try read(planes, info.height, maxWorkers) { y, fill in
+                    let first = y * info.width
+                    try fill(.init(rebasing: out[first..<(first + info.width)]))
+                }
+            }
+            return try RawImage(
+                width: info.width, height: info.height, bitsPerSample: info.bitsPerSample, samples: samples,
+                pattern: info.pattern, blackLevel: info.blackLevel, whiteLevel: info.whiteLevel,
+                activeArea: info.activeArea, gains: info.gains
+            )
+        }
+    }
+
+    /// The serial overload does no speculative work. Consumer callbacks in
+    /// both modes run on the calling thread, in increasing sensor y order.
     public static func decodeRows(
         _ data: Data, _ consume: (Metadata, Int, [UInt16]) throws -> Void
     ) throws {
-        _ = try read(data, consume)
+        try decodeRows(data, maxWorkers: 1, consume)
     }
 
-    private static func read(
-        _ data: Data, _ consume: (Metadata, Int, [UInt16]) throws -> Void
-    ) throws -> Metadata {
+    /// Parallel workers can prefetch up to 64 sensor rows. Discard partial
+    /// output if the producer or the consumer throws.
+    public static func decodeRows(
+        _ data: Data, maxWorkers: Int, _ consume: (Metadata, Int, [UInt16]) throws -> Void
+    ) throws {
+        guard maxWorkers > 0 else { throw PhotographyError.invalidDimensions }
+        try Task.checkCancellation()
         try data.withUnsafeBytes { bytes in
             let file = try CR3Still(bytes)
             let streams = try file.planes()
             var row = [UInt16](repeating: 0, count: file.metadata.width)
-            for y in 0..<file.metadata.height {
-                try Task.checkCancellation()
-                for stream in streams where stream.parity == y % 2 {
-                    try stream.write(to: &row)
-                }
+            try read(streams, file.metadata.height, maxWorkers) { y, fill in
+                try row.withUnsafeMutableBufferPointer { try fill($0) }
                 try consume(file.metadata, y, row)
             }
-            return file.metadata
         }
+    }
+
+    private typealias Fill = (UnsafeMutableBufferPointer<UInt16>) throws -> Void
+
+    private static func read(
+        _ streams: [CR3Plane], _ height: Int, _ limit: Int, _ emit: (Int, Fill) throws -> Void
+    ) throws {
+        let count = min(limit, streams.count)
+        let half = streams.count / 2
+        let workers = count == 1 ? [] : (0..<count).map { worker in
+            PlaneWorker(stride(from: worker, to: streams.count, by: count).map { streams[$0] })
+        }
+        let block = workers.isEmpty ? 1 : 64
+        for first in stride(from: 0, to: height, by: block) {
+            try Task.checkCancellation()
+            let end = min(first + block, height)
+            if !workers.isEmpty {
+                // Synchronous barrier. The input Data and every borrowed subband
+                // remain alive until all workers have completed, even on error.
+                DispatchQueue.concurrentPerform(iterations: count) { index in
+                    workers[index].run(rows: (end - first) / 2)
+                }
+                for worker in workers {
+                    if let failure = worker.failure { throw failure }
+                }
+            }
+            for y in first..<end {
+                try Task.checkCancellation()
+                let start = (y & 1) * half
+                try emit(y) { row in
+                    for i in stride(from: start, to: start + half, by: 2) {
+                        let a = streams[i], b = streams[i + 1]
+                        if workers.isEmpty {
+                            try a.read()
+                            try b.read()
+                        }
+                        a.merge(with: b, offset: workers.isEmpty ? nil : (y - first) / 2, into: row)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// One exclusive owner per stream. The partition is fixed for the whole decode.
+// Only its owner mutates a plane during concurrentPerform. The caller reads
+// failures and merges buffers after the barrier and before starting another.
+private final class PlaneWorker: @unchecked Sendable {
+    private let planes: [CR3Plane]
+    private(set) var failure: Error?
+
+    init(_ planes: [CR3Plane]) { self.planes = planes }
+
+    func run(rows: Int) {
+        do {
+            for plane in planes { try plane.prefetch(rows) }
+        } catch { failure = error }
     }
 }
 

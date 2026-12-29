@@ -29,7 +29,7 @@ public enum RawDecoder {
         return try result.image()
     }
 
-    /// CR3 goes directly from CRX streams into a three-row Bayer window.
+    /// CR3 streams into a three-row CPU window or bounded Metal strips.
     /// CR2 and DNG currently materialize one native raster before emitting RGB rows.
     /// Discard output if the producer or consumer throws, even after the last requested row.
     public static func developRows(
@@ -40,7 +40,7 @@ public enum RawDecoder {
             return try decode(data).developRows(options, consume)
         }
         var rows: DevelopmentRows?
-        try CR3Decoder.decodeRows(data) { info, y, codes in
+        try CR3Decoder.decodeRows(data, maxWorkers: options.maxWorkers) { info, y, codes in
             if y == 0 {
                 rows = try DevelopmentRows(
                     width: info.width, height: info.height, pattern: info.pattern,

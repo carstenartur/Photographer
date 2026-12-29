@@ -6,8 +6,9 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "Photographer", targets: ["Photographer"])],
     targets: [
-        .target(name: "Photographer", path: "swift/Sources/Photographer"),
+        .target(name: "CPhotographerSIMD", path: "swift/Sources/CPhotographerSIMD"),
+        .target(name: "Photographer", dependencies: ["CPhotographerSIMD"], path: "swift/Sources/Photographer"),
         .testTarget(
-            name: "PhotographerTests", dependencies: ["Photographer"], path: "swift/Tests/PhotographerTests")
+            name: "PhotographerTests", dependencies: ["Photographer", "CPhotographerSIMD"], path: "swift/Tests/PhotographerTests")
     ]
 )
