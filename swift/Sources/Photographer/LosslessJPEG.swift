@@ -3,7 +3,7 @@
 struct LosslessJPEG {
     private let bytes: UnsafeRawBufferPointer
     private var cursor = 0
-    private var buffer = 0
+    private var buffer: UInt64 = 0
     private var bits = 0
 
     init(_ bytes: UnsafeRawBufferPointer) {
@@ -19,7 +19,25 @@ struct LosslessJPEG {
     private mutating func word() throws -> Int { try byte() << 8 | byte() }
 
     // Do not consume a marker while looking ahead for a short Huffman code.
+    @inline(__always)
     private mutating func refill(_ n: Int) {
+        // At entry fewer than 16 bits remain. Append four whole bytes when
+        // none is FF. The zero-byte test on the complement detects both
+        // stuffed bytes and markers, which need the checked byte reader.
+        if bytes.count - cursor >= 4 {
+            let word = bytes.loadUnaligned(fromByteOffset: cursor, as: UInt32.self)
+            let inv = ~word
+            if ((inv &- 0x01010101) & ~inv & 0x80808080) == 0 {
+                cursor += 4
+                buffer = buffer << 32 | UInt64(UInt32(bigEndian: word))
+                bits += 32
+                return
+            }
+        }
+        refillBytes(n)
+    }
+
+    private mutating func refillBytes(_ n: Int) {
         while bits < n, cursor < bytes.count {
             let b = Int(bytes[cursor])
             if b == 255 {
@@ -27,7 +45,7 @@ struct LosslessJPEG {
                 cursor += 1
             }
             cursor += 1
-            buffer = buffer << 8 | b
+            buffer = buffer << 8 | UInt64(b)
             bits += 8
         }
     }
@@ -36,7 +54,7 @@ struct LosslessJPEG {
         if bits < n { refill(n) }
         guard bits >= n else { throw PhotographyError.malformed("Short JPEG entropy scan") }
         bits -= n
-        return (buffer >> bits) & ((1 << n) - 1)
+        return Int((buffer >> bits) & ((1 << n) - 1))
     }
 
     private struct Table {
@@ -44,7 +62,7 @@ struct LosslessJPEG {
         var offset = [Int]()
         var symbols = [Int]()
         var prefix = [Int32]()
-        static let prefixBits = 12
+        static let prefixBits = 13
 
         static func extend(_ d: Int, size: Int) -> Int {
             if size == 16 { return -32768 }
@@ -68,10 +86,19 @@ struct LosslessJPEG {
                     symbols.append(size)
                     // Store the signed residual and total bits consumed for common codes.
                     let remaining = Self.prefixBits - n
-                    if fast && remaining >= size {
+                    if fast && remaining >= 0 {
                         for i in (code << remaining)..<((code + 1) << remaining) {
-                            let d = (i >> (remaining - size)) & ((1 << size) - 1)
-                            prefix[i] = Int32(Self.extend(d, size: size) << 5 | (n + size))
+                            if size == 16 {
+                                // Category 16 has no magnitude payload.
+                                prefix[i] = Int32((-32768 << 5) | n)
+                            } else if remaining >= size {
+                                let d = (i >> (remaining - size)) & ((1 << size) - 1)
+                                prefix[i] = Int32(Self.extend(d, size: size) << 5 | (n + size))
+                            } else {
+                                // Total length > prefixBits. Save the category
+                                // so the caller need only read the magnitude.
+                                prefix[i] = Int32((size << 5) | (n + size))
+                            }
                         }
                     }
                     code += 1
@@ -86,13 +113,33 @@ struct LosslessJPEG {
             let n = Table.prefixBits
             if bits < n { refill(n) }
             if bits >= n {
-                let item = Int(table.prefix[(buffer >> (bits - n)) & ((1 << n) - 1)])
-                if item != 0 {
-                    bits -= item & 31
-                    return item >> 5
-                }
+                let item = Int(table.prefix[prefixIndex()])
+                if item != 0 { return try consume(item) }
             }
         }
+        return try slowDifference(table)
+    }
+
+    @inline(__always)
+    private func prefixIndex() -> Int {
+        let n = Table.prefixBits
+        return Int((buffer &>> (bits &- n)) & ((1 << n) - 1))
+    }
+
+    @inline(__always)
+    private mutating func consume(_ entry: Int) throws -> Int {
+        let length = entry & 31
+        if length <= Table.prefixBits {
+            bits &-= length
+            return entry >> 5
+        }
+        let size = entry >> 5
+        bits -= length - size
+        return try Table.extend(take(size), size: size)
+    }
+
+    @inline(never)
+    private mutating func slowDifference(_ table: Table) throws -> Int {
         var code = 0
         for i in 0..<16 {
             code = try code * 2 + take(1)
@@ -172,33 +219,34 @@ struct LosslessJPEG {
 
     // Predictor 1 uses the previous sample of each component, except at
     // the left edge where the first sample in the previous row is used.
-    // Keep that edge in the row itself. One flat prefix table avoids
-    // retaining a four-array Table at every site in the inner loop.
+    // Canon can declare separate tables with identical codebooks. Keep
+    // just one hot lookup range when their fast entries agree. Longer
+    // codes always use the current component's complete table.
     private mutating func horizontal(width: Int, height: Int, precision: Int, scan: [Table],
                                      row: (Int, [UInt16]) throws -> Void) throws {
         let n = Table.prefixBits
-        let prefix = scan.flatMap(\.prefix)
+        let shared = scan.dropFirst().allSatisfy { $0.prefix == scan[0].prefix }
+        let prefix = shared ? scan[0].prefix : scan.flatMap(\.prefix)
         let step = scan.count
+        let channelMask = shared ? 0 : step - 1
         let mask = (1 << precision) - 1
         var line = [UInt16](repeating: UInt16(1 << (precision - 1)), count: width)
-        for y in 0..<height {
-            try Task.checkCancellation()
-            for x in 0..<width {
-                let c = x & (step - 1)
-                if bits < n { refill(n) }
-                let index = (buffer >> (bits - n)) & ((1 << n) - 1)
-                let entry = bits < n ? 0 : Int(prefix[(c << n) + index])
-                let residual: Int
-                if entry == 0 {
-                    residual = try difference(scan[c])
-                } else {
-                    bits -= entry & 31
-                    residual = entry >> 5
+        try prefix.withUnsafeBufferPointer { lookup in
+            for y in 0..<height {
+                try Task.checkCancellation()
+                try line.withUnsafeMutableBufferPointer { output in
+                    for x in 0..<width {
+                        if bits < n { refill(n) }
+                        let base = (x & channelMask) << n
+                        let entry = bits >= n ? Int(lookup[base + prefixIndex()]) : 0
+                        let residual = try entry == 0
+                            ? slowDifference(scan[x & (step - 1)]) : consume(entry)
+                        let previous = Int(output[x < step ? x : x - step])
+                        output[x] = UInt16(truncatingIfNeeded: (previous &+ residual) & mask)
+                    }
                 }
-                let previous = Int(line[x < step ? x : x - step])
-                line[x] = UInt16((previous + residual) & mask)
+                try row(y, line)
             }
-            try row(y, line)
         }
     }
 

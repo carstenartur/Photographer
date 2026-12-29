@@ -126,6 +126,21 @@ final class CR3Tests: XCTestCase {
         }
     }
 
+    func testAdaptiveColumnsAndShortTail() throws {
+        // QPs 150, 151, 150 have quantizer steps 12, 14, 12. The last two deltas are Rice codes 110 and 101.
+        try Data([0, 0, 1, 44, 0b11010100]).withUnsafeBytes { bytes in
+            let map = try CR3Quantization(CR3Bytes(raw: bytes), 48, 4)
+            for n in 1...12 {
+                var fine = [Int32](repeating: -2, count: n)
+                try map.apply(9, 0, to: &fine)
+                XCTAssertEqual(fine, (0..<n).map { (4..<8).contains($0) ? -56 : -48 })
+                var middle = [Int32](repeating: 2, count: (n + 1) / 2)
+                try map.apply(4, 0, to: &middle)
+                XCTAssertEqual(middle, middle.indices.map { (2..<4).contains($0) ? 14 : 12 })
+            }
+        }
+    }
+
     func testTruncatedAndOverlongRiceCodes() throws {
         for bytes in [Data(), Data(repeating: 0, count: 8), Data([0, 0, 0, 0, 0, 0x40])] {
             try bytes.withUnsafeBytes { bytes in

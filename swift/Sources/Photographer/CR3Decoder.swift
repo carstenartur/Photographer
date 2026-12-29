@@ -30,7 +30,7 @@ public enum CR3Decoder {
             let planes = try file.planes()
             var samples = [UInt16](repeating: 0, count: info.width * info.height)
             try samples.withUnsafeMutableBufferPointer { out in
-                try read(planes, info.height, maxWorkers) { y, fill in
+                try read(planes, info.height, maxWorkers, blockRows: 128) { y, fill in
                     let first = y * info.width
                     try fill(.init(rebasing: out[first..<(first + info.width)]))
                 }
@@ -62,7 +62,7 @@ public enum CR3Decoder {
             let file = try CR3Still(bytes)
             let streams = try file.planes()
             var row = [UInt16](repeating: 0, count: file.metadata.width)
-            try read(streams, file.metadata.height, maxWorkers) { y, fill in
+            try read(streams, file.metadata.height, maxWorkers, blockRows: 64) { y, fill in
                 try row.withUnsafeMutableBufferPointer { try fill($0) }
                 try consume(file.metadata, y, row)
             }
@@ -72,14 +72,17 @@ public enum CR3Decoder {
     private typealias Fill = (UnsafeMutableBufferPointer<UInt16>) throws -> Void
 
     private static func read(
-        _ streams: [CR3Plane], _ height: Int, _ limit: Int, _ emit: (Int, Fill) throws -> Void
+        _ streams: [CR3Plane], _ height: Int, _ limit: Int, blockRows: Int,
+        _ emit: (Int, Fill) throws -> Void
     ) throws {
         let count = min(limit, streams.count)
         let half = streams.count / 2
         let workers = count == 1 ? [] : (0..<count).map { worker in
             PlaneWorker(stride(from: worker, to: streams.count, by: count).map { streams[$0] })
         }
-        let block = workers.isEmpty ? 1 : 64
+        // Whole-raster decoding trades the smaller UInt16 prefetch buffers
+        // for fewer joins. Streaming retains its original read-ahead limit.
+        let block = workers.isEmpty ? 1 : blockRows
         for first in stride(from: 0, to: height, by: block) {
             try Task.checkCancellation()
             let end = min(first + block, height)

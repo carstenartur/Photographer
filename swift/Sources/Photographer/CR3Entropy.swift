@@ -44,6 +44,7 @@ struct CR3Bits {
         }
     }
 
+    @inline(__always)
     mutating func read(_ count: Int) throws -> Int {
         while available < count { try refill() }
         let value = Int(word >> (64 - count))
@@ -122,6 +123,13 @@ struct CR3Bits {
             word &<<= n
             available &-= n
             return code &+ bias
+        }
+        // A negative quotient means the leading bit is the run flag.
+        // Consume only that bit. The Rice width is unchanged.
+        if q < 0 {
+            word &<<= 1
+            available &-= 1
+            return nil
         }
         return try slowDetail(&k, guarded, aboveRight)
     }
@@ -292,7 +300,9 @@ final class CR3Plane {
         try rows.read(&buffer)
     }
 
-    private var batch = [Int32]()
+    // These are final sites, never wavelet intermediates. Saturate once
+    // on each producer before handing its rows to the caller.
+    private var batch = [UInt16]()
 
     func prefetch(_ count: Int) throws {
         let width = rows.width
@@ -301,7 +311,7 @@ final class CR3Plane {
             for i in 0..<count {
                 try rows.read(&buffer)
                 buffer.withUnsafeBufferPointer { src in
-                    (dest.baseAddress! + i * width).update(from: src.baseAddress!, count: width)
+                    photo_pack(src.baseAddress!, dest.baseAddress! + i * width, width)
                 }
             }
         }
@@ -310,13 +320,19 @@ final class CR3Plane {
     func merge(with other: CR3Plane, offset: Int?, into row: UnsafeMutableBufferPointer<UInt16>) {
         precondition(x & 1 == 0 && other.x == x + 1 && other.parity == parity)
         precondition(buffer.count == other.buffer.count && x + 2 * buffer.count <= row.count)
-        let start = (offset ?? 0) * buffer.count
-        let lhs = offset == nil ? buffer : batch
-        let rhs = offset == nil ? other.buffer : other.batch
-        precondition(start + buffer.count <= lhs.count && lhs.count == rhs.count)
-        lhs.withUnsafeBufferPointer { a in
-            rhs.withUnsafeBufferPointer { b in
-                photo_interleave(a.baseAddress! + start, b.baseAddress! + start, row.baseAddress! + x, buffer.count)
+        if let offset {
+            let start = offset * buffer.count
+            precondition(start + buffer.count <= batch.count && batch.count == other.batch.count)
+            batch.withUnsafeBufferPointer { a in
+                other.batch.withUnsafeBufferPointer { b in
+                    photo_weave(a.baseAddress! + start, b.baseAddress! + start, row.baseAddress! + x, buffer.count)
+                }
+            }
+        } else {
+            buffer.withUnsafeBufferPointer { a in
+                other.buffer.withUnsafeBufferPointer { b in
+                    photo_interleave(a.baseAddress!, b.baseAddress!, row.baseAddress! + x, buffer.count)
+                }
             }
         }
     }

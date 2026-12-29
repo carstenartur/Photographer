@@ -105,3 +105,16 @@ void photo_interleave(const int32_t *left, const int32_t *right, uint16_t *restr
         dst[2*i+1] = sensor(right[i]);
     }
 }
+
+// Separate the narrowing and the interleave when producers run in parallel.
+// Non-overlapping, unit-stride inputs allow Clang to vectorize both loops.
+void photo_pack(const int32_t *src, uint16_t *restrict dst, size_t n) {
+    for (size_t i = 0; i < n; ++i) dst[i] = sensor(src[i]);
+}
+
+void photo_weave(const uint16_t *left, const uint16_t *right, uint16_t *restrict dst, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        dst[2*i] = left[i];
+        dst[2*i+1] = right[i];
+    }
+}

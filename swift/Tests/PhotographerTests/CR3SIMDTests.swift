@@ -95,6 +95,16 @@ final class CR3SIMDTests: XCTestCase {
                 photo_interleave(left, right, dst.baseAddress! + 1, n)
             }
             XCTAssertEqual(output, expected, "pairs \(n)")
+            // The parallel path narrows each plane before the join.
+            var a = [UInt16](repeating: .max, count: n)
+            var b = [UInt16](repeating: .max, count: n)
+            photo_pack(left, &a, n)
+            photo_pack(right, &b, n)
+            var joined = [UInt16](repeating: .max, count: 2 * n + 2)
+            joined.withUnsafeMutableBufferPointer { dst in
+                photo_weave(a, b, dst.baseAddress! + 1, n)
+            }
+            XCTAssertEqual(joined, expected, "prefetched pairs \(n)")
         }
     }
 }

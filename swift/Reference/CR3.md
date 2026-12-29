@@ -42,7 +42,15 @@ final unsigned 14-bit sites. Scalar tails handle uneven widths and borders.
 its prediction and wavelet buffers. All groups join before merging a block
 or returning an error. File order does not determine the CFA order.
 The default row API reads serially. Parallel reads can prefetch up to 64
-sensor rows before invoking the consumer on the calling thread.
+sensor rows before invoking the consumer on the calling thread. Only finished
+samples enter the prefetch buffer. Each reader saturates them into unsigned
+16-bit storage before the merge. The streaming path therefore uses two
+bytes per prefetched site. Whole-frame decoding instead uses the same
+memory budget as the previous 32-bit queue to process 128 rows per join.
+
+Adaptive C-RAW applies the shared quantizer map in groups of two or four
+coefficients. The last group may be incomplete. The middle scale averages
+two adjacent map rows and repeats the final row at an odd boundary.
 
 ## Reproduce the regression checks
 

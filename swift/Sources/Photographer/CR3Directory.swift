@@ -100,10 +100,10 @@ struct CR3Quantization {
         4, 4, 5, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22,
         25, 28, 32, 36, 40, 45, 51, 57, 64,
     ]
-    private static let expansion: [[Int]] = gains.map { gain in
+    private static let expansion: [[Int32]] = gains.map { gain in
         (150...168).map { value in
             let step = value <= 164 ? steps[value - 124] : 2 * steps[value - 130]
-            return step * gain / 8
+            return Int32(step * gain / 8)
         }
     }
 
@@ -153,14 +153,38 @@ struct CR3Quantization {
         }
         let rowIndex = pair ? y * 2 : y
         let next = min(height - 1, rowIndex + 1) * width
-        let group = pair ? 2 : 4
+        let base = rowIndex * width
         let factors = Self.expansion[band]
-        for x in stride(from: 0, to: row.count, by: group) {
-            let col = min(width - 1, x / group)
-            var value = Int(cells[rowIndex * width + col])
-            if pair { value = (value + Int(cells[next + col])) / 2 }
-            let factor = Int32(factors[value - 150])
-            for i in x..<min(row.count, x + group) { row[i] *= factor }
+        // Each cell scales two middle-band or four fine-band coefficients.
+        // All products are bounded by 204 * 2^20 for this profile (CR3.md).
+        row.withUnsafeMutableBufferPointer { out in
+            var x = 0, col = 0
+            if pair {
+                while x + 2 <= out.count {
+                    let value = (Int(cells[base + col]) + Int(cells[next + col])) >> 1
+                    let factor = factors[value - 150]
+                    out[x] &*= factor
+                    out[x + 1] &*= factor
+                    x += 2
+                    col = min(width - 1, col + 1)
+                }
+            } else {
+                while x + 4 <= out.count {
+                    let factor = factors[Int(cells[base + col]) - 150]
+                    out[x] &*= factor
+                    out[x + 1] &*= factor
+                    out[x + 2] &*= factor
+                    out[x + 3] &*= factor
+                    x += 4
+                    col = min(width - 1, col + 1)
+                }
+            }
+            if x < out.count {
+                var value = Int(cells[base + col])
+                if pair { value = (value + Int(cells[next + col])) >> 1 }
+                let factor = factors[value - 150]
+                for i in x..<out.count { out[i] &*= factor }
+            }
         }
     }
 }

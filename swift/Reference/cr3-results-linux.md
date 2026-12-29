@@ -1,5 +1,10 @@
 # Native CR3 sensor decoding on Linux
 
+This run compared the original decoder with the first optimized Swift revision
+`157a0735755a38dde23bc24f30224973717e2036`. It predates the subsequent
+packed prefetch buffers and grouped adaptive quantization. Use the
+[benchmark protocol](benchmark-cr3.md) to measure another revision.
+
 Measured on 29 December 2026 on an AMD EPYC 9V74 x86-64 host with Swift 6.0.3
 in release mode and Temurin 25.0.5.1. Java used the JDK Vector API module
 and Serial GC. Swift used SSE2. The original serial Swift build and the Java
