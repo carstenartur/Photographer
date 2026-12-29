@@ -40,6 +40,10 @@ The standalone libraries work independently of the camera application. Compare t
 
 [![Photographer gallery showing the EOS R5 still life, the camera JPEG and the measured CR3 data transfer](docs/screenshots/cr3-gallery.webp)](https://carstenartur.github.io/Photographer/cr3/gallery.html?lang=en#4696)
 
+### Swift
+
+The [native Swift package](swift/README.md) develops selected Canon CR2, CR3, C-RAW and DNG files, streams RGB16 rows to TIFF, and provides focus stacking, relative depth, refocusing and exposure fusion. Open the repository root in Xcode or run `swift test` with Swift 5.9 or later. [CR3 coverage](swift/Reference/CR3.md) · [CR2 and DNG coverage](swift/Reference/TIFF.md)
+
 ### Browser and npm
 
 [Embed a photograph or process RGB16 strips](cr3-browser/README.md) with [@carstenhammer/cr3-decoder](https://www.npmjs.com/package/@carstenhammer/cr3-decoder). The viewer runs on a static website with the worker and WebAssembly assets served alongside it. It supports selected Canon CR3, CR2 and DNG files.
