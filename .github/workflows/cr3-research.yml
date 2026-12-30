@@ -61,7 +61,7 @@ jobs:
         if: ${{ github.event_name != 'pull_request' }}
         run: bash scripts/verify-cr3-research.sh --full
       - name: Publish research test results
-        uses: dorny/test-reporter@cfe4f467e06cc05e761e95598cef167f4cdde525 # v3
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3
         if: always()
         continue-on-error: true
         with:

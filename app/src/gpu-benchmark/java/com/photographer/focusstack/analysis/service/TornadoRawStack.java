@@ -20,7 +20,6 @@ import uk.ac.manchester.tornado.api.types.arrays.DoubleArray;
 import uk.ac.manchester.tornado.api.types.arrays.FloatArray;
 import uk.ac.manchester.tornado.api.types.arrays.IntArray;
 import uk.ac.manchester.tornado.api.types.arrays.ShortArray;
-import uk.ac.manchester.tornado.api.types.arrays.TornadoNativeArray;
 
 import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferInt;
@@ -176,14 +175,13 @@ final class TornadoRawStack implements AutoCloseable {
     /** Native host buffer bytes, excluding the decoded Bayer and final heap RGB images. */
     static long hostBufferBytes(int pixels, int maxRawHeight) {
         return (long) pixels * PIXEL_BYTES + 2L * maxRawHeight * Integer.BYTES
-                + (long) (SETTINGS_SIZE + GAMMA_SIZE) * Integer.BYTES + (long) COLOR_SIZE * Double.BYTES
-                + 9 * TornadoNativeArray.ARRAY_HEADER;
+                + (long) (SETTINGS_SIZE + GAMMA_SIZE) * Integer.BYTES + (long) COLOR_SIZE * Double.BYTES;
     }
 
     private static void checkDeviceMemory(TornadoDevice device, int pixels, int maxRawHeight) {
         long total = hostBufferBytes(pixels, maxRawHeight);
         long largest = Math.max(Math.max((long) pixels * Integer.BYTES, 2L * maxRawHeight * Integer.BYTES),
-                GAMMA_SIZE * Integer.BYTES) + TornadoNativeArray.ARRAY_HEADER;
+                GAMMA_SIZE * Integer.BYTES);
         long global = device.getMaxGlobalMemory();
         long perBuffer = device.getMaxAllocMemory();
         if ((global > 0 && total > global) || (perBuffer > 0 && largest > perBuffer)) {
@@ -218,15 +216,15 @@ final class TornadoRawStack implements AutoCloseable {
             int blackEntries = Math.multiplyExact(2, Math.max(width, height));
             storage = Arena.ofShared();
             try {
-                raw = ShortArray.fromSegmentShallow(memory(pixels, Short.BYTES));
-                settings = IntArray.fromSegmentShallow(memory(SETTINGS_SIZE, Integer.BYTES));
-                black = IntArray.fromSegmentShallow(memory(blackEntries, Integer.BYTES));
-                color = DoubleArray.fromSegmentShallow(memory(COLOR_SIZE, Double.BYTES));
-                gamma = IntArray.fromSegmentShallow(memory(GAMMA_SIZE, Integer.BYTES));
-                rgb = IntArray.fromSegmentShallow(memory(pixels, Integer.BYTES));
-                luminance = FloatArray.fromSegmentShallow(memory(pixels, Float.BYTES));
-                winner = IntArray.fromSegmentShallow(memory(pixels, Integer.BYTES));
-                bestScore = FloatArray.fromSegmentShallow(memory(pixels, Float.BYTES));
+                raw = ShortArray.wrap(memory(pixels, Short.BYTES));
+                settings = IntArray.wrap(memory(SETTINGS_SIZE, Integer.BYTES));
+                black = IntArray.wrap(memory(blackEntries, Integer.BYTES));
+                color = DoubleArray.wrap(memory(COLOR_SIZE, Double.BYTES));
+                gamma = IntArray.wrap(memory(GAMMA_SIZE, Integer.BYTES));
+                rgb = IntArray.wrap(memory(pixels, Integer.BYTES));
+                luminance = FloatArray.wrap(memory(pixels, Float.BYTES));
+                winner = IntArray.wrap(memory(pixels, Integer.BYTES));
+                bestScore = FloatArray.wrap(memory(pixels, Float.BYTES));
                 for (int i = 0; i < GAMMA_SIZE; i++) {
                     double srgb = SrgbConverter.linearToSrgb(i / 255.0);
                     gamma.set(i, Math.min(255, Math.max(0, (int) (srgb * 255 + 0.5))));
@@ -238,7 +236,8 @@ final class TornadoRawStack implements AutoCloseable {
         }
 
         private MemorySegment memory(int elements, int elementBytes) {
-            return storage.allocate(TornadoNativeArray.ARRAY_HEADER + (long) elements * elementBytes, Long.BYTES);
+            // TornadoVM 8.3.1 wraps the entire native segment as data, starting at byte zero.
+            return storage.allocate((long) elements * elementBytes, Long.BYTES);
         }
 
         private static int[] dimensions(Cr3PreparedRaw frame) {
